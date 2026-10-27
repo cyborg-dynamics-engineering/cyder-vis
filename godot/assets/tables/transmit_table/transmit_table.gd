@@ -77,11 +77,17 @@ func add_dbc_send_entry(message: Dictionary) -> void:
 
 func _physics_process(_delta: float) -> void:
 	if pause_button.is_paused():
+		reset_transmissions()
 		return
 
 	for send_entry: TransmitTableEntry in send_entries:
 		if send_entry.sending():
 			send_entry.send_if_ready()
+
+
+func reset_transmissions() -> void:
+	for entry: TransmitTableEntry in send_entries:
+		entry.stop_transmitting()
 
 
 func add_new_send_entry() -> void:
@@ -139,7 +145,7 @@ class TransmitTableEntry:
 	var _godot_can_bridge: GodotCanBridge
 	var _transmit_table: TransmitTable
 
-	var _last_send_time_ms: float
+	var _scheduled: bool = false
 
 	var _row: BoxContainer
 	var _check_box: CheckBox
@@ -156,7 +162,6 @@ class TransmitTableEntry:
 		_godot_can_bridge = godot_can_bridge
 		_transmit_table = transmit_table
 
-		_last_send_time_ms = Time.get_ticks_msec()
 		_instantiate_labels()
 
 
@@ -178,6 +183,7 @@ class TransmitTableEntry:
 				_transmit_table.find_prev_valid_focus().grab_focus()
 
 				# Delete this entire row
+				stop_transmitting()
 				_row.queue_free()
 				_transmit_table.send_entries.erase(self)
 		)
@@ -190,6 +196,8 @@ class TransmitTableEntry:
 		_check_box.toggled.connect(
 			# Ensure that message fields cannot be edited while sending.
 			func(toggled_on: bool):
+				if not toggled_on:
+					stop_transmitting()
 				_cycle_time_box.editable = not toggled_on
 				_can_id_box.editable = not toggled_on
 				_data_box.editable = not toggled_on
@@ -373,46 +381,52 @@ class TransmitTableEntry:
 		return hex_to_byte_array(hex_data())
 
 
-	# Sends this entry over the CAN interface if cycle time has been exceeded
-	func send_if_ready() -> void:
-		var cycle_time = cycle_time_ms()
-		var current_time_ms := Time.get_ticks_msec()
-		if (current_time_ms - _last_send_time_ms) > cycle_time:
-			if not hex_data_valid():
-				_check_box.button_pressed = false
-				AlertHandler.display_error("Invalid hex data provided")
-				return
-			
-			if not can_id_valid():
-				_check_box.button_pressed = false
-				AlertHandler.display_error("Invalid CAN ID provided")
-				return
-			
-			const STANDARD_CAN_ID_MAX: int = 2047
-			if (not is_ext_can()) and (can_id() > STANDARD_CAN_ID_MAX):
-				_check_box.button_pressed = false
-				AlertHandler.display_error("CAN ID is greater than the max Standard CAN ID")
-				return
-			
-			const EXTENDED_CAN_ID_MAX: int = 536870911
-			if is_ext_can() and (can_id() > EXTENDED_CAN_ID_MAX):
-				_check_box.button_pressed = false
-				AlertHandler.display_error("CAN ID is greater than the max Extended CAN ID")
-				return
+	func stop_transmitting() -> void:
+		if _scheduled:
+			_godot_can_bridge.cancel_can_frame(_row.get_instance_id())
+			_scheduled = false
 
-			var payload := data()
-			if not _dbc_message.is_empty():
-				var inputs: Array[String] = []
-				for field in _signal_fields:
-					inputs.append(field.text)
-				var encoded: Dictionary = JSON.parse_string(_godot_can_bridge.encode_dbc_frame(can_id(), is_ext_can(), JSON.stringify(inputs)))
-				if encoded.has("error"):
-					_check_box.button_pressed = false
-					AlertHandler.display_error(encoded.error)
-					return
-				payload = encoded.data
-			_godot_can_bridge.send_can_frame(can_id(), is_ext_can(), payload)
-			_last_send_time_ms = current_time_ms
+
+	# Validate and encode once. The Rust CAN worker owns the cyclic timing.
+	func send_if_ready() -> void:
+		if _scheduled:
+			return
+		var cycle_time = cycle_time_ms()
+		if not hex_data_valid():
+			_check_box.button_pressed = false
+			AlertHandler.display_error("Invalid hex data provided")
+			return
+
+		if not can_id_valid():
+			_check_box.button_pressed = false
+			AlertHandler.display_error("Invalid CAN ID provided")
+			return
+
+		const STANDARD_CAN_ID_MAX: int = 2047
+		if (not is_ext_can()) and (can_id() > STANDARD_CAN_ID_MAX):
+			_check_box.button_pressed = false
+			AlertHandler.display_error("CAN ID is greater than the max Standard CAN ID")
+			return
+
+		const EXTENDED_CAN_ID_MAX: int = 536870911
+		if is_ext_can() and (can_id() > EXTENDED_CAN_ID_MAX):
+			_check_box.button_pressed = false
+			AlertHandler.display_error("CAN ID is greater than the max Extended CAN ID")
+			return
+
+		var payload := data()
+		if not _dbc_message.is_empty():
+			var inputs: Array[String] = []
+			for field in _signal_fields:
+				inputs.append(field.text)
+			var encoded: Dictionary = JSON.parse_string(_godot_can_bridge.encode_dbc_frame(can_id(), is_ext_can(), JSON.stringify(inputs)))
+			if encoded.has("error"):
+				_check_box.button_pressed = false
+				AlertHandler.display_error(encoded.error)
+				return
+			payload = encoded.data
+		_godot_can_bridge.schedule_can_frame(_row.get_instance_id(), cycle_time, can_id(), is_ext_can(), payload)
+		_scheduled = cycle_time > 0
 		
 		# A cycle time of 0ms should be treated as 'one shot', so disable itself after sending the message
 		if cycle_time == 0:

@@ -351,6 +351,7 @@ dependencies = [
  "crosscan",
  "flate2",
  "godot",
+ "libc",
  "libloading",
  "nb",
  "serde",

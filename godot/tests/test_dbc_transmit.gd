@@ -25,7 +25,6 @@ func _run() -> void:
 	assert(PackedByteArray(result.data) == PackedByteArray([111, 18, 131, 58, 11, 1, 0, 0]))
 	entry._check_box.button_pressed = true
 	assert(not entry._signal_fields[0].editable)
-	entry._last_send_time_ms = -100
 	entry.send_if_ready()
 	entry._check_box.button_pressed = false
 	assert(entry._signal_fields[0].editable)

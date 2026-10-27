@@ -1,6 +1,9 @@
 mod adapter_discovery;
+mod can_io;
 mod can_parser;
 mod dbc_transmit;
+mod deadline_timer;
+mod frequency;
 mod interface_manager;
 mod interface_registry;
 mod recording;
@@ -21,8 +24,9 @@ use std::collections::VecDeque;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::runtime::Runtime;
+use tokio::runtime::Builder;
 use tokio::sync::Mutex;
+use tokio::sync::mpsc;
 
 struct CanGDExtension;
 
@@ -46,10 +50,8 @@ struct GodotCanBridge {
     bit_counter: Arc<Mutex<usize>>,
     /// A table containing the parsed CAN messages as entries for a given CAN ID. New messages with a given CAN ID should replace the existing data in the old entry
     can_entries: Arc<Mutex<HashMap<CanId, CanEntry>>>,
-    /// Queue of CanFrames that have been requested to send. Messages should be removed from the queue once sent
-    sending_queue: Arc<Mutex<VecDeque<CanFrame>>>,
-    /// True if the CanBridge has been requested to terminate
-    closure_requested: Arc<Mutex<bool>>,
+    /// Commands wake the CAN worker without blocking the Godot thread.
+    io_commands: Option<mpsc::UnboundedSender<can_io::Command>>,
     /// The threading runtime environment
     runtime: tokio::runtime::Runtime,
     /// The time that the CAN bridge started running
@@ -70,7 +72,6 @@ struct GodotCanBridge {
 
 struct CanEntry {
     timestamps: VecDeque<u128>,
-    last_timestamp: u128,
     freq_hz: f32,
     frame: CanFrame,
 }
@@ -90,9 +91,14 @@ impl INode for GodotCanBridge {
             bitrate: Arc::new(Mutex::new(0)),
             bit_counter: Arc::new(Mutex::new(0)),
             can_entries: Arc::new(Mutex::new(HashMap::<CanId, CanEntry>::new())),
-            sending_queue: Arc::new(Mutex::new(VecDeque::<CanFrame>::new())),
-            closure_requested: Arc::new(Mutex::new(false)),
-            runtime: Runtime::new().unwrap(),
+            io_commands: None,
+            // This is serial CAN I/O, not CPU-parallel work. A small pool avoids
+            // moving 1 kHz timer/pipe wakeups across every core on large hosts.
+            runtime: Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .unwrap(),
             start_time: Arc::new(Mutex::new(Instant::now())),
             trace_history: Arc::new(Mutex::new(VecDeque::new())),
             trace_filter: Arc::new(Mutex::new(TraceFilter::default())),
@@ -372,8 +378,6 @@ impl GodotCanBridge {
         if let Some(handle) = self.read_handle.take() {
             let _ = self.runtime.block_on(handle);
         }
-        *self.runtime.block_on(self.closure_requested.lock()) = false;
-        self.runtime.block_on(self.sending_queue.lock()).clear();
         if self.interface != interface_name {
             self.runtime.block_on(self.can_entries.lock()).clear();
             self.runtime.block_on(self.trace_history.lock()).clear();
@@ -400,14 +404,14 @@ impl GodotCanBridge {
         }
 
         self.interface = interface_name.clone();
+        let (commands, receiver) = mpsc::unbounded_channel();
+        self.io_commands = Some(commands);
 
         // Create the CAN read/write thread
         let _guard = self.runtime.enter();
         let bitrate = Arc::clone(&self.bitrate);
         let bit_counter = Arc::clone(&self.bit_counter);
         let can_entries = Arc::clone(&self.can_entries);
-        let sending_queue = Arc::clone(&self.sending_queue);
-        let closure_requested = Arc::clone(&self.closure_requested);
         let start_time = Arc::clone(&self.start_time);
         let trace_history = Arc::clone(&self.trace_history);
         let trace_filter = Arc::clone(&self.trace_filter);
@@ -420,8 +424,7 @@ impl GodotCanBridge {
                 bitrate,
                 bit_counter,
                 can_entries,
-                sending_queue,
-                closure_requested,
+                receiver,
                 start_time,
                 trace_history,
                 trace_filter,
@@ -469,16 +472,54 @@ impl GodotCanBridge {
             CanFrame::new(can_id_value, &byte_slice_data).unwrap()
         };
 
-        self.runtime
-            .block_on(self.sending_queue.lock())
-            .push_back(frame);
+        self.queue_command(can_io::Command::Send(frame));
+    }
+
+    #[func]
+    fn schedule_can_frame(
+        &mut self,
+        key: u64,
+        cycle_ms: u32,
+        can_id_value: u32,
+        is_extended: bool,
+        data: VarArray,
+    ) {
+        if cycle_ms == 0 {
+            self.send_can_frame(can_id_value, is_extended, data);
+            return;
+        }
+        let bytes = data
+            .to_variant()
+            .try_to_relaxed::<PackedByteArray>()
+            .expect("CAN frame data must be convertible to bytes");
+        let frame = if is_extended {
+            CanFrame::new_eff(can_id_value, bytes.as_slice()).unwrap()
+        } else {
+            CanFrame::new(can_id_value, bytes.as_slice()).unwrap()
+        };
+        self.queue_command(can_io::Command::Schedule {
+            key,
+            frame,
+            period: Duration::from_millis(cycle_ms.into()),
+        });
+    }
+
+    #[func]
+    fn cancel_can_frame(&mut self, key: u64) {
+        self.queue_command(can_io::Command::Cancel(key));
+    }
+
+    fn queue_command(&self, command: can_io::Command) {
+        if let Some(sender) = &self.io_commands {
+            let _ = sender.send(command);
+        }
     }
 
     #[func]
     fn close_bus(&mut self) {
         if let Some(handle) = self.read_handle.take() {
-            // Flag the thread to end
-            *self.runtime.block_on(self.closure_requested.lock()) = true;
+            self.queue_command(can_io::Command::Close);
+            self.io_commands = None;
 
             // Wait for thread to complete
             self.runtime.block_on(handle).unwrap();
@@ -571,8 +612,7 @@ async fn read_can(
     bitrate: Arc<Mutex<u32>>,
     bit_counter: Arc<Mutex<usize>>,
     can_entries: Arc<Mutex<HashMap<CanId, CanEntry>>>,
-    sending_queue: Arc<Mutex<VecDeque<CanFrame>>>,
-    closure_requested: Arc<Mutex<bool>>,
+    commands: mpsc::UnboundedReceiver<can_io::Command>,
     start_time: Arc<Mutex<Instant>>,
     trace_history: Arc<Mutex<VecDeque<CanFrame>>>,
     trace_filter: Arc<Mutex<TraceFilter>>,
@@ -609,6 +649,7 @@ async fn read_can(
         }
     };
 
+    let mut io = can_io::CanIo::new(commands);
     #[cfg(target_os = "windows")]
     {
         *hardware_timestamp_status.lock().await = socket.hardware_timestamp_status();
@@ -624,40 +665,18 @@ async fn read_can(
                 }
             }
         }
-        // Process outgoing CAN messages
-        {
-            let mut frames_to_send = sending_queue.lock().await;
-            for frame in frames_to_send.clone().into_iter() {
+        let res = match io.next(&mut socket).await {
+            can_io::Event::Received(result) => result,
+            can_io::Event::Sent(frame) => {
                 *bit_counter.lock().await += can_frame_bits(&frame);
-
-                if let Err(e) = socket.write_frame(frame).await {
-                    error_alert_godot(format!(
-                        "Error when transmitting frames (Some messages may have not been sent): {:?}",
-                        e.to_string()
-                    ));
-                    godot_error!("{e:?}");
-                    break;
-                }
+                continue;
             }
-            frames_to_send.clear();
-        }
-
-        // Check if the bus should be closed
-        {
-            let mut should_close = closure_requested.lock().await;
-            if *should_close {
-                *should_close = false;
-
-                // Breaks out of the loop, ending the thread
+            can_io::Event::Maintenance => continue,
+            can_io::Event::Closed => break,
+            can_io::Event::WriteError(error) => {
+                error_alert_godot(format!("Error when transmitting CAN frame: {error}"));
                 break;
             }
-        }
-
-        // Read a CanFrame. If none found within timeout, continue the loop (rechecks for outgoing or closing requests then try again)
-        let res = match tokio::time::timeout(Duration::from_millis(100), socket.read_frame()).await
-        {
-            Ok(res) => res,
-            Err(_) => continue,
         };
 
         // Process the incoming CanFrame
@@ -716,37 +735,13 @@ async fn read_can(
                             continue;
                         }
 
-                        // push new timestamp
-                        can_entry.timestamps.push_back(current_timestamp_us);
-
-                        // drop old (>100ms)
-                        while let Some(&front) = can_entry.timestamps.front() {
-                            if current_timestamp_us - front > 100_000 {
-                                can_entry.timestamps.pop_front();
-                            } else {
-                                break;
-                            }
-                        }
-
-                        // default: window count if dense
-                        let mut freq_hz = if can_entry.timestamps.len() > 1 {
-                            (can_entry.timestamps.len() as f32) * 10.0
-                        } else {
-                            can_entry.freq_hz
-                        };
-
-                        // always use direct delta if >50ms gap
-                        let delta_us = current_timestamp_us - can_entry.last_timestamp;
-                        if delta_us > 50_000 {
-                            freq_hz = 1e6 / (delta_us as f32);
-                        }
-
-                        // -------- Exponential moving average filter --------
-                        let alpha = (delta_us as f32 / 1e6).clamp(0.003, 1.0);
-                        can_entry.freq_hz = alpha * freq_hz + (1.0 - alpha) * can_entry.freq_hz;
+                        can_entry.freq_hz = frequency::update(
+                            &mut can_entry.timestamps,
+                            can_entry.freq_hz,
+                            current_timestamp_us,
+                        );
 
                         // Update
-                        can_entry.last_timestamp = current_timestamp_us;
                         can_entry.frame = frame;
                     }
 
@@ -756,7 +751,6 @@ async fn read_can(
 
                         entry.insert(CanEntry {
                             timestamps,
-                            last_timestamp: current_timestamp_us,
                             freq_hz: 0.0,
                             frame,
                         });

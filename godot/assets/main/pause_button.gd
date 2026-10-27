@@ -58,6 +58,8 @@ func connect_interface(interface_name: String) -> bool:
 # Toggle the paused state and update the button text
 func _toggle_pause() -> void:
 	_is_paused = not _is_paused
+	if _is_paused:
+		_transmit_table.reset_transmissions()
 	_update_text()
 	_status_bar.update_text()
 	_update_tab_selectability()

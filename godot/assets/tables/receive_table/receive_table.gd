@@ -330,7 +330,15 @@ class ReceiveTableEntry:
 
 
 	func _formatted_frequency() -> String:
+		if _frequency_hz <= 0.0 or not is_finite(_frequency_hz):
+			return "0" if _receive_table.time_format_button.format_on() else "—"
+		# Quantize the period to 100 us, then derive both displays from it.
+		var cycle_ms := maxf(0.1, snappedf(1000.0 / _frequency_hz, 0.1))
 		if _receive_table.time_format_button.format_on():
-			return "%.2f" % _frequency_hz
+			var frequency_hz := 1000.0 / cycle_ms
+			var magnitude := floori(log(frequency_hz) / log(10.0))
+			var rounded_hz := snappedf(frequency_hz, pow(10.0, magnitude - 3))
+			var decimals := maxi(0, 3 - floori(log(rounded_hz) / log(10.0)))
+			return String.num(rounded_hz, decimals).trim_suffix(".0")
 		else:
-			return "%.2f" % (1000.0 / _frequency_hz)
+			return "%.1f" % cycle_ms
