@@ -12,6 +12,7 @@ var _list: VBoxContainer
 var _empty: Label
 var _status: Label
 var _elapsed := 0.0
+var _stopped_interfaces: Dictionary = {}
 
 
 func _ready() -> void:
@@ -31,6 +32,8 @@ func _ready() -> void:
 		setup_dialog.popup_centered(Vector2i(680, 330))
 		if setup._adapters.is_empty():
 			setup._driver_changed()
+		elif setup._reuse_adapters_once:
+			setup._reuse_adapters_once = false
 		else:
 			setup._refresh_adapters())
 	heading.add_child(add)
@@ -82,6 +85,11 @@ func _process(delta: float) -> void:
 
 
 func _update_interfaces(interfaces: Array) -> void:
+	# Registry observers can still report the previous state after a local stop.
+	for name: String in _stopped_interfaces.keys():
+		if not interfaces.any(func(interface: Dictionary): return interface.name == name):
+			_stopped_interfaces.erase(name)
+	interfaces = interfaces.filter(func(interface: Dictionary): return not _stopped_interfaces.has(interface.name))
 	setup.set_running_interfaces(interfaces)
 	var names: Array = []
 	var connected: String = can_bridge.get_interface() if can_bridge != null else ""
@@ -159,7 +167,12 @@ func _connect_interface(name: String) -> void:
 func _stop_interface(name: String) -> void:
 	if can_bridge.get_interface() == name:
 		connection.close_connection()
+	var managed: bool = can_bridge.is_interface_managed(name)
 	var error: String = can_bridge.stop_interface(name)
+	if error.is_empty() and managed:
+		_stopped_interfaces[name] = true
+		setup.interface_stopped(name)
+		_update_interfaces(JSON.parse_string(can_bridge.running_interfaces()))
 	_status.text = "Stopping interface…" if error.is_empty() else "ERROR: " + error
 	if not error.is_empty():
 		AlertHandler.display_error(error)

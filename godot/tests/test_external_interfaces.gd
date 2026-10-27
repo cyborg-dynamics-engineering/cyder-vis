@@ -66,6 +66,19 @@ func _run() -> void:
 	controls.set_running_interfaces([])
 	controls._accept_scan({"driver": "gsusb", "adapters": adapters})
 	assert(not controls._adapter.is_item_disabled(1))
+	# A confirmed local stop releases cached busy state without another probe.
+	controls._preferences.save_selection("gsusb", "gsusb:SERIAL/0")
+	controls.set_running_interfaces([_service("SERIAL/0")])
+	controls._accept_scan({"driver": "gsusb", "adapters": [_adapter("SERIAL/0", [], false), adapters[1]]})
+	refreshes = controls.refreshes
+	controls.interface_stopped("manual_service")
+	controls.set_running_interfaces([])
+	controls._process(0.0)
+	assert(controls.refreshes == refreshes)
+	assert(controls._reuse_adapters_once)
+	assert(controls._selection().selector == "SERIAL/0")
+	assert(not controls._actions[0].disabled)
+	assert(not controls._adapter.is_item_disabled(1))
 	# A serial can address multiple USB channels. Do not guess which channel a
 	# bare-serial service selected; the actual busy result identifies it.
 	controls._accept_scan({"driver": "gsusb", "adapters": [adapters[0], _adapter("SERIAL/1", ["SERIAL/1", "SERIAL", "001:002/1", "001:002"])]})

@@ -272,6 +272,11 @@ impl GodotCanBridge {
     }
 
     #[func]
+    fn is_interface_managed(&self, name: String) -> bool {
+        self.interface_manager.owned_names().contains(&name)
+    }
+
+    #[func]
     fn stop_interface(&mut self, name: String) -> String {
         if self.is_alive() && self.interface == name {
             self.close_bus();

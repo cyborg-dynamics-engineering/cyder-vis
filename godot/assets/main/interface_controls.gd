@@ -21,6 +21,7 @@ var _preferences := AdapterPreferences.new()
 var _adapters: Array = []
 var _scan_running := false
 var _scan_pending := false
+var _reuse_adapters_once := false
 var _windows := OS.get_name() == "Windows"
 var _interfaces: Array = []
 var _running_devices: Array[String] = []
@@ -100,6 +101,7 @@ func _driver_name() -> String:
 
 
 func _driver_changed() -> void:
+	_reuse_adapters_once = false
 	_adapters.clear()
 	_adapter.clear()
 	_adapter.add_item("Scanning adapters…")
@@ -166,6 +168,7 @@ func _process(_delta: float) -> void:
 func _accept_scan(result: Dictionary) -> void:
 	if result.get("driver", _driver_name()) != _driver_name():
 		return # Ignore results from a driver the user has since deselected.
+	_reuse_adapters_once = false
 	if result.has("error"):
 		_adapters.clear()
 		_adapter.clear()
@@ -222,6 +225,30 @@ func set_running_interfaces(interfaces: Array) -> void:
 	# Reprobe busy hardware too, including services started with device=auto.
 	if changed and is_visible_in_tree():
 		_refresh_adapters()
+
+
+# Called only after a locally owned server has exited and released its adapter.
+func interface_stopped(name: String) -> void:
+	for interface: Dictionary in _interfaces:
+		if interface.name != name or str(interface.driver).to_lower() != _driver_name():
+			continue
+		for adapter: Dictionary in _adapters:
+			if _matches_device(adapter, str(interface.device)):
+				adapter.available = true
+				adapter.reason = ""
+				_reuse_adapters_once = true
+				_adapter.select(_adapters.find(adapter) + 1)
+				if _pending_selector == adapter.get("selector", ""):
+					_pending_selector = ""
+	_interfaces = _interfaces.filter(func(interface: Dictionary): return interface.name != name)
+	_running_devices = _interface_devices(_interfaces)
+	_update_adapter_availability()
+	for i in _adapters.size():
+		_adapter.set_item_text(i + 1, _adapter_label(_adapters[i]))
+	if _reuse_adapters_once:
+		# Restore the saved selection without probing hardware that we just released.
+		_accept_scan({"driver": _driver_name(), "adapters": _adapters})
+		_reuse_adapters_once = not _scan_running
 
 
 func _interface_devices(interfaces: Array) -> Array[String]:

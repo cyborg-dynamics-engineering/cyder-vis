@@ -80,7 +80,15 @@ func _run() -> void:
 		assert(panel.setup._interfaces.size() == 2)
 	panel._update_interfaces(interfaces)
 	assert(panel._rows.size() == 2 and not panel._empty.visible)
+	# A confirmed stop must not be undone by the registry's previous snapshot.
+	panel.setup.interface_stopped("Powertrain")
+	panel._stopped_interfaces["Powertrain"] = true
+	panel._update_interfaces(interfaces)
+	assert(not panel._rows.has("Powertrain") and panel._rows.has("COM7"))
+	panel._update_interfaces(interfaces)
+	assert(not panel._rows.has("Powertrain"))
 	panel._update_interfaces([])
+	assert(panel._stopped_interfaces.is_empty())
 	assert(not panel.setup._adapter.is_item_disabled(1))
 	assert(panel._rows.is_empty() and panel._empty.visible)
 	DirAccess.remove_absolute(panel.setup._preferences.path)
