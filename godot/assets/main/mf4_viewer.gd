@@ -138,6 +138,7 @@ func open_file(path: String) -> void:
 
 func create_file_dialog() -> FileDialog:
 	var dialog := FileDialog.new()
+	dialog.use_native_dialog = true
 	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
 	dialog.current_dir = _last_directory
@@ -156,6 +157,7 @@ func _choose_capture() -> void:
 
 func _choose_dbc() -> void:
 	var dialog := FileDialog.new()
+	dialog.use_native_dialog = true
 	dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
 	dialog.current_dir = _last_directory

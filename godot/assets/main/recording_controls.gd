@@ -81,6 +81,7 @@ func _process(_delta: float) -> void:
 
 func _choose_directory() -> void:
 	var dialog := FileDialog.new()
+	dialog.use_native_dialog = true
 	dialog.access = FileDialog.ACCESS_FILESYSTEM
 	dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	dialog.current_dir = _directory.text

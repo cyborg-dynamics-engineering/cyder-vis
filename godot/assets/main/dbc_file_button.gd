@@ -29,6 +29,7 @@ static func home_directory() -> String:
 
 func create_file_dialog() -> FileDialog:
 	var file_dialog := FileDialog.new()
+	file_dialog.use_native_dialog = true
 	file_dialog.set_file_mode(file_dialog.FILE_MODE_OPEN_FILE)
 	file_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	file_dialog.current_dir = home_directory()
