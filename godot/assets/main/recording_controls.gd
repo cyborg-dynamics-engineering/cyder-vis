@@ -53,7 +53,7 @@ func _ready() -> void:
 	_stop.pressed.connect(_stop_recording)
 	options.add_child(_stop)
 	_open_capture = Button.new()
-	_open_capture.text = "Open MF4…"
+	_open_capture.text = "MF4 viewer"
 	_open_capture.tooltip_text = "View a saved capture's frames or decoded signals."
 	_open_capture.pressed.connect(_view_capture)
 	options.add_child(_open_capture)
@@ -106,7 +106,6 @@ func _view_capture() -> void:
 	var viewer := Mf4Viewer.new()
 	add_child(viewer)
 	viewer.popup_centered()
-	viewer._choose_capture()
 
 
 func _stop_recording() -> void:
