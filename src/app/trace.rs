@@ -29,8 +29,9 @@ pub(super) fn decoded(frame: &CanFrame, parser: &CanParser) -> String {
 
 fn raw(entry: &Entry, origin: Origin) -> String {
     format!(
-        "{}  {}",
+        "{}  {}  {}",
         entry.bus,
+        entry.meta.label(),
         crate::format_can_frame(entry, origin).trim_end()
     )
 }
@@ -317,6 +318,7 @@ impl Table {
                             self.select(e.number, false);
                         }
                     }
+                    ui.label(e.meta.label());
                 });
             }
         });

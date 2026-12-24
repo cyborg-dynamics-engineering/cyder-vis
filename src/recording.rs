@@ -22,6 +22,7 @@ pub struct DecodedSignal {
 }
 
 struct Record<'a> {
+    meta: crate::provenance::Metadata,
     timestamp_us: u64,
     interface: &'a str,
     id: u32,
@@ -36,6 +37,7 @@ struct Record<'a> {
 }
 
 pub struct Recorder {
+    events: Option<BufWriter<File>>,
     raw: Option<BufWriter<Box<dyn Write + Send>>>,
     decoded: Option<BufWriter<File>>,
     mf4: Option<mf4::Mf4Writer>,
@@ -121,7 +123,30 @@ impl Recorder {
         })();
         match result {
             Ok(mf4) => {
+                let events = if format == "csv" || mode == 1 {
+                    let mut log = BufWriter::new(
+                        File::create_new(paths[0].with_extension("events.csv"))
+                            .map_err(|e| format!("Cannot create event log: {e}"))?,
+                    );
+                    csv_row(
+                        &mut log,
+                        &[
+                            "Time",
+                            "Interface",
+                            "Direction",
+                            "Event",
+                            "Clock",
+                            "Change",
+                            "Frame",
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    Some(log)
+                } else {
+                    None
+                };
                 let mut recorder = Self {
+                    events,
                     raw,
                     decoded,
                     mf4,
@@ -156,13 +181,14 @@ impl Recorder {
         if filter.is_some_and(|filter| !filter.matches(frame, interface)) {
             return Ok(false);
         }
-        let decoding = if self.decode {
+        let decoding = if self.decode && !frame.meta.event.attempt() {
             self.parser.decode_for_recording(frame)
         } else {
             Default::default()
         };
         let (message, signals) = decoding.measurements.unwrap_or_default();
         let record = Record {
+            meta: frame.meta,
             timestamp_us: frame.timestamp().unwrap_or_default(),
             interface,
             id: frame.id(),
@@ -175,7 +201,7 @@ impl Recorder {
             branch: decoding.branch,
             signals,
         };
-        if self.raw.is_some() || self.decoded.is_some() {
+        if let Some(log) = &mut self.events {
             let stamp = csv_seconds(self.origin.timestamp_us(record.timestamp_us));
             let raw_value = candump_value(
                 record.id,
@@ -186,6 +212,24 @@ impl Recorder {
                 record.data,
                 None,
             );
+            let meta = frame.meta;
+            csv_row(
+                log,
+                &[
+                    &stamp,
+                    interface,
+                    meta.event.direction(),
+                    meta.event.text(),
+                    meta.source.text(),
+                    meta.change.text(),
+                    &raw_value,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            if meta.event.attempt() {
+                self.flush_if_due()?;
+                return Ok(true);
+            }
             if let Some(raw) = &mut self.raw {
                 csv_row(raw, &[&stamp, "Raw Frame", &raw_value]).map_err(|e| e.to_string())?;
             }
@@ -239,6 +283,9 @@ impl Recorder {
     }
 
     pub fn flush(&mut self) -> Result<(), String> {
+        if let Some(log) = &mut self.events {
+            log.flush().map_err(|e| e.to_string())?;
+        }
         if let Some(raw) = &mut self.raw {
             raw.flush().map_err(|e| e.to_string())?;
         }
@@ -581,7 +628,7 @@ mod tests {
                 .page(1, 5, 500, &dbc_decoder, &cancelled)
                 .unwrap()
                 .rows[0][1],
-            "sensor °C / bus 1"
+            "sensor °C / bus 2"
         );
         let mut decoded_capture = reader::Capture::open(&recorder.paths[1], &cancelled).unwrap();
         assert_eq!(decoded_capture.info().groups[0].records, 6000);
@@ -658,6 +705,13 @@ mod tests {
         assert!(decoded.contains("0.0010000000474974513"));
         let paths = recorder.paths.clone();
         drop(recorder);
+        let log = paths[0].with_extension("events.csv");
+        assert!(
+            std::fs::read_to_string(&log)
+                .unwrap()
+                .contains("\"Direction\",\"Event\",\"Clock\"")
+        );
+        std::fs::remove_file(log).unwrap();
         for path in paths {
             std::fs::remove_file(path).unwrap();
         }

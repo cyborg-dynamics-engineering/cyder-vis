@@ -95,6 +95,8 @@ struct Anchor {
 #[derive(Default)]
 pub struct Clock {
     anchor: Option<Anchor>,
+    #[cfg(any(windows, test))]
+    extension: u64,
 }
 
 impl Clock {
@@ -119,20 +121,89 @@ impl Clock {
 
     /// Only an actual hardware counter can trigger device-reset handling.
     /// Host-only packets and wall-clock adjustments must not rebase hardware.
-    #[cfg(any(windows, test))]
+    #[cfg(test)]
     pub fn hardware_timestamp(&mut self, source_us: Option<u64>, reference_us: u64) -> u64 {
-        if let (Some(source_us), Some(anchor)) = (source_us, self.anchor)
-            && source_us.saturating_add(RESET_BACKSTEP_US) < anchor.latest_us
-        {
-            self.anchor = None;
+        self.device(source_us, reference_us).0
+    }
+
+    #[cfg(any(windows, test))]
+    pub fn device(&mut self, raw: Option<u64>, host: u64) -> (u64, crate::provenance::Change) {
+        use crate::provenance::Change;
+        let Some(raw) = raw else {
+            return (host, Change::Fallback);
+        };
+        const WRAP: u64 = 1 << 32;
+        let mut t = if raw < WRAP {
+            raw + self.extension
+        } else {
+            raw
+        };
+        let mut change = Change::Started;
+        if let Some(anchor) = self.anchor {
+            let previous = anchor.latest_us;
+            // A driver may already have extended the microsecond counter.
+            // Only infer a raw wrap very close to the 32-bit boundary.
+            change = if raw < RESET_BACKSTEP_US
+                && previous % WRAP > WRAP - RESET_BACKSTEP_US
+                && t < previous
+            {
+                self.extension = (previous / WRAP + 1) * WRAP;
+                t = raw + self.extension;
+                Change::Wrap
+            } else if t.saturating_add(RESET_BACKSTEP_US) < previous {
+                self.anchor = None;
+                self.extension = 0;
+                t = raw;
+                Change::Reset
+            } else if t < previous {
+                Change::Reordered
+            } else if t / WRAP > previous / WRAP {
+                Change::Wrap
+            } else {
+                Change::Stable
+            };
         }
-        self.timestamp(source_us, reference_us)
+        (self.timestamp(Some(t), host), change)
+    }
+
+    pub fn application(&mut self, frame: &mut crate::frame::CanFrame, now: u64) {
+        use crate::provenance::Change;
+        if self.anchor.is_none()
+            && frame.timestamp().is_some()
+            && frame.meta.change == Change::Stable
+        {
+            frame.meta.change = Change::Started;
+        }
+        if let (Some(t), Some(anchor)) = (frame.timestamp(), self.anchor)
+            && t < anchor.latest_us
+            && frame.meta.change == Change::Stable
+        {
+            frame.meta.change = Change::Reordered;
+        }
+        let t = self.timestamp(frame.timestamp(), now);
+        frame.set_timestamp(Some(t));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_counter_wrap_fallback_and_restart_are_distinct() {
+        use crate::provenance::Change;
+        let mut c = Clock::default();
+        assert_eq!(
+            c.device(Some((1 << 32) - 500), 10_000),
+            (10_000, Change::Started)
+        );
+        assert_eq!(c.device(Some(500), 77_000), (11_000, Change::Wrap));
+        assert_eq!(c.device(None, 90_000), (90_000, Change::Fallback));
+        assert_eq!(c.device(Some(1500), 100_000), (12_000, Change::Stable));
+        assert_eq!(c.device(Some(2_000_000), 2_010_000).1, Change::Stable);
+        assert_eq!(c.device(Some(10), 2_020_000), (2_020_000, Change::Reset));
+        assert_eq!(c.device(Some(9), 2_040_000), (2_019_999, Change::Reordered));
+    }
 
     #[test]
     fn epoch_selection_preserves_utc_and_hardware_spacing() {

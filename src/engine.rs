@@ -10,6 +10,7 @@ use crate::{
     frequency,
     history::{self, History},
     incident::{self, Incidents},
+    provenance::{Change, Event as Kind, Metadata, Source},
     recording::{
         Recorder,
         session::{Scope, Session},
@@ -151,10 +152,33 @@ impl Capture {
         self.receive_at(interface, frame.timestamp().unwrap_or_default(), frame)
     }
 
+    fn write_event(
+        &mut self,
+        interface: &str,
+        start: Instant,
+        value: crosscan::can::CanFrame,
+        event: Kind,
+    ) {
+        let now = start.elapsed().as_micros() as u64;
+        let mut frame = CanFrame::from(value);
+        frame.set_timestamp(Some(now));
+        frame.meta = Metadata {
+            event,
+            source: Source::App,
+            change: Change::Stable,
+        };
+        self.receive_at(interface, now, frame);
+    }
+
     fn receive_at(&mut self, interface: &str, now: u64, frame: CanFrame) {
-        self.timing.receive(&frame, now);
+        let rx = matches!(frame.meta.event, Kind::Unknown | Kind::Rx);
+        if rx {
+            self.timing.receive(&frame, now);
+        }
         self.trigger(now, Some(&frame), false);
-        self.bits += can_frame_bits(&frame);
+        if !frame.meta.event.attempt() {
+            self.bits += can_frame_bits(&frame);
+        }
         if frame.is_error() {
             self.health.errors += 1;
         }
@@ -167,11 +191,14 @@ impl Capture {
         if !visible {
             return;
         }
-        self.received += 1;
-        self.last_rx = frame.timestamp();
         if self.trace_filter.matches(&frame, interface) {
             self.history.push(interface, frame.clone());
         }
+        if !rx {
+            return;
+        }
+        self.received += 1;
+        self.last_rx = frame.timestamp();
         let id = Id::of(&frame);
         let interval = self.intervals.entry(id).or_default();
         let us = u128::from(frame.timestamp().unwrap_or_default());
@@ -441,8 +468,8 @@ impl Engine {
         if state.received != self.received {
             self.received = state.received;
             self.last_rx = state.last_rx;
-            state.history.sync(&mut self.history);
         }
+        state.history.sync(&mut self.history);
         let updates = std::mem::take(&mut state.updates);
         self.plot_frames.append(&mut state.pending);
         drop(state);
@@ -683,6 +710,14 @@ async fn run_bus(
         }
     }
     let mut io = CanIo::new(commands, stops);
+    let submitted = capture.clone();
+    let name = interface.clone();
+    io.before_write = Some(Box::new(move |frame| {
+        submitted
+            .lock()
+            .unwrap()
+            .write_event(&name, start, frame, Kind::Submitted);
+    }));
     let mut clock = Clock::default();
     loop {
         let event = io.next(&mut socket).await;
@@ -690,8 +725,11 @@ async fn run_bus(
         state.update_health(socket.metrics_snapshot());
         match event {
             Event::Closed => return Ok(()),
-            Event::Sent(frame) => state.bits += can_frame_bits(&frame),
-            Event::WriteError(e) => return Err(format!("Transmit on {interface} failed: {e}")),
+            Event::Sent(frame) => state.write_event(&interface, start, frame, Kind::Accepted),
+            Event::WriteError(frame, e) => {
+                state.write_event(&interface, start, frame, Kind::Failed);
+                return Err(format!("Transmit on {interface} failed: {e}"));
+            }
             Event::Maintenance => {
                 state.advance(start.elapsed().as_micros() as u64);
                 if let Some(r) = state.recorder.as_mut()
@@ -708,8 +746,7 @@ async fn run_bus(
                     state.hardware = socket.hardware_timestamp_status();
                 }
                 let now = start.elapsed().as_micros() as u64;
-                let us = clock.timestamp(frame.timestamp(), now);
-                frame.set_timestamp(Some(us));
+                clock.application(&mut frame, now);
                 state.receive_at(&interface, now, frame);
             }
         }

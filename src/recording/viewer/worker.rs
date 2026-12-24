@@ -19,7 +19,7 @@ pub(super) enum Command {
     Open(PathBuf),
     Dbc(Option<PathBuf>),
     Filter(FilterSpec),
-    Estimate,
+    Estimate(bool),
     Export(PathBuf),
     Page {
         group: usize,
@@ -34,7 +34,7 @@ impl Command {
             Self::Open(_) => "Opening MF4 capture…",
             Self::Dbc(_) => "Updating DBC…",
             Self::Filter(_) => "Filtering capture…",
-            Self::Estimate => "Estimating CSV size…",
+            Self::Estimate(_) => "Estimating CSV size…",
             Self::Export(_) => "Converting to CSV… Close the viewer to cancel.",
             Self::Page { .. } => "Reading capture…",
         }
@@ -141,7 +141,8 @@ impl Session {
                 self.selected = Selection::build(capture, &self.parser, &spec, cancelled)?;
                 filter = spec;
             }
-            Command::Estimate => {
+            Command::Estimate(structured) => {
+                self.selected.structured = structured;
                 let capture = self.capture.as_mut().ok_or(no_file)?;
                 let size = self.selected.estimate(capture, &self.parser, cancelled)?;
                 return Ok(Reply::Estimated(size));

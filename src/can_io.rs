@@ -19,7 +19,7 @@ pub enum Command {
 pub enum Event {
     Received(io::Result<CanFrame>),
     Sent(CanFrame),
-    WriteError(io::Error),
+    WriteError(CanFrame, io::Error),
     Maintenance,
     Closed,
 }
@@ -31,6 +31,7 @@ struct CyclicFrame {
 }
 
 pub struct CanIo {
+    pub before_write: Option<Box<dyn Fn(CanFrame) + Send + Sync>>,
     commands: mpsc::UnboundedReceiver<Command>,
     stops: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
     cyclic: BTreeMap<u64, CyclicFrame>,
@@ -44,6 +45,7 @@ impl CanIo {
         stops: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
     ) -> Self {
         Self {
+            before_write: None,
             commands,
             stops,
             cyclic: BTreeMap::new(),
@@ -95,14 +97,14 @@ impl CanIo {
                         // accumulating drift or bursting stale transmissions.
                         let remainder = now.duration_since(job.deadline).as_nanos() % job.period.as_nanos();
                         job.deadline = now + job.period - Duration::from_nanos(remainder as u64);
-                        return Self::write(socket, frame).await;
+                        return self.write(socket, frame).await;
                     }
                     self.maintenance = now + Duration::from_millis(100);
                     return Event::Maintenance;
                 }
             };
             match command {
-                Some(Command::Send(frame)) => return Self::write(socket, frame).await,
+                Some(Command::Send(frame)) => return self.write(socket, frame).await,
                 Some(Command::Schedule { key, frame, period }) => {
                     assert!(!period.is_zero());
                     self.cyclic.insert(
@@ -122,10 +124,13 @@ impl CanIo {
         }
     }
 
-    async fn write(socket: &mut impl CanInterface, frame: CanFrame) -> Event {
+    async fn write(&mut self, socket: &mut impl CanInterface, frame: CanFrame) -> Event {
+        if let Some(submit) = &self.before_write {
+            submit(frame.clone());
+        }
         match socket.write_frame(frame.clone()).await {
             Ok(()) => Event::Sent(frame),
-            Err(error) => Event::WriteError(error),
+            Err(error) => Event::WriteError(frame, error),
         }
     }
 }
@@ -148,7 +153,10 @@ mod tests {
         async fn read_frame(&mut self) -> io::Result<CanFrame> {
             Ok(self.incoming.recv().await.unwrap())
         }
-        async fn write_frame(&mut self, _: CanFrame) -> io::Result<()> {
+        async fn write_frame(&mut self, f: CanFrame) -> io::Result<()> {
+            if f.id() == 0x7ff {
+                return Err(io::Error::other("test write failed"));
+            }
             Ok(())
         }
     }
@@ -174,6 +182,17 @@ mod tests {
 
     fn frame() -> CanFrame {
         CanFrame::new(0x123, &[1, 2, 3]).unwrap()
+    }
+
+    #[tokio::test]
+    async fn provenance_failed_send_keeps_submitted_frame() {
+        let (tx, _stop, mut io, _incoming, mut socket) = setup();
+        let (observed, mut submissions) = mpsc::unbounded_channel();
+        io.before_write = Some(Box::new(move |f| observed.send(f).unwrap()));
+        let f = CanFrame::new(0x7ff, &[9]).unwrap();
+        tx.send(Command::Send(f.clone())).unwrap();
+        assert!(matches!(io.next(&mut socket).await,Event::WriteError(frame,_) if frame==f));
+        assert_eq!(submissions.try_recv().unwrap(), f);
     }
 
     async fn sent(io: &mut CanIo, socket: &mut Socket) {

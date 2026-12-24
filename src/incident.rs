@@ -396,6 +396,12 @@ impl Armed {
     }
 
     fn threshold(&mut self, frame: &CanFrame) -> Option<String> {
+        if !matches!(
+            frame.meta.event,
+            crate::provenance::Event::Rx | crate::provenance::Event::Unknown
+        ) {
+            return None;
+        }
         let level = self.setup.config.level.as_ref()?;
         if Id::of(frame) != level.id {
             return None;

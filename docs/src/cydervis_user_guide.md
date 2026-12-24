@@ -281,8 +281,26 @@ Receive timestamps prefer the adapter's hardware clock when the Windows CAN
 service supplies one. The hardware counter is aligned once to the application's
 timeline, preserving hardware-measured intervals despite USB, service or UI
 delays. Frames without a hardware timestamp use the service's host timestamp.
-the current Linux SocketCAN backend uses application receive time. Reconnecting
-or a substantial backward clock reset establishes a new clock alignment.
+On Linux, CyderVis requests [kernel receive timestamps](https://docs.kernel.org/networking/timestamping.html) with `SO_TIMESTAMPNS` and retains microseconds. A missing timestamp uses app time and is labelled **fallback**. Reconnecting starts a new alignment.
+
+### Identifying events and clocks
+
+The trace and **Copy raw** include the interface, event and clock. **Submitted** marks a software write request at dispatch. **Accepted** marks a successful return from the service or socket. **Failed** records a rejected write. None proves that a peer received the frame. **Local echo** identifies traffic attributed to this computer. CyderVis leaves reception of its own echoes disabled. **RX** identifies an independently received frame, even when its ID and bytes are identical to a command. Only incoming traffic updates heartbeat timers and receive values. See the [broker event definitions](https://github.com/cyborg-dynamics-engineering/cross-can/blob/71f14a3d4bc3601c16332de62fa72aa6688d6b8a/docs/client-protocol-v1.md#L222-L239) and [SocketCAN receive flags](https://docs.kernel.org/networking/can.html).
+
+**Hardware** means a confirmed adapter clock. **Device** identifies a supplied counter of unconfirmed origin. **Host** is the Windows service clock, **kernel** is a Linux socket timestamp and **app** uses the application's monotonic clock. Watch for **start**, **fallback**, **wrap**, **restart** and **backstep**. A backward jump over one second on a device counter restarts alignment, except near a 32-bit wrap. Smaller backward steps retain the original spacing. Treat latency across a restart or fallback with caution.
+
+New raw MF4 files assign **BusChannel** from 1 in order of first use. The interface name is stored in the acquisition source. **Dir** is 0 for RX and 1 for TX. CyderVis reserves 2 for unknown. The additional byte channels use 0 for unknown and the following codes.
+
+| Channel | Codes |
+| --- | --- |
+| CyderEvent | 1 RX, 2 local echo, 3 submitted, 4 accepted, 5 failed, 6 TX with no further detail |
+| CyderClock | 1 hardware, 2 host, 3 kernel, 4 app, 5 device |
+| CyderChange | 1 stable, 2 fallback, 3 restart, 4 wrap, 5 backstep, 6 start |
+| CyderRTR | 1 remote request, 0 otherwise |
+
+The separate `Cyder_TxAttempt` group keeps submissions and failures out of the CAN bus event count. With compact CSV or decoded-only MF4, retain the matching `.events.csv` file for per-event timing, direction and raw bytes. Compact recordings omit software attempts. Select a row in the MF4 viewer to see its source, or enable **Structured CSV** before converting to include these fields. Older recordings keep their original channel numbers and show unknown for missing metadata.
+
+### Choosing a time origin
 
 The hardware timestamp indicator appears only for adapters with confirmed
 hardware capability: gsusb firmware advertising its hardware timestamp feature

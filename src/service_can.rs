@@ -1,6 +1,7 @@
 //! Adapter for the versioned, multi-client win-can-utils service.
 use crate::{
     health::{Metrics, Monitor},
+    provenance::{Change, Event, Metadata, Source},
     timestamps::Clock,
 };
 use crosscan::{CanInterface, can::CanFrame, protocol::*, service::ServiceClient};
@@ -9,6 +10,7 @@ use std::io;
 pub struct ServiceCan {
     client: ServiceClient,
     hardware_clock: Clock,
+    meta: Metadata,
     hardware_status: i32,
     monitor: Option<Monitor>,
 }
@@ -42,7 +44,9 @@ impl ServiceCan {
 
     pub fn received(&self, frame: CanFrame) -> crate::frame::CanFrame {
         // The service v1 protocol only supplies an error mask.
-        frame.into()
+        let mut frame = crate::frame::CanFrame::from(frame);
+        frame.meta = self.meta;
+        frame
     }
 
     /// 0 hidden (unsupported/unknown), 1 disabled, 2 waiting, 3 active, 4 fallback.
@@ -77,6 +81,7 @@ impl CanInterface for ServiceCan {
             )
             .await?,
             hardware_clock: Clock::default(),
+            meta: Metadata::default(),
             hardware_status: 0,
             monitor: None,
         })
@@ -134,10 +139,26 @@ impl CanInterface for ServiceCan {
             };
         }
         let mut frame = event.frame.to_can()?;
-        frame.set_timestamp(Some(
-            self.hardware_clock
-                .hardware_timestamp(event.hardware_timestamp_us, event.timestamp_us),
-        ));
+        let (stamp, mut change) = self
+            .hardware_clock
+            .device(event.hardware_timestamp_us, event.timestamp_us);
+        let hardware = event.hardware_timestamp_us.is_some();
+        let local = event.direction == Direction::LocalTx;
+        if !hardware && (local || self.hardware_status < 2) {
+            change = Change::Stable;
+        }
+        self.meta = Metadata {
+            event: if local { Event::Local } else { Event::Rx },
+            source: if !hardware {
+                Source::Host
+            } else if self.hardware_status == 3 {
+                Source::Hardware
+            } else {
+                Source::Device
+            },
+            change,
+        };
+        frame.set_timestamp(Some(stamp));
         Ok(frame)
     }
 

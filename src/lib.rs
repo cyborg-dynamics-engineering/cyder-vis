@@ -28,6 +28,7 @@ mod interfaces;
 mod live;
 mod local_data;
 mod popup;
+mod provenance;
 mod transmit;
 mod updates;
 

@@ -23,11 +23,14 @@ assert [frame.data for frame in short] == [bytes([0x12]), bytes()]
 assert all(not frame.is_extended_id for frame in short)
 auxiliary = [frame for frame in frames if frame.arbitration_id == 0x123 and frame.dlc == 3]
 assert len(auxiliary) == 6
-assert all(frame.channel == 1 and frame.data == bytes([123, 0, 246]) for frame in auxiliary)
-assert all(frame.channel == 0 for frame in configuration)
+# python-can 4.7 converts one-based MDF channel numbers to zero-based channels.
+base = 0 if tuple(map(int, can.__version__.split(".")[:2])) >= (4, 7) else 1
+assert all(frame.channel == base + 1 and frame.data == bytes([123, 0, 246]) for frame in auxiliary)
+assert all(frame.channel == base for frame in configuration)
 assert not any(frame.arbitration_id == 0x456 for frame in frames)
 np.testing.assert_allclose(np.diff([frame.timestamp for frame in configuration]), 0.001, atol=1e-6)
 with MDF(raw_path) as raw:
+    assert set(raw.get("CAN_DataFrame.BusChannel", group=0).samples) == {1}
     start_time = raw.header.start_time
     epoch = start_time.timestamp()
     assert abs(configuration[0].timestamp - epoch - 0.01) < 1e-6
