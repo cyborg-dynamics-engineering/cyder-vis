@@ -8,7 +8,10 @@ use crate::{
     interfaces::Interfaces,
     live::Live,
     popup::{self, Confirm},
-    recording::viewer::{MessagePicker, Viewer},
+    recording::{
+        session::{self, Scope},
+        viewer::{MessagePicker, Viewer},
+    },
     timestamps::Epoch,
     transmit::Transmit,
     updates::Updates,
@@ -570,6 +573,18 @@ impl Trace {
                     });
                 });
                 ui.horizontal_wrapped(|ui| {
+                    ui.label("Recording scope");
+                    ui.add_enabled_ui(!engine.recording, |ui| {
+                        for scope in [Scope::All, Scope::FollowFilters] {
+                            ui.radio_value(&mut engine.recording_scope, scope, scope.label());
+                        }
+                    });
+                    ui.weak(match engine.recording_scope {
+                        Scope::All => "Includes frames hidden from the display.",
+                        Scope::FollowFilters => "Uses the DBC selection and applied trace filter.",
+                    });
+                });
+                ui.horizontal_wrapped(|ui| {
                     ui.add_enabled_ui(!engine.recording, |ui| {
                         let modes = ["Raw frames", "Decoded signals", "Raw + decoded"];
                         egui::ComboBox::from_id_salt("recording mode")
@@ -598,7 +613,10 @@ impl Trace {
                             self.mode,
                             if self.mf4 { "mf4" } else { "csv" },
                         ) {
-                            Ok(paths) => self.files = paths,
+                            Ok(mut paths) => {
+                                paths.push(session::log_path(&paths[0]));
+                                self.files = paths;
+                            }
                             Err(e) => engine.error(e),
                         }
                     }

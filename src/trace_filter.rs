@@ -1,4 +1,4 @@
-//! candump-compatible filters, applied to trace and recording rather than the receive table.
+//! candump-compatible filters for the trace and opt-in filtered recordings.
 use crosscan::can::CanFrame;
 
 const EFF: u32 = 0x8000_0000;

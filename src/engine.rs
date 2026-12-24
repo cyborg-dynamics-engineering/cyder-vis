@@ -6,7 +6,10 @@ use crate::{
     can_parser::CanParser,
     dbc_filter::{DbcFilter, Selection},
     frequency,
-    recording::Recorder,
+    recording::{
+        Recorder,
+        session::{Scope, Session},
+    },
     timestamps::{Clock, Epoch, Timeline},
     trace_filter::TraceFilter,
 };
@@ -63,22 +66,44 @@ struct Capture {
     bitrate: u32,
     hardware: i32,
     trace_filter: TraceFilter,
+    trace_expression: String,
     dbc_filter: DbcFilter,
-    recorder: Option<Recorder>,
+    recorder: Option<Session>,
     failure: Option<String>,
 }
 
 impl Capture {
-    fn receive(&mut self, interface: &str, frame: CanFrame) {
-        self.bits += can_frame_bits(&frame);
-        if !self.dbc_filter.matches(&frame) {
-            return;
-        }
+    fn start(&mut self, recorder: Recorder, scope: Scope, interface: &str) -> Result<(), String> {
+        self.recorder = Some(Session::new(
+            recorder,
+            scope,
+            interface,
+            self.dbc_filter.selection(),
+            &self.trace_expression,
+        )?);
+        Ok(())
+    }
+
+    fn selection_changed(&mut self) {
         if let Some(active) = self.recorder.as_mut()
-            && let Err(e) = active.record(&frame, interface, &self.trace_filter)
+            && let Err(e) = active.selection(self.dbc_filter.selection(), &self.trace_expression)
         {
             self.recorder.take();
             self.failure = Some(format!("Recording stopped: {e}"));
+        }
+    }
+
+    fn receive(&mut self, interface: &str, frame: CanFrame) {
+        self.bits += can_frame_bits(&frame);
+        let visible = self.dbc_filter.matches(&frame);
+        if let Some(active) = self.recorder.as_mut()
+            && let Err(e) = active.receive(&frame, interface, visible, &self.trace_filter)
+        {
+            self.recorder.take();
+            self.failure = Some(format!("Recording stopped: {e}"));
+        }
+        if !visible {
+            return;
         }
         self.received += 1;
         if self.history.len() == 100 {
@@ -136,6 +161,8 @@ pub struct Engine {
     pub bitrate: u32,
     pub load: Option<f64>,
     pub recording: bool,
+    pub recording_scope: Scope,
+    pub display_paused: bool,
     pub errors: VecDeque<String>,
     pub generation: u64,
     pub dbc_generation: u64,
@@ -171,6 +198,8 @@ impl Engine {
             bitrate: 0,
             load: None,
             recording: false,
+            recording_scope: Scope::default(),
+            display_paused: false,
             errors: VecDeque::new(),
             generation: 0,
             dbc_generation: 0,
@@ -247,6 +276,7 @@ impl Engine {
             if let Err(e) = self.stop_recording() {
                 self.error(e);
             }
+            self.display_paused = false;
             self.collect();
             self.hardware = 0;
             self.bitrate = 0;
@@ -316,6 +346,11 @@ impl Engine {
                 .then(|| bits as f64 * 100.0 / elapsed.as_secs_f64() / state.bitrate as f64);
             self.last_meter = Instant::now();
         }
+        // The receiver keeps recording and updating bounded display buffers.
+        // On resume, show the latest samples without replaying a UI backlog.
+        if self.display_paused {
+            return;
+        }
         if state.received != self.received {
             self.received = state.received;
             self.history.clone_from(&state.history);
@@ -383,6 +418,7 @@ impl Engine {
     pub fn select_messages(&mut self, selection: Selection) -> Result<(), String> {
         let mut state = self.capture.lock().unwrap();
         state.dbc_filter.set_selection(selection)?;
+        state.selection_changed();
         let Capture {
             updates,
             dbc_filter,
@@ -392,14 +428,21 @@ impl Engine {
         updates.retain(|_, sample| dbc_filter.matches(&sample.frame));
         self.rows.retain(|s| dbc_filter.matches(&s.frame));
         history.retain(|f| dbc_filter.matches(f));
-        self.history.clone_from(history);
+        if self.display_paused {
+            self.history.retain(|f| dbc_filter.matches(f));
+        } else {
+            self.history.clone_from(history);
+        }
         state.pending.clear();
         self.plot_frames.clear();
         Ok(())
     }
     pub fn filter_trace(&mut self, text: &str) -> Result<(), String> {
         let filter = TraceFilter::parse(text)?;
-        self.capture.lock().unwrap().trace_filter = filter.clone();
+        let mut state = self.capture.lock().unwrap();
+        state.trace_filter = filter.clone();
+        state.trace_expression = text.to_owned();
+        state.selection_changed();
         self.trace_filter = filter;
         Ok(())
     }
@@ -424,7 +467,10 @@ impl Engine {
         timeline.start_recording(self.start.elapsed().as_micros() as u64);
         let recorder = Recorder::start(path, mode, format, self.parser.clone(), timeline.origin())?;
         let paths = recorder.paths.clone();
-        self.capture.lock().unwrap().recorder = Some(recorder);
+        self.capture
+            .lock()
+            .unwrap()
+            .start(recorder, self.recording_scope, &self.interface)?;
         self.timeline = timeline;
         self.recording = true;
         Ok(paths)
@@ -432,7 +478,7 @@ impl Engine {
     pub fn stop_recording(&mut self) -> Result<(), String> {
         self.recording = false;
         let recorder = self.capture.lock().unwrap().recorder.take();
-        if let Some(mut recorder) = recorder {
+        if let Some(recorder) = recorder {
             recorder.finish()?;
         }
         Ok(())

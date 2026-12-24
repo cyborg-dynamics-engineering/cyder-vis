@@ -185,6 +185,20 @@ impl Live {
                     action = Some(TableAction::Clear(None));
                 }
                 ui.menu_button("Display", |ui| self.formats(ui));
+                if ui
+                    .button(if engine.display_paused {
+                        "Resume view"
+                    } else {
+                        "Pause view"
+                    })
+                    .on_hover_text("Freeze receive, trace and plots. Recording continues.")
+                    .clicked()
+                {
+                    engine.display_paused = !engine.display_paused;
+                }
+                if engine.display_paused {
+                    ui.colored_label(ui.visuals().warn_fg_color, "View paused");
+                }
             });
         });
         ui.add_space(5.);

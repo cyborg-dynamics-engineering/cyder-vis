@@ -175,6 +175,23 @@ fn about_and_updates_open_as_separate_windows_from_the_title_bar() {
 }
 
 #[test]
+fn recording_scope_is_explicit_and_pause_does_not_change_it() {
+    let mut d = Desktop::new();
+    d.click("Trace");
+    d.locate("Record all");
+    assert_eq!(d.app.engine.recording_scope, Scope::All);
+    d.click("Follow filters");
+    assert_eq!(d.app.engine.recording_scope, Scope::FollowFilters);
+    d.click("Pause view");
+    d.click("Interface");
+    d.locate("View paused");
+    assert!(d.app.engine.display_paused);
+    d.click("Resume view");
+    assert!(!d.app.engine.display_paused);
+    assert_eq!(d.app.engine.recording_scope, Scope::FollowFilters);
+}
+
+#[test]
 fn stop_all_and_cyclic_count_are_visible_on_every_tab_at_minimum_width() {
     let mut d = Desktop::new();
     d.size = vec2(760., 560.);

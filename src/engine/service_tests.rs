@@ -294,6 +294,40 @@ fn trace_and_recordings_follow_hardware_timestamps_and_epoch() {
 }
 
 #[test]
+fn normal_shutdown_finalizes_recording_while_paused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = Engine::new().unwrap();
+    let name = format!("cyder_shutdown_{}", std::process::id());
+    let mut pipe = connect(&mut engine, &name, "virtual", None, false);
+    let paths = engine.start_recording(dir.path(), 0, "mf4").unwrap();
+    engine.display_paused = true;
+    deliver(
+        &engine,
+        &mut pipe,
+        1,
+        CanFrame::new(0x456, &[42]).unwrap(),
+        1,
+        None,
+    );
+    let start = Instant::now();
+    while engine.capture.lock().unwrap().received == 0 {
+        assert!(start.elapsed() < TIMEOUT);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    drop(engine);
+    let capture = Capture::open(&paths[0], &AtomicBool::new(false)).unwrap();
+    assert_eq!(capture.info().groups[0].records, 1);
+    let summary = std::fs::read_to_string(crate::recording::session::log_path(&paths[0])).unwrap();
+    assert!(
+        summary
+            .lines()
+            .last()
+            .unwrap()
+            .contains("\"event\":\"finish\"")
+    );
+}
+
+#[test]
 fn live_filters_affect_the_expected_views_and_csv_is_finalized_on_disconnect() {
     let mut engine = Engine::new().unwrap();
     engine.load_dbc(Some("tests/transmit.dbc".into())).unwrap();
@@ -303,6 +337,7 @@ fn live_filters_affect_the_expected_views_and_csv_is_finalized_on_disconnect() {
     let unknown = CanFrame::new(0x456, &[42]).unwrap();
     engine.set_plotted([Id::of(&known)].into_iter().collect());
     let folder = tempfile::tempdir().unwrap();
+    engine.recording_scope = super::Scope::FollowFilters;
     let paths = engine.start_recording(folder.path(), 0, "csv").unwrap();
     engine.filter_trace("456:7FF").unwrap();
     assert!(engine.filter_trace("invalid:mask").is_err());

@@ -196,7 +196,7 @@ impl App {
         let load = engine.load.map(|v| format!("{v:.1}% load"));
         let (dot, _) = ui.allocate_exact_size(vec2(9., 9.), Sense::hover());
         ui.painter().circle_filled(dot.center(), 4., ACCENT);
-        let room = ui.available_width() - if engine.recording { 289. } else { 163. };
+        let room = ui.available_width() - if engine.recording { 370. } else { 163. };
         let show_metrics = room > 294.;
         let width = (room - if show_metrics { 170. } else { 0. }).clamp(52., 195.);
         let details = [Some(name), rate.as_deref(), load.as_deref()]
@@ -219,13 +219,15 @@ impl App {
         if ui.button("Disconnect").clicked() {
             engine.disconnect();
         }
-        if engine.recording
-            && ui
+        if engine.recording {
+            ui.colored_label(ui.visuals().error_fg_color, engine.recording_scope.label());
+            if ui
                 .button(RichText::new("Stop recording").color(ui.visuals().error_fg_color))
                 .clicked()
-            && let Err(error) = engine.stop_recording()
-        {
-            engine.error(error);
+                && let Err(error) = engine.stop_recording()
+            {
+                engine.error(error);
+            }
         }
     }
 }
