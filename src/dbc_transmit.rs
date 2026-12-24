@@ -100,13 +100,21 @@ fn validate_message(dbc: &Dbc, message: &Message) -> Result<(), String> {
     if matches!(message.id, MessageId::Standard(id) if id > 0x7ff) {
         return Err("Invalid standard ID. Extended DBC IDs must include bit 31.".into());
     }
+    if dbc
+        .extended_multiplex
+        .iter()
+        .any(|m| m.message_id == message.id)
+        || message
+            .signals
+            .iter()
+            .any(|s| s.multiplexer_indicator != MultiplexIndicator::Plain)
+    {
+        return Err(
+            "Multiplexed transmission is not supported; use raw hex for this message.".into(),
+        );
+    }
     let mut used = [false; 64];
     for signal in &message.signals {
-        if signal.multiplexer_indicator != MultiplexIndicator::Plain {
-            return Err(
-                "Multiplexed transmission is not supported; use raw hex for this message.".into(),
-            );
-        }
         let size = match signal_type(dbc, message, signal) {
             SignalExtendedValueType::IEEEfloat32Bit => 32,
             SignalExtendedValueType::IEEEdouble64bit => 64,

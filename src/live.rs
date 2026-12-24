@@ -119,12 +119,14 @@ impl Live {
         }
         for frame in engine.plot_frames.drain(..) {
             let us = frame.timestamp().unwrap_or_default();
-            let Some(m) = engine.parser.message(&frame) else {
+            let Some(active) = engine.parser.signals(&frame) else {
                 continue;
             };
+            let m = active.message;
             for s in &mut self.series {
                 if s.id == Id::of(&frame)
                     && let Some(sig) = m.signals.get(s.signal)
+                    && active.active(sig)
                     && let Some(value) = engine.parser.value(m, sig, frame.data())
                 {
                     s.push(us, value);
@@ -268,14 +270,17 @@ impl Live {
         let mut action = None;
         let f = &sample.frame;
         let id = Id::of(f);
-        let message = engine.parser.message(f);
-        let name = message.map(|m| m.name.as_str()).unwrap_or(if f.is_error() {
-            "Error"
-        } else if f.is_rtr() {
-            "Remote"
-        } else {
-            ""
-        });
+        let active = engine.parser.signals(f);
+        let name = active
+            .as_ref()
+            .map(|s| s.message.name.as_str())
+            .unwrap_or(if f.is_error() {
+                "Error"
+            } else if f.is_rtr() {
+                "Remote"
+            } else {
+                ""
+            });
         let label = id.text(!self.decimal_id);
         let response = ui
             .push_id(id, |ui| {
@@ -308,8 +313,12 @@ impl Live {
                         RichText::new(&label).monospace().color(COLORS[2]),
                     );
                     cell(ui, WIDTHS[3], RichText::new(name)).on_hover_text(name);
-                    if let Some(m) = message {
-                        for (i, sig) in m.signals.iter().enumerate() {
+                    if let Some(active) = &active {
+                        if let Some(warning) = active.branch.warning() {
+                            ui.colored_label(ui.visuals().warn_fg_color, warning);
+                        }
+                        let m = active.message;
+                        for (i, sig) in active.iter() {
                             let color = self
                                 .series
                                 .iter()
@@ -332,7 +341,11 @@ impl Live {
                             }
                             ui.add_space(8.);
                         }
-                    } else {
+                    }
+                    if active
+                        .as_ref()
+                        .is_none_or(|s| s.branch != crate::can_parser::Branch::Plain)
+                    {
                         for byte in f.data() {
                             ui.monospace(if self.decimal_data {
                                 format!("0d{byte:03}")
@@ -470,6 +483,35 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn multiplex_plots_keep_original_signal_indices_and_leave_gaps() {
+        let mut engine = Engine::new().unwrap();
+        engine.load_dbc(Some("tests/multiplex.dbc".into())).unwrap();
+        let mut live = Live::default();
+        live.update(&mut engine);
+        for (index, name) in ["Mode", "A", "B", "Common"].into_iter().enumerate() {
+            live.toggle(&mut engine, Id(0x123, false), index, name.into());
+        }
+        for (t, mode, value) in [(0, 0, 42), (1, 1, 99), (2, 9, 77), (3, 0, 43)] {
+            let mut frame =
+                crosscan::can::CanFrame::new(0x123, &[mode, value, 7, 0, 0, 0, 0, 0]).unwrap();
+            frame.set_timestamp(Some(t * 10_000));
+            engine.plot_frames.push_back(frame);
+        }
+        live.update(&mut engine);
+        let samples = |i: usize| {
+            live.series[i]
+                .points
+                .iter()
+                .map(|b| b.min)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(samples(0).len(), 4);
+        assert_eq!(samples(1), [(0, 42.), (30_000, 43.)]);
+        assert_eq!(samples(2), [(10_000, 99.)]);
+        assert_eq!(samples(3).len(), 4);
+    }
+
     #[test]
     fn display_formats() {
         assert_eq!(rate(100., false), "100");

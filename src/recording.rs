@@ -3,7 +3,11 @@ mod offline;
 pub(crate) mod reader;
 pub(crate) mod viewer;
 
-use crate::{can_parser::CanParser, timestamps::Origin, trace_filter::TraceFilter};
+use crate::{
+    can_parser::{Branch, CanParser},
+    timestamps::Origin,
+    trace_filter::TraceFilter,
+};
 use crosscan::can::CanFrame;
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
@@ -26,6 +30,7 @@ struct Record<'a> {
     dlc: usize,
     data: &'a [u8],
     message: String,
+    branch: Branch,
     signals: Vec<DecodedSignal>,
 }
 
@@ -150,11 +155,12 @@ impl Recorder {
         if !filter.matches(frame, interface) {
             return Ok(());
         }
-        let (message, signals) = if self.decode {
-            self.parser.decode_for_recording(frame).unwrap_or_default()
+        let decoding = if self.decode {
+            self.parser.decode_for_recording(frame)
         } else {
             Default::default()
         };
+        let (message, signals) = decoding.measurements.unwrap_or_default();
         let record = Record {
             timestamp_us: frame.timestamp().unwrap_or_default(),
             interface,
@@ -165,6 +171,7 @@ impl Recorder {
             dlc: frame.dlc(),
             data: frame.data(),
             message,
+            branch: decoding.branch,
             signals,
         };
         if self.raw.is_some() || self.decoded.is_some() {
@@ -182,7 +189,9 @@ impl Recorder {
                 csv_row(raw, &[&stamp, "Raw Frame", &raw_value]).map_err(|e| e.to_string())?;
             }
             if let Some(decoded) = &mut self.decoded {
-                if record.signals.is_empty() {
+                if record.signals.is_empty()
+                    || (self.raw.is_none() && record.branch != Branch::Plain)
+                {
                     csv_row(decoded, &[&stamp, "Raw Frame", &raw_value])
                         .map_err(|e| e.to_string())?;
                 }
@@ -190,6 +199,10 @@ impl Recorder {
                     let name = format!("{}.{}", record.message, signal.name);
                     let value = with_unit(signal.value.to_string(), &signal.unit);
                     csv_row(decoded, &[&stamp, &name, &value]).map_err(|e| e.to_string())?;
+                }
+                if let Some(reason) = record.branch.warning() {
+                    csv_row(decoded, &[&stamp, "DBC warning", reason])
+                        .map_err(|e| e.to_string())?;
                 }
             }
         }
@@ -293,6 +306,113 @@ fn candump_value(
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn multiplex_exports_and_raw_replay_agree_across_branches() {
+        use std::sync::atomic::AtomicBool;
+        let folder = tempfile::tempdir().unwrap();
+        let mut parser = CanParser::new();
+        parser.open_dbc("tests/multiplex.dbc".into()).unwrap();
+        let cancelled = AtomicBool::new(false);
+        let mut csv =
+            Recorder::start(folder.path(), 2, "csv", parser.clone(), Origin::default()).unwrap();
+        let mut mf4 =
+            Recorder::start(folder.path(), 2, "mf4", parser.clone(), Origin::default()).unwrap();
+        let mut only =
+            Recorder::start(folder.path(), 1, "mf4", parser.clone(), Origin::default()).unwrap();
+        for (i, data) in [
+            &[0, 42, 7, 0, 0, 0, 0, 0][..],
+            &[1, 99, 8, 0, 0, 0, 0, 0],
+            &[0, 43, 9, 0, 0, 0, 0, 0],
+            &[1, 98, 10, 0, 0, 0, 0, 0],
+            &[9, 77, 11, 0, 0, 0, 0, 0],
+            &[0, 42],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut frame = CanFrame::new(0x123, data).unwrap();
+            frame.set_timestamp(Some(i as u64 * 10_000));
+            for writer in [&mut csv, &mut mf4, &mut only] {
+                writer
+                    .record(&frame, "can0", &TraceFilter::default())
+                    .unwrap();
+            }
+        }
+        for writer in [&mut csv, &mut mf4, &mut only] {
+            writer.finish().unwrap();
+        }
+        let text = std::fs::read_to_string(&csv.paths[1]).unwrap();
+        assert_eq!(text.matches("Mux.A").count(), 2);
+        assert_eq!(text.matches("Mux.B").count(), 2);
+        assert_eq!(text.matches("Mux.Common").count(), 5);
+        assert!(text.contains("Unknown selector") && text.contains("Short multiplexed"));
+        assert!(text.contains("123#002A\""));
+        let mut raw = reader::Capture::open(&mf4.paths[0], &cancelled).unwrap();
+        let selection =
+            offline::Selection::build(&mut raw, &parser, &Default::default(), &cancelled).unwrap();
+        assert_eq!(selection.non_decoded, 1);
+        let mut replay = Vec::new();
+        selection
+            .csv(&mut raw, &parser, &mut replay, &cancelled)
+            .unwrap();
+        assert_eq!(String::from_utf8(replay).unwrap(), text);
+        let decoded = reader::Capture::open(&mf4.paths[1], &cancelled).unwrap();
+        let groups = &decoded.info().groups;
+        assert_eq!(groups.len(), 3);
+        for (i, name) in ["Mux.A", "Mux.B"].into_iter().enumerate() {
+            assert_eq!(groups[i].records, 2);
+            assert!(groups[i].columns.iter().any(|s| s == name));
+        }
+        assert_eq!(groups[2].records, 1);
+        let standalone = reader::Capture::open(&only.paths[0], &cancelled).unwrap();
+        assert_eq!(
+            standalone
+                .info()
+                .groups
+                .iter()
+                .find(|g| g.kind == "can")
+                .unwrap()
+                .records,
+            6
+        );
+        if let Some(python) = std::env::var_os("CYDERVIS_MUX_VERIFY_PYTHON") {
+            let output = Command::new(python)
+                .arg("tests/verify_multiplex.py")
+                .args(&mf4.paths)
+                .arg(&csv.paths[1])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+
+    #[test]
+    fn unsupported_multiplex_preserves_raw_decoded_only_capture() {
+        let mut parser = CanParser::new();
+        parser
+            .open_dbc("tests/multiplex-extended.dbc".into())
+            .unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let mut writer =
+            Recorder::start(folder.path(), 1, "mf4", parser.clone(), Origin::default()).unwrap();
+        let frame = CanFrame::new(0x123, &[1, 99, 0, 0, 0, 0, 0, 0]).unwrap();
+        writer
+            .record(&frame, "can0", &TraceFilter::default())
+            .unwrap();
+        writer.finish().unwrap();
+        let mut file =
+            reader::Capture::open(&writer.paths[0], &std::sync::atomic::AtomicBool::new(false))
+                .unwrap();
+        let row = file.row(0, 0, &parser).unwrap();
+        assert_eq!(row.frame.unwrap().data(), frame.data());
+        assert!(row.message.is_none());
+        assert!(row.signal_rows[1][2].contains("Unsupported multiplex"));
+    }
 
     #[test]
     fn csv_and_mf4_use_the_selected_epoch_in_raw_and_decoded_files() {
@@ -568,14 +688,33 @@ mod tests {
         let mut parser = CanParser::new();
         parser.open_dbc("tests/transmit.dbc".into()).unwrap();
         let valid = CanFrame::new_eff(0x10302, &[0x6f, 0x12, 0x83, 0x3a, 11, 1, 0, 0]).unwrap();
-        assert_eq!(parser.decode_for_recording(&valid).unwrap().1.len(), 3);
+        assert_eq!(
+            parser
+                .decode_for_recording(&valid)
+                .measurements
+                .unwrap()
+                .1
+                .len(),
+            3
+        );
         let truncated = CanFrame::new_eff(0x10302, &[0x6f, 0x12, 0x83, 0x3a]).unwrap();
-        assert!(parser.decode_for_recording(&truncated).is_none());
+        assert!(
+            parser
+                .decode_for_recording(&truncated)
+                .measurements
+                .is_none()
+        );
         let not_finite = CanFrame::new_eff(0x10302, &[0, 0, 0xc0, 0x7f, 11, 1, 0, 0]).unwrap();
-        assert!(parser.decode_for_recording(&not_finite).is_none());
+        assert!(
+            parser
+                .decode_for_recording(&not_finite)
+                .measurements
+                .is_none()
+        );
         assert!(
             parser
                 .decode_for_recording(&CanFrame::new_remote(0x10302, 8, true).unwrap())
+                .measurements
                 .is_none()
         );
     }

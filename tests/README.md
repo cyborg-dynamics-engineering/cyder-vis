@@ -37,6 +37,8 @@ Set `CYDERVIS_MF4_VERIFY_PYTHON` to that interpreter's full path and run the tes
 
 The viewer fixtures in `tests/mf4` can be regenerated with `python tests/make_mf4_fixtures.py /temporary/output`. Use `raw-2.mf4`, `signals-2.mf4` and `empty.mf4`, renamed to `raw.mf4`, `signals.mf4` and `empty.mf4`.
 
+For independent multiplex testing, install `cantools` in the same Python environment and set `CYDERVIS_MUX_VERIFY_PYTHON` to its interpreter path. Run `cargo test --locked --lib multiplex`. The verifier compares every active sample and timestamp in the decoded CSV and MF4 with the original raw stream read by python-can and decoded by cantools. The fixtures include alternating branches, an unknown selector, a short payload and a guarded extended mapping.
+
 ## Transport and timing
 
 Windows tests use private protocol-v1 named pipes. They exercise interface control, actual egui transmit fields, one-shot and cyclic sends, cancellation, same-name adapter replacement and explicit rearming. A service observer checks for sends after the cancellation marker. The scheduler tests also queue sends with overdue timers under a controlled clock. The mock service injects hardware ticks with different host timestamps and checks trace, MF4, CSV, frequency and capability reporting. No test needs a physical CAN interface.

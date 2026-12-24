@@ -995,9 +995,11 @@ impl Group {
             CanFrame::new(id, payload)
         };
         let frame = frame.ok();
-        let decoding = frame
+        let result = frame
             .as_ref()
-            .and_then(|frame| parser.decode_for_recording(frame));
+            .map(|frame| parser.decode_for_recording(frame))
+            .unwrap_or_default();
+        let decoding = result.measurements;
         let message = decoding.as_ref().map(|(name, _)| name.clone());
         let mut signal_rows: Vec<Vec<String>> = decoding
             .as_ref()
@@ -1025,6 +1027,9 @@ impl Group {
                 "Raw Frame".into(),
                 candump_value(id, extended, remote, error, dlc as usize, payload, fd_flags),
             ]);
+        }
+        if let Some(reason) = result.branch.warning() {
+            signal_rows.push(vec![time.clone(), "DBC warning".into(), reason.into()]);
         }
         #[cfg(test)]
         let decoded = decoding
