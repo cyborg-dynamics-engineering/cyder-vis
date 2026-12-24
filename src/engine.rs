@@ -1,0 +1,477 @@
+//! The transport owns all timing and recording. The UI takes only the latest
+//! sample per ID, a short trace, and samples for explicitly selected plots.
+use crate::{
+    can_frame_bits,
+    can_io::{CanIo, Command, Event},
+    can_parser::CanParser,
+    dbc_filter::{DbcFilter, Selection},
+    frequency,
+    recording::Recorder,
+    timestamps::{Clock, Epoch, Timeline},
+    trace_filter::TraceFilter,
+};
+use crosscan::{CanInterface, can::CanFrame};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tokio::{
+    runtime::{Builder, Runtime},
+    sync::mpsc,
+    task::JoinHandle,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct Id(pub u32, pub bool);
+
+impl Id {
+    pub fn of(f: &CanFrame) -> Self {
+        Self(f.id(), f.is_extended())
+    }
+    pub fn text(self, hex: bool) -> String {
+        match (hex, self.1) {
+            (true, true) => format!("0x{:08X}", self.0),
+            (true, false) => format!("0x{:03X}", self.0),
+            (false, true) => format!("0d{:09}", self.0),
+            (false, false) => format!("0d{:04}", self.0),
+        }
+    }
+}
+
+pub struct Sample {
+    pub frame: CanFrame,
+    pub hz: f32,
+}
+
+#[derive(Default)]
+struct Intervals {
+    times: VecDeque<u128>,
+    hz: f32,
+}
+
+#[derive(Default)]
+struct Capture {
+    intervals: HashMap<Id, Intervals>,
+    updates: HashMap<Id, Sample>,
+    history: VecDeque<CanFrame>,
+    plotted: HashSet<Id>,
+    pending: VecDeque<CanFrame>,
+    received: u64,
+    bits: usize,
+    bitrate: u32,
+    hardware: i32,
+    trace_filter: TraceFilter,
+    dbc_filter: DbcFilter,
+    recorder: Option<Recorder>,
+    failure: Option<String>,
+}
+
+impl Capture {
+    fn receive(&mut self, interface: &str, frame: CanFrame) {
+        self.bits += can_frame_bits(&frame);
+        if !self.dbc_filter.matches(&frame) {
+            return;
+        }
+        if let Some(active) = self.recorder.as_mut()
+            && let Err(e) = active.record(&frame, interface, &self.trace_filter)
+        {
+            self.recorder.take();
+            self.failure = Some(format!("Recording stopped: {e}"));
+        }
+        self.received += 1;
+        if self.history.len() == 100 {
+            self.history.pop_front();
+        }
+        self.history.push_back(frame.clone());
+        let id = Id::of(&frame);
+        let interval = self.intervals.entry(id).or_default();
+        let us = u128::from(frame.timestamp().unwrap_or_default());
+        // Keep reordered frames in recordings, but do not regress a live row.
+        if interval.times.back().is_some_and(|&last| us < last) {
+            return;
+        }
+        interval.hz = frequency::update(&mut interval.times, interval.hz, us);
+        if self.plotted.contains(&id) {
+            // A frozen UI can miss plot samples. This limit never affects capture.
+            if self.pending.len() == 65_536 {
+                self.pending.pop_front();
+            }
+            self.pending.push_back(frame.clone());
+        }
+        self.updates.insert(
+            id,
+            Sample {
+                frame,
+                hz: interval.hz,
+            },
+        );
+    }
+}
+
+struct Connection {
+    task: JoinHandle<Result<(), String>>,
+    commands: mpsc::UnboundedSender<Command>,
+}
+
+pub struct Engine {
+    runtime: Runtime,
+    start: Instant,
+    last_meter: Instant,
+    interface: String,
+    connection: Option<Connection>,
+    capture: Arc<Mutex<Capture>>,
+    pub parser: CanParser,
+    pub dbc_path: Option<PathBuf>,
+    pub rows: Vec<Sample>,
+    pub history: VecDeque<CanFrame>,
+    pub trace_filter: TraceFilter,
+    pub plot_frames: VecDeque<CanFrame>,
+    pub timeline: Timeline,
+    pub received: u64,
+    pub hardware: i32,
+    pub bitrate: u32,
+    pub load: Option<f64>,
+    pub recording: bool,
+    pub errors: VecDeque<String>,
+    pub generation: u64,
+    pub dbc_generation: u64,
+}
+
+impl Engine {
+    pub fn new() -> std::io::Result<Self> {
+        let runtime = Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()?;
+        let start = Instant::now();
+        let epoch = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        Ok(Self {
+            runtime,
+            start,
+            last_meter: start,
+            interface: String::new(),
+            connection: None,
+            capture: Arc::default(),
+            parser: CanParser::new(),
+            dbc_path: None,
+            rows: Vec::new(),
+            history: VecDeque::new(),
+            trace_filter: TraceFilter::default(),
+            plot_frames: VecDeque::new(),
+            timeline: Timeline::new(epoch.min(u64::MAX as u128) as u64),
+            received: 0,
+            hardware: 0,
+            bitrate: 0,
+            load: None,
+            recording: false,
+            errors: VecDeque::new(),
+            generation: 0,
+            dbc_generation: 0,
+        })
+    }
+    pub fn runtime(&self) -> &Runtime {
+        &self.runtime
+    }
+    pub fn error(&mut self, msg: impl Into<String>) {
+        let msg = msg.into();
+        if !msg.is_empty() && !self.errors.contains(&msg) {
+            self.errors.push_back(msg);
+        }
+    }
+    pub fn connected(&self) -> Option<&str> {
+        self.connection.as_ref().map(|_| self.interface.as_str())
+    }
+    pub fn interface(&self) -> &str {
+        &self.interface
+    }
+
+    pub fn connect(&mut self, name: &str) -> Result<(), String> {
+        if self.connection.is_some() {
+            return Err("Disconnect the current interface first.".into());
+        }
+        if name.is_empty() {
+            return Err("Choose an interface.".into());
+        }
+        let warning = crate::system_tools::can_utils_warning();
+        if !warning.is_empty() {
+            return Err(warning);
+        }
+        if name != self.interface {
+            self.reset_display();
+            self.interface = name.to_owned();
+        }
+        let (commands, receiver) = mpsc::unbounded_channel();
+        self.last_meter = Instant::now();
+        let task = self.runtime.spawn(run_bus(
+            name.to_owned(),
+            self.start,
+            self.capture.clone(),
+            receiver,
+        ));
+        self.connection = Some(Connection { task, commands });
+        self.generation += 1;
+        Ok(())
+    }
+
+    pub fn disconnect(&mut self) {
+        if let Some(mut connection) = self.connection.take() {
+            let _ = connection.commands.send(Command::Close);
+            let result = self.runtime.block_on(async {
+                match tokio::time::timeout(Duration::from_secs(2), &mut connection.task).await {
+                    Ok(r) => r.map_err(|e| e.to_string())?,
+                    Err(_) => {
+                        connection.task.abort();
+                        let _ = connection.task.await;
+                        Err("CAN transport did not close within two seconds.".into())
+                    }
+                }
+            });
+            if let Err(e) = result {
+                self.error(e);
+            }
+            if let Err(e) = self.stop_recording() {
+                self.error(e);
+            }
+            self.collect();
+            self.hardware = 0;
+            self.bitrate = 0;
+            self.load = None;
+            let mut state = self.capture.lock().unwrap();
+            state.bits = 0;
+            state.bitrate = 0;
+            state.hardware = 0;
+            state.intervals.clear();
+        }
+    }
+    pub fn tick(&mut self) {
+        if let Some(c) = &self.connection {
+            if c.task.is_finished() {
+                self.disconnect();
+            } else {
+                self.collect();
+            }
+        }
+    }
+    pub fn send(&self, cmd: Command) -> Result<(), String> {
+        self.connection
+            .as_ref()
+            .ok_or("Connect to a CAN interface first.")?
+            .commands
+            .send(cmd)
+            .map_err(|_| "The CAN connection closed.".into())
+    }
+    fn collect(&mut self) {
+        let Ok(mut state) = self.capture.try_lock() else {
+            return;
+        };
+        self.hardware = state.hardware;
+        self.bitrate = state.bitrate;
+        self.recording = state.recorder.is_some();
+        if let Some(e) = state.failure.take() {
+            self.errors.push_back(e);
+        }
+        let elapsed = self.last_meter.elapsed();
+        if elapsed >= Duration::from_millis(500) {
+            let bits = std::mem::take(&mut state.bits);
+            self.load = (state.bitrate > 0)
+                .then(|| bits as f64 * 100.0 / elapsed.as_secs_f64() / state.bitrate as f64);
+            self.last_meter = Instant::now();
+        }
+        if state.received != self.received {
+            self.received = state.received;
+            self.history.clone_from(&state.history);
+        }
+        let updates = std::mem::take(&mut state.updates);
+        self.plot_frames.append(&mut state.pending);
+        drop(state);
+        for (id, sample) in updates {
+            match self.rows.binary_search_by_key(&id, |s| Id::of(&s.frame)) {
+                Ok(index) => self.rows[index] = sample,
+                Err(index) => self.rows.insert(index, sample),
+            }
+        }
+    }
+    pub fn clear(&mut self, id: Option<Id>) {
+        let mut state = self.capture.lock().unwrap();
+        if let Some(id) = id {
+            state.intervals.remove(&id);
+            state.updates.remove(&id);
+            self.rows.retain(|s| Id::of(&s.frame) != id);
+        } else {
+            state.intervals.clear();
+            state.updates.clear();
+            self.rows.clear();
+        }
+    }
+    fn reset_display(&mut self) {
+        self.clear(None);
+        let mut state = self.capture.lock().unwrap();
+        state.history.clear();
+        state.pending.clear();
+        state.received = 0;
+        self.history.clear();
+        self.received = 0;
+        self.plot_frames.clear();
+    }
+    pub fn set_plotted(&mut self, ids: HashSet<Id>) {
+        self.capture.lock().unwrap().plotted = ids;
+    }
+    pub fn load_dbc(&mut self, path: Option<PathBuf>) -> Result<(), String> {
+        if self.connected().is_some() {
+            return Err("Disconnect before changing the DBC.".into());
+        }
+        let mut parser = CanParser::new();
+        if let Some(path) = &path {
+            parser
+                .open_dbc(path.to_string_lossy().into_owned())
+                .map_err(|e| format!("{}\n{e}", path.display()))?;
+        }
+        if self.dbc_path != path || self.parser.dbc() != parser.dbc() {
+            self.dbc_generation += 1;
+            self.reset_display();
+            let mut state = self.capture.lock().unwrap();
+            state.dbc_filter = DbcFilter::default();
+            state.dbc_filter.update_parser(&parser);
+            state.plotted.clear();
+        }
+        self.parser = parser;
+        self.dbc_path = path;
+        Ok(())
+    }
+    pub fn selection(&self) -> Selection {
+        self.capture.lock().unwrap().dbc_filter.selection().clone()
+    }
+    pub fn select_messages(&mut self, selection: Selection) -> Result<(), String> {
+        let mut state = self.capture.lock().unwrap();
+        state.dbc_filter.set_selection(selection)?;
+        let Capture {
+            updates,
+            dbc_filter,
+            history,
+            ..
+        } = &mut *state;
+        updates.retain(|_, sample| dbc_filter.matches(&sample.frame));
+        self.rows.retain(|s| dbc_filter.matches(&s.frame));
+        history.retain(|f| dbc_filter.matches(f));
+        self.history.clone_from(history);
+        state.pending.clear();
+        self.plot_frames.clear();
+        Ok(())
+    }
+    pub fn filter_trace(&mut self, text: &str) -> Result<(), String> {
+        let filter = TraceFilter::parse(text)?;
+        self.capture.lock().unwrap().trace_filter = filter.clone();
+        self.trace_filter = filter;
+        Ok(())
+    }
+    pub fn set_epoch(&mut self, epoch: Epoch) {
+        if !self.recording {
+            self.timeline.epoch = epoch;
+        }
+    }
+    pub fn start_recording(
+        &mut self,
+        path: &Path,
+        mode: i32,
+        format: &str,
+    ) -> Result<Vec<PathBuf>, String> {
+        if self.connected().is_none() {
+            return Err("Connect before recording.".into());
+        }
+        if self.recording {
+            return Err("Already recording.".into());
+        }
+        let mut timeline = self.timeline;
+        timeline.start_recording(self.start.elapsed().as_micros() as u64);
+        let recorder = Recorder::start(path, mode, format, self.parser.clone(), timeline.origin())?;
+        let paths = recorder.paths.clone();
+        self.capture.lock().unwrap().recorder = Some(recorder);
+        self.timeline = timeline;
+        self.recording = true;
+        Ok(paths)
+    }
+    pub fn stop_recording(&mut self) -> Result<(), String> {
+        self.recording = false;
+        let recorder = self.capture.lock().unwrap().recorder.take();
+        if let Some(mut recorder) = recorder {
+            recorder.finish()?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.disconnect();
+    }
+}
+
+async fn run_bus(
+    interface: String,
+    start: Instant,
+    capture: Arc<Mutex<Capture>>,
+    commands: mpsc::UnboundedReceiver<Command>,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    use crate::service_can::ServiceCan as Socket;
+    #[cfg(target_os = "linux")]
+    use crosscan::lin_can::LinuxCan as Socket;
+
+    let mut socket = Socket::open(&interface)
+        .await
+        .map_err(|e| format!("Cannot open {interface}: {e}"))?;
+    let bitrate = socket
+        .get_bitrate()
+        .await
+        .map_err(|e| format!("Cannot read {interface} bitrate: {e}"))?
+        .unwrap_or_default();
+    {
+        let mut state = capture.lock().unwrap();
+        state.bitrate = bitrate;
+        #[cfg(windows)]
+        {
+            state.hardware = socket.hardware_timestamp_status();
+        }
+    }
+    let mut io = CanIo::new(commands);
+    let mut clock = Clock::default();
+    loop {
+        let event = io.next(&mut socket).await;
+        let mut state = capture.lock().unwrap();
+        match event {
+            Event::Closed => return Ok(()),
+            Event::Sent(frame) => state.bits += can_frame_bits(&frame),
+            Event::WriteError(e) => return Err(format!("Transmit on {interface} failed: {e}")),
+            Event::Maintenance => {
+                if let Some(r) = state.recorder.as_mut()
+                    && let Err(e) = r.flush_if_due()
+                {
+                    state.recorder.take();
+                    state.failure = Some(format!("Recording stopped: {e}"));
+                }
+            }
+            Event::Received(result) => {
+                let mut frame =
+                    result.map_err(|e| format!("Receive on {interface} failed: {e}"))?;
+                #[cfg(windows)]
+                {
+                    state.hardware = socket.hardware_timestamp_status();
+                }
+                let us = clock.timestamp(frame.timestamp(), start.elapsed().as_micros() as u64);
+                frame.set_timestamp(Some(us));
+                state.receive(&interface, frame);
+            }
+        }
+    }
+}
+
+#[cfg(all(windows, test))]
+mod service_tests;
+
+#[cfg(test)]
+mod tests;

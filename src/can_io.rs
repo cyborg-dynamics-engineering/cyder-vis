@@ -1,0 +1,246 @@
+//! Event-driven I/O and cyclic transmission, independent of UI refresh.
+use crosscan::{CanInterface, can::CanFrame};
+use std::{collections::BTreeMap, io, time::Duration};
+use tokio::{sync::mpsc, time::Instant};
+
+pub enum Command {
+    Send(CanFrame),
+    Schedule {
+        key: u64,
+        frame: CanFrame,
+        period: Duration,
+    },
+    Cancel(u64),
+    Close,
+}
+
+pub enum Event {
+    Received(io::Result<CanFrame>),
+    Sent(CanFrame),
+    WriteError(io::Error),
+    Maintenance,
+    Closed,
+}
+
+struct CyclicFrame {
+    frame: CanFrame,
+    period: Duration,
+    deadline: Instant,
+}
+
+pub struct CanIo {
+    commands: mpsc::UnboundedReceiver<Command>,
+    cyclic: BTreeMap<u64, CyclicFrame>,
+    maintenance: Instant,
+    timer: crate::deadline_timer::DeadlineTimer,
+}
+
+impl CanIo {
+    pub fn new(commands: mpsc::UnboundedReceiver<Command>) -> Self {
+        Self {
+            commands,
+            cyclic: BTreeMap::new(),
+            maintenance: Instant::now(),
+            timer: crate::deadline_timer::DeadlineTimer::new(),
+        }
+    }
+
+    pub async fn next(&mut self, socket: &mut impl CanInterface) -> Event {
+        loop {
+            let deadline = self
+                .cyclic
+                .values()
+                .map(|job| job.deadline)
+                .min()
+                .unwrap_or(self.maintenance)
+                .min(self.maintenance);
+            // Both supported transports have cancellation-safe reads. Commands wake
+            // an idle bus immediately; no queue mutex is held across device I/O.
+            let command = tokio::select! {
+                biased;
+                command = self.commands.recv() => command,
+                event = async {
+                    // Fair selection keeps RX flowing even when writes take
+                    // longer than the requested period, and TX flowing on a busy bus.
+                    tokio::select! {
+                        _ = self.timer.sleep_until(deadline) => None,
+                        frame = socket.read_frame() => Some(frame),
+                    }
+                } => {
+                    if let Some(frame) = event {
+                        return Event::Received(frame);
+                    }
+                    let now = Instant::now();
+                    if let Some(job) = self.cyclic.values_mut()
+                        .filter(|job| job.deadline <= now).min_by_key(|job| job.deadline) {
+                        let frame = job.frame.clone();
+                        // Preserve the cadence, skipping missed slots instead of
+                        // accumulating drift or bursting stale transmissions.
+                        let remainder = now.duration_since(job.deadline).as_nanos() % job.period.as_nanos();
+                        job.deadline = now + job.period - Duration::from_nanos(remainder as u64);
+                        return Self::write(socket, frame).await;
+                    }
+                    self.maintenance = now + Duration::from_millis(100);
+                    return Event::Maintenance;
+                }
+            };
+            match command {
+                Some(Command::Send(frame)) => return Self::write(socket, frame).await,
+                Some(Command::Schedule { key, frame, period }) => {
+                    assert!(!period.is_zero());
+                    self.cyclic.insert(
+                        key,
+                        CyclicFrame {
+                            frame,
+                            period,
+                            deadline: Instant::now(),
+                        },
+                    );
+                }
+                Some(Command::Cancel(key)) => {
+                    self.cyclic.remove(&key);
+                }
+                Some(Command::Close) | None => return Event::Closed,
+            }
+        }
+    }
+
+    async fn write(socket: &mut impl CanInterface, frame: CanFrame) -> Event {
+        match socket.write_frame(frame.clone()).await {
+            Ok(()) => Event::Sent(frame),
+            Err(error) => Event::WriteError(error),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Socket {
+        incoming: mpsc::UnboundedReceiver<CanFrame>,
+    }
+
+    impl CanInterface for Socket {
+        async fn open(_: &str) -> io::Result<Self> {
+            unreachable!()
+        }
+        async fn get_bitrate(&mut self) -> io::Result<Option<u32>> {
+            Ok(Some(500_000))
+        }
+        async fn read_frame(&mut self) -> io::Result<CanFrame> {
+            Ok(self.incoming.recv().await.unwrap())
+        }
+        async fn write_frame(&mut self, _: CanFrame) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn setup() -> (
+        mpsc::UnboundedSender<Command>,
+        CanIo,
+        mpsc::UnboundedSender<CanFrame>,
+        Socket,
+    ) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (incoming, frames) = mpsc::unbounded_channel();
+        (tx, CanIo::new(rx), incoming, Socket { incoming: frames })
+    }
+
+    fn frame() -> CanFrame {
+        CanFrame::new(0x123, &[1, 2, 3]).unwrap()
+    }
+
+    async fn sent(io: &mut CanIo, socket: &mut Socket) {
+        loop {
+            match io.next(socket).await {
+                Event::Sent(value) => {
+                    assert_eq!(value.id(), 0x123);
+                    return;
+                }
+                Event::Maintenance => {}
+                _ => panic!("Expected transmission"),
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn send_and_close_wake_idle_read() {
+        let (tx, mut io, _incoming, mut socket) = setup();
+        assert!(matches!(io.next(&mut socket).await, Event::Maintenance));
+        let start = Instant::now();
+        let sender = tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            sender.send(Command::Send(frame())).unwrap();
+        });
+        sent(&mut io, &mut socket).await;
+        assert_eq!(start.elapsed(), Duration::from_millis(2));
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            tx.send(Command::Close).unwrap();
+        });
+        assert!(matches!(io.next(&mut socket).await, Event::Closed));
+        assert_eq!(start.elapsed(), Duration::from_millis(4));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cadence_skips_missed_slots_and_cancels_by_row() {
+        let (tx, mut io, _incoming, mut socket) = setup();
+        tx.send(Command::Schedule {
+            key: 1,
+            frame: frame(),
+            period: Duration::from_millis(5),
+        })
+        .unwrap();
+        let start = Instant::now();
+        sent(&mut io, &mut socket).await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        sent(&mut io, &mut socket).await;
+        assert_eq!(start.elapsed(), Duration::from_millis(5));
+        tokio::time::advance(Duration::from_millis(52)).await;
+        sent(&mut io, &mut socket).await;
+        assert_eq!(start.elapsed(), Duration::from_millis(57));
+        sent(&mut io, &mut socket).await;
+        assert_eq!(start.elapsed(), Duration::from_millis(60));
+        // Two rows may transmit the same CAN ID independently.
+        tx.send(Command::Schedule {
+            key: 2,
+            frame: frame(),
+            period: Duration::from_millis(7),
+        })
+        .unwrap();
+        tx.send(Command::Cancel(1)).unwrap();
+        sent(&mut io, &mut socket).await;
+        assert_eq!(start.elapsed(), Duration::from_millis(60));
+        sent(&mut io, &mut socket).await;
+        assert_eq!(start.elapsed(), Duration::from_millis(67));
+        tx.send(Command::Cancel(2)).unwrap();
+        assert!(matches!(io.next(&mut socket).await, Event::Maintenance));
+        assert!(io.cyclic.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn busy_receive_does_not_starve_transmit_or_maintenance() {
+        let (tx, mut io, incoming, mut socket) = setup();
+        tx.send(Command::Schedule {
+            key: 1,
+            frame: frame(),
+            period: Duration::from_millis(5),
+        })
+        .unwrap();
+        sent(&mut io, &mut socket).await;
+        assert!(matches!(io.next(&mut socket).await, Event::Maintenance));
+        incoming.send(frame()).unwrap();
+        assert!(matches!(io.next(&mut socket).await, Event::Received(Ok(_))));
+        tokio::time::advance(Duration::from_millis(5)).await;
+        incoming.send(frame()).unwrap();
+        // Either ordering is valid when both an RX frame and a TX deadline are ready.
+        let first = io.next(&mut socket).await;
+        let second = io.next(&mut socket).await;
+        assert!(matches!(
+            (&first, &second),
+            (Event::Sent(_), Event::Received(Ok(_))) | (Event::Received(Ok(_)), Event::Sent(_))
+        ));
+    }
+}

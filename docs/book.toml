@@ -3,7 +3,7 @@ authors = ["Ryan Marple"]
 language = "en"
 src = "src"
 title = "CyderVis Documentation"
-description = "CyderVis – open-source real-time CAN-bus visualization and debugging tool for automotive, robotics and industrial systems. Receive, decode, plot and transmit CAN/CAN-FD messages on Windows & Linux."
+description = "CyderVis is an open-source CAN bus diagnostic tool for Windows and Linux. Receive, decode, plot, transmit and record CAN messages, edit DBC files and inspect MF4 captures."
 
 [build]
 build-dir = "book"

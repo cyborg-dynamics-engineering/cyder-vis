@@ -1,0 +1,233 @@
+use super::*;
+use crate::engine::Sample;
+use crate::popup::testing::{button_pos, child_frame, press};
+use crosscan::can::CanFrame;
+use egui::{Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape};
+
+struct Desktop {
+    app: App,
+    ctx: Context,
+    size: egui::Vec2,
+}
+impl Desktop {
+    fn new() -> Self {
+        let ctx = Context::default();
+        let app = App::new(&ctx).unwrap();
+        let mut desktop = Self {
+            app,
+            ctx,
+            size: vec2(1120., 740.),
+        };
+        desktop.frame(vec![]);
+        desktop
+    }
+    fn frame(&mut self, events: Vec<Event>) -> FullOutput {
+        self.draw(RawInput {
+            events,
+            ..Default::default()
+        })
+    }
+    fn draw(&mut self, input: RawInput) -> FullOutput {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            ..input
+        };
+        self.ctx.run(input, |ctx| {
+            self.app.tx.tick(&mut self.app.engine);
+            self.app.live.update(&mut self.app.engine);
+            self.app.panels(ctx);
+            self.app.dialogs(ctx);
+        })
+    }
+    fn locate(&mut self, label: &str) -> Rect {
+        let output = self.frame(vec![]);
+        output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == label => Some(t.visual_bounding_rect()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("No visible label {label:?}"))
+    }
+    fn press(&mut self, label: &str, button: PointerButton) {
+        let pos = self.locate(label).center();
+        self.frame(vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(vec![Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: Default::default(),
+            }]);
+        }
+        self.frame(vec![]);
+    }
+    fn click(&mut self, label: &str) {
+        self.press(label, PointerButton::Primary);
+    }
+    fn decoded(&mut self) {
+        let engine = &mut self.app.engine;
+        engine.load_dbc(Some("tests/transmit.dbc".into())).unwrap();
+        let mut frame = CanFrame::new_eff(0x10302, &[0x6f, 0x12, 0x83, 0x3a, 11, 1, 0, 0]).unwrap();
+        frame.set_timestamp(Some(1_000_000));
+        engine.rows.push(Sample {
+            frame: frame.clone(),
+            hz: 100.,
+        });
+        engine.history.push_back(frame);
+        engine.received = 1;
+    }
+}
+
+#[test]
+fn live_table_toggles_a_signal_and_clears_just_that_id() {
+    let mut d = Desktop::new();
+    d.decoded();
+    d.click("Plot");
+    d.click("alpha");
+    d.locate("0x00010302  alpha  ×");
+    d.click("alpha");
+    d.locate("Select a decoded signal name in the receive table to plot its last 30 seconds.");
+    d.press("0x00010302", PointerButton::Secondary);
+    d.click("Clear 0x00010302");
+    assert!(d.app.engine.rows.is_empty());
+    assert_eq!(d.app.engine.history.len(), 1);
+}
+
+#[test]
+fn table_virtualizes_rows_and_keeps_the_tool_panel_stable() {
+    let mut d = Desktop::new();
+    d.size = vec2(760., 560.);
+    for id in 0..200 {
+        d.app.engine.rows.push(Sample {
+            frame: CanFrame::new(id, &[0xff; 8]).unwrap(),
+            hz: 20.,
+        });
+    }
+    let output = d.frame(vec![]);
+    let ids=output.shapes.iter().filter(|s| matches!(&s.shape,Shape::Text(t) if t.galley.text().starts_with("0x0") && t.galley.text().len()==5)).count();
+    assert!((1..20).contains(&ids), "{ids} IDs drawn");
+    let tabs = d.locate("Plot");
+    d.click("DBC");
+    d.locate("Open DBC tool…");
+    d.click("Trace");
+    d.locate("Start recording");
+    d.click("Transmit");
+    d.locate("Float32 calculator");
+    d.click("Plot");
+    assert!((d.locate("Plot").top() - tabs.top()).abs() < 2.);
+    d.press("TIME (s)", PointerButton::Secondary);
+    d.click("Period (ms)");
+    d.locate("PERIOD (ms)");
+    assert_eq!(d.app.engine.rows.len(), 200);
+}
+
+#[test]
+fn live_message_filter_and_trace_controls() {
+    let mut d = Desktop::new();
+    d.decoded();
+    d.click("Trace");
+    assert!(d.app.trace.text.contains("alpha → 0.001"));
+    d.click("System epoch");
+    assert!(d.app.engine.timeline.epoch == Epoch::System);
+    d.app.trace.filter = "456:7FF".into();
+    d.click("Apply filter");
+    assert!(d.app.trace.text.is_empty());
+    assert_eq!(d.app.engine.rows.len(), 1);
+    d.click("DBC");
+    d.click("Filter…");
+    d.click("Deselect all");
+    d.click("Apply");
+    let selection = d.app.engine.selection();
+    assert!(selection.messages.unwrap().is_empty() && !selection.non_decoded);
+    assert!(d.app.engine.rows.is_empty());
+    d.click("Clear DBC");
+    assert!(d.app.engine.parser.dbc().is_none());
+}
+
+#[test]
+fn deferred_transmit_windows_accept_input_and_close_independently() {
+    use egui::ViewportId;
+    let mut d = Desktop::new();
+    d.ctx.set_embed_viewports(false);
+    d.decoded();
+    d.click("Transmit");
+    d.click("Float32 calculator");
+    d.click("Add DBC message");
+    let root = d.frame(vec![]);
+    let calc = ViewportId::from_hash_of("float32");
+    let choose = ViewportId::from_hash_of("tx-choose");
+    for id in [calc, choose] {
+        assert_eq!(root.viewport_output[&id].parent, ViewportId::ROOT);
+    }
+    // Paste on the first active frame while the parent is idle.
+    let pasted = child_frame(
+        &d.ctx,
+        &root,
+        calc,
+        vec![Event::Paste("0.001".into())],
+        false,
+    );
+    button_pos(&pasted, "6f 12 83 3a");
+    press("00010302    SetComplementaryFilter", |events| {
+        child_frame(&d.ctx, &root, choose, events, false)
+    });
+    let root = d.frame(vec![]);
+    assert!(!root.viewport_output.contains_key(&choose));
+    assert!(root.viewport_output.contains_key(&calc));
+    d.locate("SetComplementaryFilter");
+    d.click("Trace");
+    let root = d.frame(vec![]);
+    let closed = child_frame(&d.ctx, &root, calc, vec![], true);
+    assert!(
+        !closed.viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::Close)
+    );
+    assert!(!d.frame(vec![]).viewport_output.contains_key(&calc));
+}
+
+#[test]
+fn dismissing_native_exit_confirmation_keeps_the_dirty_editor_open() {
+    use egui::{ViewportEvent, ViewportId};
+    let mut d = Desktop::new();
+    d.ctx.set_embed_viewports(false);
+    d.click("DBC");
+    d.click("Open DBC tool…");
+    let root = d.frame(vec![]);
+    let editor = ViewportId::from_hash_of("dbc_editor");
+    press("+ Message", |events| {
+        child_frame(&d.ctx, &root, editor, events, false)
+    });
+    assert!(d.app.editor.is_dirty());
+    let mut close = RawInput::default();
+    close
+        .viewports
+        .entry(ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(ViewportEvent::Close);
+    let closing = d.draw(close.clone());
+    assert!(
+        closing.viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::CancelClose)
+    );
+    let prompt = ViewportId::from_hash_of("exit");
+    child_frame(&d.ctx, &closing, prompt, vec![], true);
+    let kept = d.frame(vec![]);
+    assert!(!kept.viewport_output.contains_key(&prompt));
+    assert!(kept.viewport_output.contains_key(&editor));
+    assert!(d.app.editor.is_dirty() && !d.app.exiting);
+    let closing = d.draw(close);
+    press("Discard and exit", |events| {
+        child_frame(&d.ctx, &closing, prompt, events, false)
+    });
+    let discarded = d.frame(vec![]);
+    assert!(
+        discarded.viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::Close)
+    );
+}

@@ -4,13 +4,26 @@
 - [Getting Started on Windows](getting_started_windows.md)
 - [Getting Started on Linux](getting_started_linux.md)
 
+## Working with separate windows
+
+The DBC editor, MF4 viewer, interface setup, message filters, DBC message
+picker and Float32 calculator open in their own desktop windows. You can
+move them to another monitor or switch tabs in CyderVis while they stay open.
+Select a tool again to return to the same window.
+
+Use the window's close button or **Escape** to dismiss a tool. Closing a
+filter leaves the current selection unchanged. The DBC editor asks before
+discarding unsaved changes, including when you close CyderVis.
+
 ## Connect and Receive Data in CyderVis
 
 1. Open the **Interface** tab to see running CAN interfaces, their configured bitrate and estimated bus loading.
-2. If your device is not running, choose **Add interface…**, select its adapter and bitrate, then click **Start** in the popup.
-3. Click **Connect** on its row to begin receiving frames. Only one interface can be connected at a time; use **Disconnect** before selecting another.
+2. If your device is not running, choose **Add interface…**, select its adapter and bitrate, then click **Start** in the new window.
+3. Click **Connect** on its row to begin receiving frames. Only one interface can be connected at a time. Use **Disconnect** before selecting another.
 
 If other devices are active on the bus, incoming CAN frames will begin streaming into CyderVis and appear in the viewing table.
+
+Disconnecting freezes the last received values. Drag the divider above the tabs to resize the receive table. The screenshots in this guide use simulated IMU frames.
 
 ![CyderVis Streaming](images/cydervis_streaming.png)
 
@@ -18,26 +31,26 @@ If other devices are active on the bus, incoming CAN frames will begin streaming
 
 ## Adjust Display Options
 
-Use the display option toggles to customize how CAN data is displayed.  
-These toggles control message formatting and visualization preferences.
-
-![CyderVis Display Options](images/cydervis_display_options.png)
+Choose **Display** or right-click any heading in the receive table to change **CAN ID**
+(hexadecimal or decimal), **Data** (hexadecimal or decimal), or
+**Time** (frequency in Hz or period in ms). The menu marks the current
+selection and changes apply immediately. Right-click a row to clear its ID or use **Clear all** to reset the table.
 
 ---
 
 ## Load a `.dbc` File to Decode Frames
 
-A **DBC file** defines how to decode CAN frames into human-readable signals.  
-You can learn more about the DBC format here:  
+A **DBC file** defines how to decode CAN frames into human-readable signals.
+You can learn more about the DBC format here:
 <https://docs.openvehicles.com/en/latest/components/vehicle_dbc/docs/dbc-primer.html>
 
-We provide example `.dbc` files for Cyder products at:  
-<https://github.com/cyborg-dynamics-engineering/cyder-vis/tree/main/gdextension_can_io/examples>
+We provide example `.dbc` files for Cyder products at:
+<https://github.com/cyborg-dynamics-engineering/cyder-vis/tree/main/examples>
 
 To load a `.dbc` file:
-1. Click **Open** next to the **DBC File** dialog.
+1. Disconnect from the interface, then open **DBC** and click **Load DBC file…**.
 2. Select your `.dbc` file.
-3. Once loaded, decoded frames will automatically appear in the viewing table.
+3. Reconnect. The receive table now shows known messages as named signals with units.
 
 ![CyderVis Decoded Frames](images/cydervis_decoded_frames.png)
 
@@ -45,40 +58,46 @@ To load a `.dbc` file:
 
 ## Plotting Decoded Data
 
-1. Open the **Plot** tab.  
+1. Open the **Plot** tab.
 2. Click on any decoded variable name in the viewing table to toggle it on or off in the plot view.
+
+The plot retains the last 30 seconds. It preserves the high and low values in each 10 ms interval. Hover to inspect coordinates and click a legend entry to remove a signal. Raw recordings retain every matching frame regardless of display refresh.
 
 ![CyderVis Plotting](images/cydervis_plotting.png)
 
-> 💡 **Note:**  
+> 💡 **Note:**
 > Data must be decoded using a .dbc file to enable plotting.
 
 ---
 
-## Step 7: Transmitting Frames
+## Transmitting frames
 
 1. Open the **Transmit** tab.
-2. Press 'Add New' to create a new message.
-3. Fill out the Cycle Time, Frame ID and Data fields.
-4. For extended IDs, select the EXT ID checkbox.
-5. Click the 'Send' checkbox to begin transmitting.
+2. Press **+ Add new** to create a new message.
+3. Fill out the Cycle (ms), CAN ID (hex) and Data (hex) fields.
+4. For extended IDs, select the EXT checkbox.
+5. Connect to an interface, then click **Send** to begin transmitting.
 
-> 💡 **Notes:**  
-> 1. A **Cycle Time** of `0` designates a *one-shot* message — it sends once each time you click the **Send** checkbox.  
-> 2. Messages cannot be edited whilst sending.
+> 💡 **Notes:**
+> 1. A **Cycle** of `0` designates a *one-shot* message — it sends once each time you click the **Send** checkbox.
+> 2. Messages cannot be edited while sending. Uncheck **Send** to stop a cyclic row.
+> 3. Disconnecting pauses cyclic rows. Reconnecting to the same interface resumes them. Connecting to a different interface disarms them.
+
+Use **Enter** and **Shift+Enter** to move down and up through editable fields in the same column. **Float32 calculator** converts a number into little-endian or big-endian bytes and copies the result as hex.
 
 ## Troubleshooting
 
-- **CyderVis doesn’t connect:**  
+- **CyderVis doesn’t connect:**
   Ensure the interface is up in the running-interface list. Check the adapter selection and its canserver log if startup fails.
+
 ## Transmit messages from the DBC
 
-Load the same DBC used for decoding on the Interface tab, then select **Add DBC
+Load the same DBC used for decoding on the DBC tab, then select **Add DBC
 message** on the Transmit tab. Choose a message to populate its ID, frame format
 and named signal fields. Messages start with sending disabled. Enter physical
 values for floats and scaled signals; unscaled unsigned fields accept decimal
 integers or `0x`-prefixed hex. Bounds, bit widths and scaling are checked before
-transmission. **Add New** remains available for raw hex frames.
+transmission. **+ Add new** remains available for raw hex frames.
 
 DBC float32/float64 signals must declare `SIG_VALTYPE_` (1 for float32, 2 for
 float64). Extended IDs in DBC files include bit 31: ID `0x10302` is written as
@@ -89,12 +108,12 @@ BO_ 2147549954 SetComplementaryFilter: 8 PC
  SG_ alpha : 0|32@1+ (1,0) [0.001|0.1] "" Device
  SG_ odr : 32|8@1+ (1,0) [0|11] "" Device
  SG_ output_type : 40|8@1+ (1,0) [0|1] "" Device
-SIG_VALTYPE_ 2147549954 alpha : 1;
+SIG_VALTYPE_ 2147549954 alpha : 1.
 ```
 
-Replacing or clearing the DBC disables existing DBC transmit rows; add them again
+Replacing or clearing the DBC disables existing DBC transmit rows. Add them again
 to use the new definitions. Multiplexed, overlapping or CAN FD definitions show a
-reason they cannot be selected; use raw hex for unsupported classic CAN layouts.
+reason they cannot be selected. Use raw hex for unsupported classic CAN layouts.
 Ranges with equal minimum and maximum are treated as unspecified.
 
 ## Interface controls
@@ -106,24 +125,28 @@ interfaces continue running. Bus loading is observed independently of the active
 connection, uses an estimate of classic CAN frame sizes and bit stuffing, and
 shows **—** while the first measurement is pending or the bitrate is unknown.
 
-Choose **Add interface…** to open the bring-up popup. Its single **Start** button
-is disabled when the selected interface is already up; hover it to see why. On
+Choose **Add interface…** to open the setup window. Its **Start** button
+is disabled when the selected interface is already up. Hover it to see why. On
 Linux, select a SocketCAN device or **Create virtual CAN** for the next available
-`vcanN` name. Interface changes use `ip` via `pkexec`; install iproute2 and polkit
+`vcanN` name. Interface changes use `ip` via `pkexec`. Install iproute2 and polkit
 with a desktop authentication agent.
 
 On Windows, use current win-can-utils with protocol v1, `--list-adapters`, `--device`
 and `--name` support. Select **gsusb**, **slcan** or **pcan**, choose a device from
-the dropdown, then click **Start**. SLCAN lists the available COM ports;
+the dropdown, then click **Start**. SLCAN lists the available COM ports.
 gsusb lists connected USB adapter interfaces, including unavailable adapters.
-PCAN lists attached USB, PCI and LAN channels through PCAN-Basic; install the PEAK
+PCAN lists attached USB, PCI and LAN channels through PCAN-Basic. Install the PEAK
 driver and matching-architecture `PCANBasic.dll`. Use **Refresh** after plugging in
 or removing an adapter. Multiple devices require an explicit choice. Busy devices
 can be inspected but cannot be brought up until their owning server is stopped.
 
 For gsusb and PCAN, enter an **Adapter nickname** and click **Save name**. Clear
 and save to remove it. Names and selections are stored in
-`user://adapter_preferences.cfg` and survive application restarts and reboots.
+`adapter_preferences.json` in `%APPDATA%\CyderVis` on Windows or
+`$XDG_DATA_HOME/cydervis` on Linux (default `~/.local/share/cydervis`).
+When no JSON file exists, CyderVis reads the previous version's
+`adapter_preferences.cfg`. Saving a change writes the new file and leaves the
+old one intact.
 gsusb names follow the serial number and USB interface, even if the USB address
 changes. PCAN names follow the hardware GUID and controller where supported, or
 a unique configured PCAN device ID and controller. On older PCAN hardware without
@@ -133,7 +156,7 @@ this. A missing saved adapter is never silently replaced by a different device.
 The running-interface list uses the same label as the adapter dropdown, including
 its nickname and device details. New service names use the nickname where present,
 otherwise the device name (or COM port for SLCAN). Spaces and other characters are
-converted to underscores for crosscan's pipe names; colliding names get a suffix.
+converted to underscores for crosscan's pipe names. Colliding names get a suffix.
 
 CyderVis checks `CYDERVIS_CANSERVER` for an explicit executable path, then an
 adjacent `win-can-utils/target/debug/canserver.exe` when running from a source
@@ -148,7 +171,7 @@ CyderVis can start several servers and stops only the selected server from its
 row. Servers it starts are also stopped when CyderVis exits. For externally
 started servers, **Stop** brings the CAN interface down through the service API
 and leaves the external process running. Its row disappears when the interface
-is down; use Add interface to start it again. Down, faulted and disconnected
+is down. Use Add interface to start it again. Down, faulted and disconnected
 interfaces are excluded from the running-interface list. Server diagnostics
 are saved to `canserver_NAME.log` in the application's user-data directory. Use
 **Connect** on a running row to connect through crosscan's versioned service
@@ -157,14 +180,14 @@ client. Linux continues to use SocketCAN directly.
 The Add interface dropdown greys out adapters already running in another
 CyderVis instance or started manually with win-can-utils. Matching uses device
 selectors and hardware availability, independent of the service name or saved
-preferences. Opening the popup refreshes discovery; external service starts
+preferences. Opening the window refreshes discovery. External service starts
 and stops also refresh it while open. Busy adapters show their reason in a
 tooltip and become available again after the other interface releases them.
 
 ## Recording CSV or MF4
 
 On the Trace tab, choose a recording folder, **Raw frames**, **Decoded signals**
-or **Raw + decoded**, and the **CSV / MF4 radio toggle**. Connect to the CAN bus,
+or **Raw + decoded**, and the **CSV / MF4 radio toggle** (MF4 is selected by default). Connect to the CAN bus,
 then select **Start recording**. **Stop recording**, pausing the connection and
 closing the application finalize the files. Wait for finalization before opening
 an MF4 file. Both modes create separate raw and decoded files with unique names.
@@ -174,13 +197,14 @@ Every received frame that matches the active trace filter is eligible for
 recording, including traffic beyond the trace's 100-frame display history.
 Applying a different trace filter changes subsequent recorded traffic. Decoded
 capture requires the loaded DBC. Unknown, remote and error frames, and frames with
-truncated or non-finite signals, do not produce decoded samples. Values are saved
+truncated or non-finite signals, do not produce decoded MF4 samples; decoded
+CSV keeps them as raw-frame rows. Values are saved
 before display rounding, with their units.
 
 Receive timestamps prefer the adapter's hardware clock when the Windows CAN
 service supplies one. The hardware counter is aligned once to the application's
 timeline, preserving hardware-measured intervals despite USB, service or UI
-delays. Frames without a hardware timestamp use the service's host timestamp;
+delays. Frames without a hardware timestamp use the service's host timestamp.
 the current Linux SocketCAN backend uses application receive time. Reconnecting
 or a substantial backward clock reset establishes a new clock alignment.
 
@@ -204,9 +228,12 @@ The **Time origin** radio buttons apply to both the trace and new recordings:
 Time-origin controls are locked while recording. Changing the origin changes
 the displayed time and saved offsets while retaining the hardware intervals.
 
-CSV raw columns contain timestamp in microseconds for the selected origin, interface,
-hex CAN ID, frame flags, DLC and hex bytes. Decoded CSV has one row per signal
-with message and signal names, value and unit. MF4 raw files use the standard CAN
+Direct CSV recordings use **Time**, **Name**, and **Value**, matching the MF4
+viewer and its CSV export. Time is in seconds for the selected origin. Raw rows
+are named **Raw Frame**, with values such as `100#0000000000000000` and no time
+or adapter prefix. Decoded CSV has one row per `Message.Signal`, with its value
+and unit. Frames that cannot be decoded remain **Raw Frame** rows in decoded
+CSV recordings. MF4 raw files use the standard CAN
 bus logging layout; decoded files contain time series named `Message.Signal`.
 MF4 time channels use seconds for the selected origin. Raw and decoded files
 share the same UTC origin in their headers: 1970 for system epoch, app launch for
@@ -220,14 +247,21 @@ capture. Stop recording or close CyderVis normally to save the final chunk.
 
 ## Viewing a saved MF4 capture
 
-Select **Open MF4…** on the Trace tab to open a saved capture in its own viewer.
+Select **MF4 viewer** at the right of the tab bar, then **Open MF4…** inside the viewer.
 Choose a channel group to browse raw CAN frames or recorded signal values with
 their units. **Previous**, **Next**, and the page number let you navigate the
 entire group. Select a row and use **Copy row** to copy its values. Times are
 relative to the file's start time, shown above the table in UTC.
 
-For raw CAN files, **Load DBC…** adds decoded message and signal values to the
-table. **Clear DBC** removes that decoding. Decoded MF4 signal files already
+The table has **Time**, **Name**, and **Value** columns. Every decoded signal is
+a separate row named `Message.Signal`, with units included in its value where
+available. Undecoded messages are named **Raw Frame** and show only the candump
+frame string, for example `100#0000000000000000`, without an adapter or timestamp
+prefix. Time remains in its own column. CAN FD uses `ID##flagsDATA`, and remote
+frames use `ID#Rlength`.
+
+For raw CAN files, **Load DBC…** decodes messages into individual signal rows.
+**Clear DBC** returns those messages to raw-frame rows. Decoded MF4 signal files already
 contain their values and do not need a DBC. The viewer can remain open while
 using a live CAN interface; it reads files without transmitting their frames.
 CAN FD payloads longer than eight bytes are displayed raw without DBC decoding.
@@ -240,15 +274,63 @@ The viewer supports up to 256 leaf channels per group, 65,536-byte records,
 128 MiB decompressed blocks and 16 million indexed records in unsorted files.
 Sorted recordings use direct access without a per-record index.
 
+Without a DBC, use **Apply filter** with candump syntax to select CAN frames.
+With a DBC loaded, **Filter messages…** lists decoded message types present in
+the capture. Use the checkboxes, **Select all**, **Deselect all**, and
+**Non-Decoded Frames** to choose what to display. Stored signal groups are
+retained. Filters affect both browsing and CSV export.
+
+**Convert to CSV…** calculates the output size, opens the native save dialog,
+then shows the estimated size and row count before conversion begins. Export
+includes all channel groups with the current filters and DBC decoding, using
+the same Time, Name, Value layout as the table. Row counts refer to individual
+signals, so a decoded frame may produce several CSV rows. Close the viewer to cancel an operation. A partial conversion does
+not replace an existing CSV.
+
+## Creating and editing DBC files
+
+The **DBC** tab contains **Load DBC file…** for live CAN decoding, a display of
+the loaded path, and **Clear DBC**. Loading and clearing require a disconnected
+interface. **Filter…** selects decoded message types from the loaded database,
+with **Select all**, **Deselect all**, and **Non-Decoded Frames** controls matching
+the MF4 viewer. This selection applies to live received data, trace, and future
+recorded frames together with the Trace tab's candump filter for trace/recording.
+The DBC selection can be changed while connected and is retained on reconnecting
+to the same DBC. Loading a different database resets it to show all messages.
+
+Open **DBC → Open DBC tool…** to create a database or open an existing
+`.dbc` file. The tool works without connecting to a CAN interface.
+
+In **Decoded editor**, select **Database / Nodes** to edit the version and node
+list. **+ Message** creates a CAN message. Select it to edit its name, decimal
+or hexadecimal CAN ID, standard/extended format, payload length and transmitter.
+Use **+ Signal** to add a signal, then edit its bit layout, byte order, signed
+or floating-point type, factor, offset, range, units, receivers and multiplexing.
+Physical values use `raw × factor + offset`. Comments and value labels are also
+editable. Change the raw integer and meaning directly in the value-label cells.
+**Apply changes** validates the form and updates the DBC definition. **Revert form** restores the last applied values.
+
+Switch to **Raw DBC** to edit the source directly. Switching back parses it into
+the readable forms. Invalid source remains in the raw editor until corrected.
+Additional attributes, global value tables and other ancillary statements are
+preserved during form edits; references follow changed message IDs and signal
+names. Deleting a definition removes metadata referencing that definition.
+
+**Validate** checks the database. **Save** and **Save as…** write a `.dbc` file
+using the native file picker when a destination is needed. UTF-8 and Windows-1252
+files can be opened; saves use UTF-8. New, Open and closing the tool prompt before
+discarding unsaved edits. To use the edited file for live decoding or MF4 viewing,
+save it and load it through the corresponding DBC picker.
+
 ## Trace filters
 
 Use **Apply filter** on the Trace tab to select traffic with candump syntax. An
-empty field shows all data frames. Comma-separated rules use OR; add `j` to use
+empty field shows all data frames. Comma-separated rules use OR. Add `j` to use
 AND. Invalid input leaves the previous filter active. Filtering does not change
 the receive table or plots.
 
-Examples: `123:7FF` selects ID 123 (including extended and remote frames);
-`123:C00007FF` selects only standard data frames with that ID;
+Examples: `123:7FF` selects ID 123 (including extended and remote frames).
+`123:C00007FF` selects only standard data frames with that ID.
 `00000123:DFFFFFFF` selects only extended ID 123; `400~700` excludes IDs matching
 that mask. `0~0,#FFFFFFFF` selects error frames only, when supplied by the CAN
 backend. An optional interface prefix such as `can0,123:7FF` is accepted.

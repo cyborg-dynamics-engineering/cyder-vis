@@ -1,0 +1,528 @@
+//! End-to-end Windows checks. A private protocol-v1 named pipe stands in for
+//! canserver. No adapter or external process is involved.
+use super::{Engine, Id};
+use crate::{
+    can_io::Command, dbc_filter::Selection, recording::reader::Capture, timestamps::Epoch,
+    transmit::Transmit,
+};
+use crosscan::{
+    can::CanFrame,
+    protocol::{self, *},
+};
+use std::{
+    sync::{Arc, Mutex, atomic::AtomicBool},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+
+const TIMEOUT: Duration = Duration::from_secs(5);
+
+fn wait_for(engine: &mut Engine, done: impl Fn(&Engine) -> bool) {
+    let start = Instant::now();
+    loop {
+        engine.tick();
+        assert!(engine.errors.is_empty(), "{:?}", engine.errors);
+        if done(engine) {
+            return;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT,
+            "Timed out waiting for the CAN engine"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+async fn respond(pipe: &mut NamedPipeServer, id: u64, reply: Reply) {
+    write_message(
+        pipe,
+        &ServerMessage {
+            version: VERSION,
+            body: ServerBody::Reply { id, reply },
+        },
+    )
+    .await
+    .unwrap();
+}
+
+fn connect(
+    engine: &mut Engine,
+    name: &str,
+    driver: &str,
+    capability: Option<bool>,
+    enabled: bool,
+) -> NamedPipeServer {
+    let status = Status {
+        name: name.into(),
+        driver: driver.into(),
+        device: "cydervis-test".into(),
+        bitrate: 500_000,
+        desired_up: true,
+        state: InterfaceState::Up,
+        bus_state: BusState::ErrorActive,
+        timestamps: enabled,
+        capabilities: Capabilities {
+            hardware_timestamps: capability,
+            ..Default::default()
+        },
+        counters: Counters::default(),
+        active_clients: 1,
+        last_error: None,
+        last_rx_timestamp_us: None,
+        hardware_rx_error_counter: None,
+        hardware_tx_error_counter: None,
+    };
+    let mut pipe = {
+        let _guard = engine.runtime().enter();
+        ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(pipe_name(name).unwrap())
+            .unwrap()
+    };
+    engine.connect(name).unwrap();
+    engine.runtime().block_on(async {
+        tokio::time::timeout(TIMEOUT, async {
+            pipe.connect().await.unwrap();
+            for _ in 0..2 {
+                let request: Request = read_message(&mut pipe).await.unwrap();
+                assert_eq!(request.version, VERSION);
+                let reply = match request.command {
+                    protocol::Command::Hello { subscription } => {
+                        assert!(subscription.receive);
+                        Reply::Hello {
+                            client_id: 1,
+                            status: status.clone(),
+                        }
+                    }
+                    protocol::Command::Status => Reply::Status {
+                        status: status.clone(),
+                    },
+                    _ => panic!("Unexpected command during connection"),
+                };
+                respond(&mut pipe, request.id, reply).await;
+            }
+        })
+        .await
+        .unwrap();
+    });
+    wait_for(engine, |e| e.bitrate == status.bitrate);
+    pipe
+}
+
+fn deliver(
+    engine: &Engine,
+    pipe: &mut NamedPipeServer,
+    seq: u64,
+    frame: CanFrame,
+    host_us: u64,
+    hardware: Option<u64>,
+) {
+    let message = ServerMessage {
+        version: VERSION,
+        body: ServerBody::Frame {
+            event: FrameEvent {
+                sequence: seq,
+                frame: Frame::from(&frame),
+                direction: Direction::Rx,
+                source_client_id: None,
+                timestamp_us: 1_710_000_000_000_000 + host_us,
+                hardware_timestamp_us: hardware,
+            },
+        },
+    };
+    engine
+        .runtime()
+        .block_on(write_message(pipe, &message))
+        .unwrap();
+}
+
+fn timestamp_case(driver: &str, capability: Option<bool>, enabled: bool, epoch: Epoch) {
+    let mut engine = Engine::new().unwrap();
+    engine.set_epoch(epoch);
+    engine.load_dbc(Some("tests/transmit.dbc".into())).unwrap();
+    let name = format!("cyder_clock_{}", std::process::id());
+    let mut pipe = connect(&mut engine, &name, driver, capability, enabled);
+    let status = |code| {
+        if !matches!(driver, "gsusb" | "pcan") || capability != Some(true) {
+            0
+        } else if enabled {
+            code
+        } else {
+            1
+        }
+    };
+    assert_eq!(engine.hardware, status(2));
+    let folder = tempfile::tempdir().unwrap();
+    let start = engine.start.elapsed().as_micros() as u64;
+    let paths = engine.start_recording(folder.path(), 2, "mf4").unwrap();
+    assert_eq!(paths.len(), 2);
+    engine.set_epoch(if epoch == Epoch::Application {
+        Epoch::System
+    } else {
+        Epoch::Application
+    });
+    assert!(engine.timeline.epoch == epoch);
+
+    // Deliberate delivery jitter and one out-of-order hardware sample.
+    let hardware = [0, 1000, 2000, 1500, 3000, 4000];
+    let host = [0, 80_000, 83_000, 88_000, 138_000, 153_000];
+    for (i, us) in hardware.into_iter().enumerate() {
+        let frame = CanFrame::new_eff(0x10302, &[0x6f, 0x12, 0x83, 0x3a, 11, 1, 0, 0]).unwrap();
+        deliver(
+            &engine,
+            &mut pipe,
+            i as u64 + 1,
+            frame,
+            host[i],
+            enabled.then_some(9_000_000 + us),
+        );
+    }
+    wait_for(&mut engine, |e| e.received == 6);
+    assert_eq!(engine.hardware, status(3));
+    if enabled {
+        assert!((engine.rows[0].hz - 1000.0).abs() < 0.01);
+    }
+    deliver(
+        &engine,
+        &mut pipe,
+        7,
+        CanFrame::new(0x456, &[42]).unwrap(),
+        180_000,
+        None,
+    );
+    wait_for(&mut engine, |e| e.received == 7);
+    assert_eq!(engine.hardware, status(4));
+    let origin = engine.timeline.origin();
+    let trace: Vec<_> = engine
+        .history
+        .iter()
+        .map(|frame| crate::format_can_frame(frame, origin))
+        .collect();
+    assert_eq!(trace.last().unwrap().split_whitespace().nth(1), Some("456"));
+    let times: Vec<_> = trace
+        .iter()
+        .filter(|line| line.split_whitespace().nth(1) == Some("00010302"))
+        .map(|line| {
+            line.split_whitespace()
+                .next()
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(times.len(), 6);
+    for (time, us) in times.iter().zip(if enabled { hardware } else { host }) {
+        assert!(
+            (time - times[0] - us as f64 * 1e-6).abs() < 1e-6,
+            "{trace:?}"
+        );
+    }
+    match epoch {
+        Epoch::System => assert!(
+            (times[0]
+                - SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs_f64())
+            .abs()
+                < 5.
+        ),
+        Epoch::Application => {
+            assert!(times[0] >= start as f64 / 1e6 && times[0] < start as f64 / 1e6 + 5.)
+        }
+        Epoch::Recording => assert!((0.0..5.0).contains(&times[0])),
+    }
+    engine.stop_recording().unwrap();
+    for path in paths {
+        let cancelled = AtomicBool::new(false);
+        let mut capture = Capture::open(&path, &cancelled).unwrap();
+        assert_eq!(capture.info().start_time_ns, origin.epoch_ns.to_string());
+        let decoded = path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with("-decoded.mf4");
+        let page = capture.page(0, 0, 500, &engine.parser, &cancelled).unwrap();
+        let rows: Vec<_> = page
+            .rows
+            .iter()
+            .filter(|row| decoded || row[2] == "10302")
+            .collect();
+        assert_eq!(rows.len(), times.len());
+        for (row, time) in rows.iter().zip(&times) {
+            assert!(
+                (row[0].parse::<f64>().unwrap() - time).abs() < 1e-6,
+                "Trace and MF4 timestamps disagree"
+            );
+        }
+    }
+    assert!(
+        engine
+            .start_recording(&folder.path().join("missing"), 0, "csv")
+            .is_err()
+    );
+    assert_eq!(engine.timeline.origin().offset_us, origin.offset_us);
+    engine.set_epoch(Epoch::Recording);
+    engine.start_recording(folder.path(), 0, "csv").unwrap();
+    assert!(
+        engine
+            .timeline
+            .origin()
+            .timestamp_us(engine.history[0].timestamp().unwrap())
+            < 0
+    );
+    engine.disconnect();
+    assert!(!engine.recording && engine.errors.is_empty());
+    assert_eq!(engine.hardware, 0);
+}
+
+#[test]
+fn trace_and_recordings_follow_hardware_timestamps_and_epoch() {
+    for epoch in [Epoch::System, Epoch::Application, Epoch::Recording] {
+        timestamp_case("gsusb", Some(true), true, epoch);
+    }
+    for (driver, capability, enabled) in [
+        ("gsusb", Some(false), true),
+        ("gsusb", None, true),
+        ("slcan", None, true),
+        ("virtual", Some(true), true),
+        ("gsusb", Some(true), false),
+        ("pcan", Some(true), true),
+    ] {
+        timestamp_case(driver, capability, enabled, Epoch::Application);
+    }
+}
+
+#[test]
+fn live_filters_affect_the_expected_views_and_csv_is_finalized_on_disconnect() {
+    let mut engine = Engine::new().unwrap();
+    engine.load_dbc(Some("tests/transmit.dbc".into())).unwrap();
+    let name = format!("cyder_filter_{}", std::process::id());
+    let mut pipe = connect(&mut engine, &name, "virtual", None, false);
+    let known = CanFrame::new_eff(0x10302, &[0x6f, 0x12, 0x83, 0x3a, 11, 1, 0, 0]).unwrap();
+    let unknown = CanFrame::new(0x456, &[42]).unwrap();
+    engine.set_plotted([Id::of(&known)].into_iter().collect());
+    let folder = tempfile::tempdir().unwrap();
+    let paths = engine.start_recording(folder.path(), 0, "csv").unwrap();
+    engine.filter_trace("456:7FF").unwrap();
+    assert!(engine.filter_trace("invalid:mask").is_err());
+    deliver(&engine, &mut pipe, 1, known.clone(), 0, None);
+    deliver(&engine, &mut pipe, 2, unknown.clone(), 100, None);
+    wait_for(&mut engine, |e| e.received == 2);
+    // The candump filter only affects the trace and recorder.
+    assert_eq!(engine.rows.len(), 2);
+    assert_eq!(engine.plot_frames.len(), 1);
+    assert!(!engine.trace_filter.matches(&known, &name));
+
+    engine
+        .select_messages(Selection {
+            messages: Some(["SetComplementaryFilter".to_owned()].into_iter().collect()),
+            non_decoded: false,
+        })
+        .unwrap();
+    assert_eq!(engine.rows.len(), 1);
+    assert_eq!(engine.history.len(), 1);
+    engine.filter_trace("").unwrap();
+    deliver(&engine, &mut pipe, 3, unknown, 200, None);
+    deliver(&engine, &mut pipe, 4, known, 300, None);
+    wait_for(&mut engine, |e| {
+        e.history.back().is_some_and(|frame| frame.id() == 0x10302) && e.received >= 3
+    });
+    assert_eq!(engine.received, 3);
+    assert_eq!(engine.rows.len(), 1);
+    assert_eq!(engine.history.len(), 2);
+    assert_eq!(engine.plot_frames.len(), 1);
+    engine.disconnect();
+    assert!(engine.errors.is_empty());
+    let csv = std::fs::read_to_string(&paths[0]).unwrap();
+    let lines: Vec<_> = csv.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert!(lines[1].contains("456#2A"));
+    assert!(lines[2].contains("00010302#6F12833A0B010000"));
+}
+
+// Drive the same draft fields and Send checkbox that users interact with.
+#[derive(Default)]
+struct Table {
+    tx: Transmit,
+    ctx: egui::Context,
+}
+
+impl Table {
+    fn draw(&mut self, engine: &mut Engine, events: Vec<egui::Event>) -> egui::FullOutput {
+        self.tx.tick(engine);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1120., 540.),
+            )),
+            events,
+            ..Default::default()
+        };
+        self.ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| self.tx.ui(ui, engine));
+        })
+    }
+
+    fn click(&mut self, engine: &mut Engine, pos: egui::Pos2) {
+        self.draw(engine, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.draw(
+                engine,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+        assert!(engine.errors.is_empty(), "{:?}", engine.errors);
+    }
+
+    fn prepare(&mut self, engine: &mut Engine, id: u32, period: u64) -> egui::Pos2 {
+        let label = |output: &egui::FullOutput, name: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text() == name => {
+                        Some(text.visual_bounding_rect())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("Transmit table is missing {name}"))
+        };
+        let frame = self.draw(engine, vec![]);
+        self.click(engine, label(&frame, "+ Add new").center());
+        self.draw(engine, vec![]);
+        for (column, value) in [period.to_string(), format!("{id:X}"), "01 02 03".to_owned()]
+            .into_iter()
+            .enumerate()
+        {
+            let field = egui::Id::new(("tx", 1_u64, column));
+            self.ctx.memory_mut(|mem| mem.request_focus(field));
+            self.draw(engine, vec![]);
+            self.draw(engine, vec![egui::Event::Text(value)]);
+        }
+        let frame = self.draw(engine, vec![]);
+        egui::pos2(
+            label(&frame, "Send").left() + 8.,
+            label(&frame, "Delete").center().y,
+        )
+    }
+}
+
+type Observations = Arc<Mutex<Vec<(u32, Instant)>>>;
+
+fn observe(engine: &mut Engine, name: &str, events: Observations) -> tokio::task::JoinHandle<()> {
+    let mut pipe = connect(engine, name, "virtual", None, false);
+    engine.runtime().spawn(async move {
+        while let Ok(request) = read_message::<_, Request>(&mut pipe).await {
+            let protocol::Command::Send { frame } = request.command else {
+                panic!("Expected a Send command")
+            };
+            assert_eq!(frame.data, [1, 2, 3]);
+            events.lock().unwrap().push((frame.id, Instant::now()));
+            respond(&mut pipe, request.id, Reply::Ok).await;
+        }
+    })
+}
+
+fn disconnect(engine: &mut Engine, peer: tokio::task::JoinHandle<()>) {
+    engine.disconnect();
+    engine.runtime().block_on(async {
+        tokio::time::timeout(TIMEOUT, peer).await.unwrap().unwrap();
+    });
+    assert!(engine.errors.is_empty(), "{:?}", engine.errors);
+}
+
+#[test]
+fn transmit_table_cyclic_timing_one_shot_and_reconnect() {
+    let mut engine = Engine::new().unwrap();
+    let name = format!("cyder_cycle_{}", std::process::id());
+    let events = Observations::default();
+    let peer = observe(&mut engine, &name, events.clone());
+    let count = |id| {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(frame, _)| *frame == id)
+            .count()
+    };
+
+    // A marker confirms that the preceding Cancel has reached the scheduler.
+    const MARKER: u32 = 0x700;
+    for (index, period) in [1, 5, 10, 20].into_iter().enumerate() {
+        let id = 0x100 + period as u32;
+        let mut table = Table::default();
+        let send = table.prepare(&mut engine, id, period);
+        table.click(&mut engine, send);
+        wait_for(&mut engine, |_| count(id) >= 12);
+        table.click(&mut engine, send);
+        engine
+            .send(Command::Send(CanFrame::new(MARKER, &[1, 2, 3]).unwrap()))
+            .unwrap();
+        wait_for(&mut engine, |_| count(MARKER) == index + 1);
+        let stamps: Vec<_> = events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(frame, _)| *frame == id)
+            .map(|(_, time)| *time)
+            .collect();
+        let mut ms: Vec<_> = stamps
+            .windows(2)
+            .map(|w| (w[1] - w[0]).as_secs_f64() * 1e3)
+            .collect();
+        ms.sort_by(f64::total_cmp);
+        // Test builds use the Tokio scheduler clock to support paused-time tests.
+        // Report host timing for diagnostics without imposing a CI latency SLA.
+        println!(
+            "requested={period}ms frames={} mean={:.3}ms median={:.3}ms p95={:.3}ms max={:.3}ms",
+            stamps.len(),
+            ms.iter().sum::<f64>() / ms.len() as f64,
+            ms[ms.len() / 2],
+            ms[ms.len() * 95 / 100],
+            ms.last().unwrap()
+        );
+    }
+    let mut shot = Table::default();
+    let send = shot.prepare(&mut engine, 0x200, 0);
+    for expected in 1..=2 {
+        shot.click(&mut engine, send);
+        wait_for(&mut engine, |_| count(0x200) >= expected);
+    }
+    let mut paused = Table::default();
+    let send = paused.prepare(&mut engine, 0x300, 5);
+    paused.click(&mut engine, send);
+    wait_for(&mut engine, |_| count(0x300) >= 6);
+    disconnect(&mut engine, peer);
+    paused.tx.tick(&mut engine);
+    let before = count(0x300);
+    std::thread::sleep(Duration::from_millis(160));
+    let peer = observe(&mut engine, &name, events.clone());
+    paused.tx.tick(&mut engine);
+    wait_for(&mut engine, |_| count(0x300) >= before + 6);
+    disconnect(&mut engine, peer);
+    assert_eq!(count(0x200), 2);
+    let events = events.lock().unwrap();
+    let resumed: Vec<_> = events
+        .iter()
+        .filter(|(id, _)| *id == 0x300)
+        .map(|(_, time)| *time)
+        .collect();
+    assert!(resumed[before] - resumed[before - 1] >= Duration::from_millis(150));
+    for (period, marker) in [1, 5, 10, 20]
+        .into_iter()
+        .zip(events.iter().filter(|(id, _)| *id == MARKER))
+    {
+        assert!(
+            !events
+                .iter()
+                .any(|(id, time)| *id == 0x100 + period && *time > marker.1),
+            "Cyclic frame still active after cancel"
+        );
+    }
+}

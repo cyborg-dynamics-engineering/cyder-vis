@@ -1,84 +1,33 @@
-# CyderVis - A CAN Visualization tool for Windows & Linux
+# CyderVis
 
-Cyder-Vis is an open-source visualizer and debugger for CAN bus networks. It helps engineers and developers receive, decode, transmit, and plot CAN messages for debugging and diagnostics.
+CyderVis is a Rust desktop application for inspecting CAN buses on Windows and Linux. It receives and transmits classic CAN frames, decodes DBC signals, plots data, and records CSV or MF4. The DBC editor and MF4 viewer work offline.
 
-<p align="center">
-    <img src="godot/screenshot.png" width="50%">
-</p>
+![CyderVis plotting simulated IMU data](docs/src/images/cydervis_plotting.png)
 
-## Documentation
+## Build and run
 
-###  User Guide
+Install stable Rust and Git LFS. Windows builds use the MSVC toolchain with the C++ Build Tools and Windows SDK. Linux builds use a C toolchain, OpenGL and X11 or Wayland. Native Linux file dialogs use a desktop portal.
 
-For installation and usage instructions, read the docs!
-
-**Link:** https://cyborg-dynamics-engineering.github.io/cyder-vis/
-
-### Video Tutorial
-
-A video tutorial is available for how to use v0.0.4 of the software.
-
-**Link:** https://youtu.be/ltGhDHuehn8?si=pxIEBTlz7TYvtH6-
-
-## License
-
-Cyder Vis is licensed under either of
-
-    Apache License, Version 2.0 (LICENSE-APACHE or http://www.apache.org/licenses/LICENSE-2.0)
-    MIT license (LICENSE-MIT or http://opensource.org/licenses/MIT)
-
-
-## Developers
-
-### Project Structure
-
-The visualiser tool is Godot based, with the Godot project located in the `godot/` directory. The `gdextension_can_io/` directory contains a rust-based GDExtension that provides a CAN interface node to Godot projects. The extension supports deserialisation of known CAN messages through the [CAN DBC](https://www.csselectronics.com/pages/can-dbc-file-database-intro) file format.
-
-### Setup
-
-- Ensure the all repo files are updated,
-
-```bash
-git lfs pull && git lfs checkout
+```sh
+git lfs pull
+cargo run --release --locked
 ```
 
-- Install [Rust](https://www.rust-lang.org/tools/install) **(You may need to restart your computer on windows)**
-- Build the CAN IO GDExtension with,
+For development, run `cargo run --locked` or `just run`. Build a standalone release with `cargo build --release --locked`. The executable is `target/release/cydervis.exe` on Windows or `target/release/cydervis` on Linux. Both icons are embedded.
 
-```bash
-cd gdextension_can_io
-cargo build
-```
+For live traffic, see [Windows setup](docs/src/getting_started_windows.md) for win-can-utils or [Linux setup](docs/src/getting_started_linux.md) for SocketCAN. Open **Interface** to connect. Load a database in **DBC** while disconnected and select signal names in the receive table to plot them.
 
-- Download the latest [Godot Editor](https://godotengine.org/)
-- Open the project in the Godot editor. The project file can be found under `godot/project.godot`. Press `F5` or click the play button on the top right to run the project.
+Read the [user guide](docs/src/cydervis_user_guide.md) or [published documentation](https://cyborg-dynamics-engineering.github.io/cyder-vis/). The [IMU database](examples/imu.dbc) and [MF4 captures](tests/mf4) provide examples.
 
-### Running with just
+## Development
 
-With Rust, Godot 4.5 or later, and [just](https://github.com/casey/just) installed, run from the repository root:
+- [Desktop application](src/app.rs) uses egui and eframe with the Glow renderer. The receive table draws visible rows, and plots retain a rolling 30 seconds.
+- [CAN engine](src/engine.rs) handles transport, timestamps, filtering and recording on a Tokio worker. The [scheduler](src/can_io.rs) handles cyclic transmission independently of UI refresh.
+- [DBC tools](src/dbc_tool.rs) edit raw or structured definitions. [Recording](src/recording.rs) includes a native MDF 4 writer and a paged background reader.
+- Run `cargo test --locked --all-targets`. See [validation](tests/README.md) for the optional independent MF4 checks. Build this repository's manual with `mdbook build docs`.
 
-```bash
-just run
-```
+## License and contributions
 
-This builds the CAN IO GDExtension, imports the Godot project resources, and launches CyderVis. Running `just` without a recipe does the same thing. Use `just editor` to build the extension and open the Godot editor, or `just build` to build only the extension.
+CyderVis is available under the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option.
 
-The recipes use `godot` from your `PATH` by default. If your executable has a different name or location, override it with the `godot` variable:
-
-```bash
-just godot=godot4 run
-```
-
-On Windows, a full executable path can include spaces:
-
-```powershell
-just 'godot=C:\Program Files\Godot\Godot_v4.5-stable_win64.exe' run
-```
-
-You can also set the `GODOT_BIN` environment variable to the executable path. The existing Git LFS setup step is required before the first run.
-
-at your option.
-
-### Contribution
-
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache 2.0 license, shall be dual licensed as above, without any additional terms or conditions.

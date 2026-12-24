@@ -1,0 +1,58 @@
+mod adapter_discovery;
+mod can_io;
+mod can_parser;
+mod dbc_filter;
+mod dbc_tool;
+mod dbc_transmit;
+mod deadline_timer;
+mod frequency;
+mod interface_manager;
+mod interface_registry;
+mod recording;
+#[cfg(windows)]
+mod service_can;
+mod system_tools;
+mod timestamps;
+mod trace_filter;
+
+mod app;
+mod engine;
+mod interfaces;
+mod live;
+mod popup;
+mod transmit;
+
+pub use app::run;
+use crosscan::can::CanFrame;
+
+/// Returns the estimated size in bits of a given CanFrame when it is on the CAN bus
+fn can_frame_bits(frame: &CanFrame) -> usize {
+    let base = if frame.is_extended() { 67 } else { 47 }; // All non-data fields
+    let data_bits = frame.dlc() * 8;
+    let est_stuff = ((base + data_bits) as f32 * 0.2) as usize; // Estimate 20% bit stuffing on average
+
+    base + data_bits + est_stuff
+}
+
+/// Converts a CanFrame into a String representation
+fn format_can_frame(frame: &CanFrame, origin: timestamps::Origin) -> String {
+    let mut frame_string = String::new();
+
+    let us = frame.timestamp().unwrap_or_default();
+    frame_string.push_str(&timestamps::format_seconds(origin.timestamp_us(us)));
+    frame_string.push_str("  ");
+
+    if frame.is_extended() {
+        frame_string.push_str(&format!("{:08X}   ", frame.id()));
+    } else {
+        frame_string.push_str(&format!("{:03X}   ", frame.id()));
+    }
+
+    frame_string.push_str(&format!("[{:?}]  ", frame.dlc()));
+
+    for byte in frame.data() {
+        frame_string.push_str(&format!("{:02X} ", byte));
+    }
+
+    frame_string
+}

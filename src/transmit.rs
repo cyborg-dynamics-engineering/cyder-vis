@@ -1,0 +1,519 @@
+//! Transmission rows hold the draft values. Only a validated immutable frame
+//! and its period cross the boundary to the CAN scheduler.
+use crate::{
+    can_io::Command,
+    can_parser::CanParser,
+    dbc_transmit::{self, MessageDefinition},
+    engine::Engine,
+    popup::Popup,
+};
+use crosscan::can::CanFrame;
+use egui::{Button, Context, Id, Key, TextEdit, Ui, mutex::Mutex};
+use std::{sync::Arc, time::Duration};
+
+const CHOOSER: Popup = Popup::new("tx-choose", [520., 400.], [320., 175.]);
+const CALCULATOR: Popup = Popup::new("float32", [370., 185.], [315., 165.]);
+
+fn bytes(input: &str) -> Result<Vec<u8>, String> {
+    let mut text: String = input.split_whitespace().collect();
+    if text.len() > 16 || !text.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("Enter up to eight bytes of hexadecimal data.".into());
+    }
+    if text.len() % 2 == 1 {
+        text.insert(0, '0');
+    }
+    Ok((0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+        .collect())
+}
+
+fn hex(data: &[u8]) -> String {
+    data.iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn float_bytes(input: &str, big: bool) -> Option<String> {
+    let n = input.trim().parse::<f64>().ok()?;
+    if !n.is_finite() || n.abs() > f32::MAX as f64 {
+        return None;
+    }
+    let value = n as f32;
+    Some(hex(&if big {
+        value.to_be_bytes()
+    } else {
+        value.to_le_bytes()
+    }))
+}
+
+struct Row {
+    key: u64,
+    id: String,
+    ext: bool,
+    period: String,
+    data: String,
+    definition: Option<MessageDefinition>,
+    fields: Vec<String>,
+    obsolete: bool,
+    armed_on: Option<String>,
+    scheduled: Option<u64>,
+}
+
+impl Row {
+    fn new(key: u64, definition: Option<MessageDefinition>) -> Self {
+        let mut row = Self {
+            key,
+            id: "0".into(),
+            ext: false,
+            period: "0".into(),
+            data: String::new(),
+            definition,
+            fields: Vec::new(),
+            obsolete: false,
+            armed_on: None,
+            scheduled: None,
+        };
+        if let Some(m) = &row.definition {
+            row.id = format!("{:X}", m.id);
+            row.ext = m.extended;
+            row.fields = m.signals.iter().map(|s| s.initial.clone()).collect();
+        }
+        row
+    }
+    fn encode(&self, parser: &CanParser) -> Result<(CanFrame, u64), String> {
+        if self.obsolete {
+            return Err("The DBC changed. Delete this row and add it again.".into());
+        }
+        let period = self
+            .period
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|p| *p <= 9999)
+            .ok_or("Cycle time must be 0 to 9999 ms.")?;
+        let text = self.id.trim();
+        let id = u32::from_str_radix(
+            text.strip_prefix("0x")
+                .or_else(|| text.strip_prefix("0X"))
+                .unwrap_or(text),
+            16,
+        )
+        .map_err(|_| "Enter a hexadecimal CAN ID.")?;
+        if id > if self.ext { 0x1fff_ffff } else { 0x7ff } {
+            return Err("CAN ID exceeds the selected format.".into());
+        }
+        let data = if self.definition.is_some() {
+            dbc_transmit::encode(
+                parser.dbc().ok_or("Load a DBC first.")?,
+                id,
+                self.ext,
+                &self.fields,
+            )?
+        } else {
+            bytes(&self.data)?
+        };
+        let frame = if self.ext {
+            CanFrame::new_eff(id, &data)
+        } else {
+            CanFrame::new(id, &data)
+        }
+        .map_err(|e| format!("Invalid CAN frame: {e:?}"))?;
+        Ok((frame, period))
+    }
+    fn start(&mut self, engine: &Engine) -> Result<(), String> {
+        let (frame, ms) = self.encode(&engine.parser)?;
+        if ms == 0 {
+            return engine.send(Command::Send(frame));
+        }
+        engine.send(Command::Schedule {
+            key: self.key,
+            frame,
+            period: Duration::from_millis(ms),
+        })?;
+        self.scheduled = Some(engine.generation);
+        self.armed_on = engine.connected().map(str::to_owned);
+        Ok(())
+    }
+    fn stop(&mut self, engine: &Engine) {
+        if self.scheduled.take() == Some(engine.generation) {
+            let _ = engine.send(Command::Cancel(self.key));
+        }
+        self.armed_on = None;
+    }
+}
+
+#[derive(Default)]
+pub struct Transmit {
+    rows: Vec<Row>,
+    next: u64,
+    definitions: Arc<[MessageDefinition]>,
+    dbc_generation: u64,
+    chooser: Arc<Mutex<Chooser>>,
+    calculator: Arc<Mutex<Calculator>>,
+}
+
+#[derive(Default)]
+struct Chooser {
+    open: bool,
+    selected: Option<usize>,
+}
+
+#[derive(Default)]
+struct Calculator {
+    open: bool,
+    focus_value: bool,
+    value: String,
+    big: bool,
+}
+
+impl Calculator {
+    fn ui(&mut self, ui: &mut Ui) {
+        let id = ui.make_persistent_id("float32-input");
+        // Wayland can activate the window after the first draw. Focus before
+        // TextEdit consumes that frame's keyboard or clipboard events.
+        if self.focus_value && ui.input(|i| i.focused) {
+            ui.memory_mut(|memory| memory.request_focus(id));
+            self.focus_value = false;
+        }
+        ui.add(
+            TextEdit::singleline(&mut self.value)
+                .id(id)
+                .hint_text("Float32 value, e.g. 0.001")
+                .desired_width(f32::INFINITY),
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.radio_value(&mut self.big, false, "Little-endian");
+            ui.radio_value(&mut self.big, true, "Big-endian");
+        });
+        if let Some(output) = float_bytes(&self.value, self.big) {
+            ui.monospace(&output);
+            if ui.button("Copy hex bytes").clicked() {
+                ui.ctx().copy_text(output);
+            }
+        } else {
+            ui.weak("Enter a finite float32 value.");
+        }
+    }
+}
+
+impl Transmit {
+    fn add(&mut self, definition: Option<MessageDefinition>) {
+        self.next += 1;
+        self.rows.push(Row::new(self.next, definition));
+    }
+    pub fn tick(&mut self, engine: &mut Engine) {
+        if self.dbc_generation != engine.dbc_generation {
+            self.dbc_generation = engine.dbc_generation;
+            self.definitions = engine
+                .parser
+                .dbc()
+                .map(dbc_transmit::definitions)
+                .unwrap_or_default()
+                .into();
+            // Detach any pending choice along with its old DBC snapshot.
+            self.chooser = Arc::default();
+            for row in &mut self.rows {
+                if row.definition.is_some() {
+                    row.stop(engine);
+                    row.obsolete = true;
+                }
+            }
+        }
+        for row in &mut self.rows {
+            if row.armed_on.is_none() {
+                continue;
+            }
+            if engine.connected().is_none() {
+                row.scheduled = None;
+                continue;
+            }
+            // Resuming a cyclic row on a different bus could actuate a different device.
+            if row.armed_on.as_deref() != engine.connected() {
+                row.stop(engine);
+                continue;
+            }
+            if row.scheduled != Some(engine.generation)
+                && let Err(e) = row.start(engine)
+            {
+                row.stop(engine);
+                engine.error(e);
+            }
+        }
+    }
+    pub fn windows(&mut self, ctx: &Context) {
+        if self.chooser.lock().open {
+            let chooser = self.chooser.clone();
+            let definitions = self.definitions.clone();
+            CHOOSER.show(ctx, "Add DBC message", move |ui, close| {
+                let mut chooser = chooser.lock();
+                if close {
+                    chooser.open = false;
+                }
+                if chooser.open {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        for (index, m) in definitions.iter().enumerate() {
+                            if ui
+                                .add_enabled(
+                                    m.error.is_empty(),
+                                    Button::new(format!("{:08X}    {}", m.id, m.name)),
+                                )
+                                .on_disabled_hover_text(&m.error)
+                                .clicked()
+                            {
+                                chooser.selected = Some(index);
+                                chooser.open = false;
+                            }
+                        }
+                    });
+                }
+                chooser.open
+            });
+        }
+        let selected = self.chooser.lock().selected.take();
+        if let Some(index) = selected {
+            self.add(Some(self.definitions[index].clone()));
+        }
+        if self.calculator.lock().open {
+            let calculator = self.calculator.clone();
+            CALCULATOR.show(ctx, "Float32 to CAN bytes", move |ui, close| {
+                let mut calculator = calculator.lock();
+                if close {
+                    calculator.open = false;
+                }
+                if calculator.open {
+                    calculator.ui(ui);
+                }
+                calculator.open
+            });
+        }
+    }
+    pub fn ui(&mut self, ui: &mut Ui, engine: &mut Engine) {
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("+ Add new").clicked() {
+                self.add(None);
+            }
+            if ui
+                .add_enabled(!self.definitions.is_empty(), Button::new("Add DBC message"))
+                .on_disabled_hover_text("Load a DBC first.")
+                .clicked()
+            {
+                let mut chooser = self.chooser.lock();
+                if chooser.open {
+                    CHOOSER.focus(ui.ctx());
+                }
+                chooser.open = true;
+            }
+            if ui.button("Float32 calculator").clicked() {
+                let mut calculator = self.calculator.lock();
+                if calculator.open {
+                    CALCULATOR.focus(ui.ctx());
+                }
+                calculator.open = true;
+                calculator.focus_value = true;
+            }
+            ui.weak("Set the cycle to 0 ms to send once.");
+        });
+        ui.separator();
+        let mut remove = None;
+        let mut jump = None;
+        egui::ScrollArea::both()
+            .id_salt("transmit rows")
+            .show(ui, |ui| {
+                egui::Grid::new("tx grid")
+                    .striped(true)
+                    .min_col_width(30.)
+                    .spacing([16., 6.])
+                    .show(ui, |ui| {
+                        for name in [
+                            "",
+                            "Send",
+                            "Cycle (ms)",
+                            "EXT",
+                            "CAN ID (hex)",
+                            "Data (hex) / Signals",
+                        ] {
+                            ui.strong(name);
+                        }
+                        ui.end_row();
+                        for (index, row) in self.rows.iter_mut().enumerate() {
+                            if ui.button("Delete").clicked() {
+                                row.stop(engine);
+                                remove = Some(index);
+                            }
+                            let mut checked = row.armed_on.is_some();
+                            if ui
+                                .add_enabled(
+                                    !row.obsolete && (engine.connected().is_some() || checked),
+                                    egui::Checkbox::without_text(&mut checked),
+                                )
+                                .on_disabled_hover_text(if row.obsolete {
+                                    "DBC changed. Add a new row."
+                                } else {
+                                    "Connect before sending."
+                                })
+                                .on_hover_text(if checked && engine.connected().is_none() {
+                                    "Paused. Reconnecting to this interface resumes cyclic sending."
+                                } else {
+                                    "Send this frame"
+                                })
+                                .changed()
+                            {
+                                if checked {
+                                    if let Err(e) = row.start(engine) {
+                                        engine.error(e);
+                                    }
+                                } else {
+                                    row.stop(engine);
+                                }
+                            }
+                            let enabled = row.armed_on.is_none() && !row.obsolete;
+                            let raw = row.definition.is_none();
+                            let mut field =
+                                |ui: &mut Ui,
+                                 col: usize,
+                                 value: &mut String,
+                                 width: f32,
+                                 editable: bool| {
+                                    let id = field_id(row.key, col);
+                                    let r = ui.add_enabled(
+                                        editable,
+                                        TextEdit::singleline(value)
+                                            .id(id)
+                                            .desired_width(width)
+                                            .font(egui::TextStyle::Monospace),
+                                    );
+                                    if r.gained_focus()
+                                        && let Some(mut state) = TextEdit::load_state(ui.ctx(), id)
+                                    {
+                                        use egui::text::{CCursor, CCursorRange};
+                                        state.cursor.set_char_range(Some(CCursorRange::two(
+                                            CCursor::new(0),
+                                            CCursor::new(value.chars().count()),
+                                        )));
+                                        state.store(ui.ctx(), id);
+                                    }
+                                    if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                        jump = Some((index, col, ui.input(|i| i.modifiers.shift)));
+                                    }
+                                    r
+                                };
+                            field(ui, 0, &mut row.period, 72., enabled);
+                            ui.add_enabled(
+                                enabled && raw,
+                                egui::Checkbox::without_text(&mut row.ext),
+                            );
+                            field(ui, 1, &mut row.id, 100., enabled && raw);
+                            if row.obsolete {
+                                ui.weak("DBC changed. Delete this row and add it again.");
+                            } else if let Some(m) = &row.definition {
+                                ui.vertical(|ui| {
+                                    ui.strong(&m.name);
+                                    for (i, (s, value)) in
+                                        m.signals.iter().zip(&mut row.fields).enumerate()
+                                    {
+                                        ui.horizontal(|ui| {
+                                            ui.add_sized(
+                                                [185., 20.],
+                                                egui::Label::new(format!(
+                                                    "{} [{}] {}",
+                                                    s.name, s.kind, s.unit
+                                                ))
+                                                .truncate(),
+                                            );
+                                            field(ui, 2 + i, value, 124., enabled).on_hover_text(
+                                                format!("Bounds {} to {}", s.min, s.max),
+                                            );
+                                        });
+                                    }
+                                });
+                            } else if field(ui, 2, &mut row.data, 270., enabled).lost_focus()
+                                && let Ok(data) = bytes(&row.data)
+                            {
+                                row.data = hex(&data);
+                            }
+                            ui.end_row();
+                        }
+                    });
+            });
+        if let Some((index, col, up)) = jump {
+            let len = self.rows.len();
+            for step in 1..=len {
+                let target = &self.rows[(index + if up { len - step } else { step }) % len];
+                if !target.obsolete
+                    && target.armed_on.is_none()
+                    && (col == 0
+                        || target.definition.is_none() && col <= 2
+                        || col >= 2 && col - 2 < target.fields.len())
+                {
+                    ui.memory_mut(|m| m.request_focus(field_id(target.key, col)));
+                    break;
+                }
+            }
+        }
+        if let Some(index) = remove {
+            self.rows.remove(index);
+        }
+    }
+}
+
+fn field_id(row: u64, col: usize) -> Id {
+    Id::new(("tx", row, col))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn raw_ids_payloads_and_cycles() {
+        let parser = CanParser::new();
+        let mut row = Row::new(7, None);
+        row.id = "7ff".into();
+        row.data = "a bc".into();
+        let (frame, period) = row.encode(&parser).unwrap();
+        assert_eq!(frame.data(), &[10, 188]);
+        assert_eq!(period, 0);
+        row.id = "800".into();
+        assert!(row.encode(&parser).is_err());
+        row.ext = true;
+        row.period = "1".into();
+        assert_eq!(row.encode(&parser).unwrap().1, 1);
+        row.id = "20000000".into();
+        assert!(row.encode(&parser).is_err());
+        assert!(bytes("zz").is_err());
+        assert!(bytes("001122334455667788").is_err());
+    }
+    #[test]
+    fn dbc_rows_require_readding_on_database_change() {
+        let mut engine = Engine::new().unwrap();
+        let mut tx = Transmit::default();
+        engine.load_dbc(Some("tests/transmit.dbc".into())).unwrap();
+        tx.tick(&mut engine);
+        tx.add(Some(tx.definitions[0].clone()));
+        let row = &mut tx.rows[0];
+        row.fields = vec!["0.001".into(), "11".into(), "1".into()];
+        assert_eq!(
+            row.encode(&engine.parser).unwrap().0.data(),
+            [0x6f, 0x12, 0x83, 0x3a, 11, 1, 0, 0]
+        );
+        engine.load_dbc(None).unwrap();
+        tx.tick(&mut engine);
+        assert!(tx.rows[0].obsolete);
+    }
+    #[test]
+    fn calculator() {
+        for (value, big, expected) in [
+            ("0.001", false, "6f 12 83 3a"),
+            ("0.001", true, "3a 83 12 6f"),
+            ("-1", false, "00 00 80 bf"),
+            ("-0", false, "00 00 00 80"),
+            ("1e0", true, "3f 80 00 00"),
+        ] {
+            assert_eq!(float_bytes(value, big).unwrap(), expected);
+        }
+        for input in ["", "abc", "nan", "inf", "3.5e38", "1.2.3"] {
+            assert!(float_bytes(input, false).is_none());
+        }
+    }
+}

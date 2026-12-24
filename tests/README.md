@@ -1,0 +1,56 @@
+# Validation
+
+From the repository root, run the following commands with stable Rust and Git LFS.
+
+```sh
+git lfs pull
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
+cargo build --release --locked
+```
+
+The desktop tests drive egui with pointer and keyboard input without opening an OS window. They exercise the receive table, display formats, tab layout, live filters, DBC editing, MF4 paging, row copying and export dialogs. The examples also include a Rust DBC generator and a parser.
+
+The native window tests invoke deferred viewport callbacks while the parent receives no redraws. They check independent input, worker replies, closing one of several tools and canceling a prompt with unsaved changes. The compositor and system clipboard still need a desktop check.
+
+## Wayland window check
+
+1. In a Wayland session, copy `0.001` from another application before opening **Transmit → Float32 calculator**.
+2. With the calculator active, press **Ctrl+V** once. Check for one copy of the value and little-endian bytes `6f 12 83 3a`.
+3. Cover the main CyderVis window with another application, leaving the calculator visible. Edit the value and change byte order. Verify that the output updates and that the window responds to **Escape**.
+4. Open **MF4 viewer** and the DBC editor at the same time. Cover only the main window, page through a capture, edit a new DBC and cancel its discard prompt. Verify the edit remains and closing one tool leaves the others open.
+
+## Receive table benchmark
+
+For a repeatable receive-table workload, run `cargo test --release --locked --lib receive_table_workload -- --nocapture`. It updates 200 CAN IDs with eight bytes each and reports the median and 95th percentile across 100 frames after warm-up. The measurement includes collecting pending rows, updating egui and tessellating the UI. It excludes transport, GPU drawing and presentation.
+
+## Independent MF4 verification
+
+The application and its built-in tests run entirely in Rust. The optional interoperability checks use python-can and asammdf as independent implementations.
+
+```sh
+python -m pip install "python-can[mf4]>=4.6,<5" "asammdf>=8,<9"
+```
+
+Set `CYDERVIS_MF4_VERIFY_PYTHON` to that interpreter's full path and run the test suite again. CI enables this on Windows and Linux. The verifier reopens 6,013 frames, checking data, flags, multiple interfaces, filtering, units, timestamps and decoded channels across chunk boundaries. It checks all three time origins. The reader tests use independently generated fixtures with uncompressed, deflate and transposed-deflate data.
+
+The viewer fixtures in `tests/mf4` can be regenerated with `python tests/make_mf4_fixtures.py /temporary/output`. Use `raw-2.mf4`, `signals-2.mf4` and `empty.mf4`, renamed to `raw.mf4`, `signals.mf4` and `empty.mf4`.
+
+## Transport and timing
+
+Windows tests use private protocol-v1 named pipes. They exercise interface control, actual egui transmit fields, one-shot and cyclic sends, cancellation and reconnect. The mock service injects hardware ticks with different host timestamps and checks trace, MF4, CSV, frequency and capability reporting. No test needs a physical CAN interface.
+
+```sh
+cargo test --locked --lib engine::service_tests -- --nocapture
+```
+
+Test builds use Tokio timers for virtual-clock tests. Observed service timings are diagnostic. Release builds use native deadlines. OS scheduling, service acknowledgements and adapter latency can all affect jitter.
+
+## Desktop and hardware checks
+
+1. Run `cargo run --release --locked`. Inspect the receive table, resize the divider and verify the tabs at minimum window size.
+2. Open `tests/mf4/raw.mf4` with **MF4 viewer** and load `tests/transmit.dbc`. Check paging, message filtering and CSV export. Check that a cancelled export preserves the destination.
+3. In **DBC**, open the editor, modify a signal, validate, save to a new file and reopen it. Check that closing with unsaved edits prompts first.
+4. On a virtual or isolated test bus, connect and verify receive, trace and recording. Check one-shot, cyclic cancellation, disconnect and reconnect with a second observer. Validate hardware timestamps with a supported adapter.
+5. On Windows, verify gsusb, SLCAN and PCAN discovery and nickname persistence. On Linux, check SocketCAN and virtual CAN setup with an active polkit agent.

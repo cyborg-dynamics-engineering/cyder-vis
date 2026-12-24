@@ -1,53 +1,29 @@
-# Getting Started on Linux
+# Getting started on Linux
 
-This guide walks you through setting up and running **CyderVis** on Linux.
+## Build and launch
 
-## Step 1: Download and Run CyderVis
+Install stable Rust, Git LFS, a C toolchain, OpenGL development files and X11 or Wayland support. Native file dialogs use xdg-desktop-portal with a desktop-specific backend. For CAN interface management, install can-utils, iproute2 and polkit with a running authentication agent.
 
-1. Visit the [CyderVis Releases](https://github.com/Cyborg-Dynamics-Engineering/cyder-vis/releases) page on GitHub.  
-2. Under the latest release, expand the **Assets** dropdown and download the Linux `.zip` package.
+On Debian or Ubuntu, install the build and CAN tools, then run these commands from the repository root.
 
-   ![Releases](images/releases_linux.png)
-
-3. Extract the downloaded `.zip` file to your preferred location.  
-4. Run the executable:
-
-   ```bash
-   ./CyderVis_vx.x.x_linux
-   ```
-
-Once launched, the **CyderVis** window will open:
-
-![CyderVis Open](images/cydervis_opened.png)
-
----
-
-## Step 2: Bring up a CAN interface
-
-With your USB CAN adapter connected, bring up the CAN interface using the `ip` command:
-
-```bash
-sudo ip link set can0 up type can bitrate 1000000
+```sh
+sudo apt install build-essential pkg-config git-lfs libxkbcommon-dev libwayland-dev libgl1-mesa-dev libudev-dev can-utils iproute2
+git lfs pull
+cargo build --release --locked
+./target/release/cydervis
 ```
 
-This starts the `can0` interface at a bitrate of 1 Mbps.
+![CyderVis on startup](images/cydervis_opened.png)
 
-You can verify the interface is active using:
+## Connect to SocketCAN
 
-```bash
+On **Interface**, choose **Add interface…** and select a SocketCAN device or **Create virtual CAN**. Choose the bitrate for a physical device and click **Start**. Approve the interface operation in the system authentication dialog, then choose **Connect** on the running row.
+
+If you already manage the adapter outside CyderVis, bring it up with `ip`. This example uses `can0` at 1 Mbit/s. Use the name and bitrate for your own network.
+
+```sh
+sudo ip link set can0 up type can bitrate 1000000
 ip link show can0
 ```
 
-By default, CAN devices have a tx queue length of 10. If sending many messages at a fast rate, it's usually a good idea to increase this. After bringing the interface up, the tx queue length can be increased using:
-
-```bash
-sudo ip link set can0 txqueuelen 1000
-```
-
-> ⚙️ **Note:**  
-> Replace `can0` and `1000000` with your actual interface name and bitrate if different.
-
----
-
-## User Guide
-With the CAN interface up, move on to the [CyderVis User Guide](cydervis_user_guide.md)
+CyderVis discovers active interfaces automatically. Continue to the [user guide](cydervis_user_guide.md) for decoding, recording or transmission.
