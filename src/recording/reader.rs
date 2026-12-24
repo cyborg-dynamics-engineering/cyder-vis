@@ -47,6 +47,7 @@ pub struct Page {
 }
 
 pub(crate) struct CaptureRow {
+    pub samples: Vec<super::DecodedSignal>,
     pub bus: Option<u64>,
     pub meta: crate::provenance::Metadata,
     pub raw: String,
@@ -417,6 +418,7 @@ impl Capture {
         Ok(if let Some(event) = target.event {
             target.can_row(event, time, &values, parser)?
         } else {
+            let mut samples = Vec::new();
             let signal_rows = values
                 .iter()
                 .enumerate()
@@ -428,6 +430,11 @@ impl Capture {
                     } else {
                         format!("{}.{}", target.info.name, channel.name)
                     };
+                    samples.push(super::DecodedSignal {
+                        name: name.clone(),
+                        value: value.number().unwrap_or(f64::NAN),
+                        unit: channel.unit.clone(),
+                    });
                     vec![
                         time.clone(),
                         name,
@@ -436,6 +443,7 @@ impl Capture {
                 })
                 .collect();
             CaptureRow {
+                samples,
                 meta: Default::default(),
                 bus: None,
                 raw: String::new(),
@@ -1059,25 +1067,30 @@ impl Group {
         if let Some(reason) = result.branch.warning() {
             signal_rows.push(vec![time.clone(), "DBC warning".into(), reason.into()]);
         }
-        #[cfg(test)]
-        let decoded = decoding
-            .map(|(name, signals)| {
+        let samples: Vec<_> = decoding
+            .map(|(name, mut signals)| {
+                for signal in &mut signals {
+                    signal.name = format!("{name}.{}", signal.name);
+                }
                 signals
-                    .into_iter()
-                    .map(|s| {
-                        format!(
-                            "{name}.{} = {}{}{}",
-                            s.name,
-                            s.value,
-                            if s.unit.is_empty() { "" } else { " " },
-                            s.unit
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join("; ")
             })
             .unwrap_or_default();
+        #[cfg(test)]
+        let decoded = samples
+            .iter()
+            .map(|s| {
+                format!(
+                    "{} = {}{}{}",
+                    s.name,
+                    s.value,
+                    if s.unit.is_empty() { "" } else { " " },
+                    s.unit
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
         Ok(CaptureRow {
+            samples,
             bus,
             meta,
             raw,

@@ -73,7 +73,7 @@ impl Query {
 #[derive(Default)]
 pub(super) struct Table {
     pub(super) selected: Option<u64>,
-    follow: bool,
+    pub(super) follow: bool,
     pub(super) id: String,
     pub(super) data: String,
     bookmarks: Vec<u64>,
@@ -90,7 +90,7 @@ impl Table {
             ..Default::default()
         }
     }
-    fn select(&mut self, n: u64, jump: bool) {
+    pub(super) fn select(&mut self, n: u64, jump: bool) {
         self.selected = Some(n);
         self.follow = false;
         self.jump = jump;

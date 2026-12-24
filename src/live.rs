@@ -1,10 +1,11 @@
 //! Virtualized monitor and fixed-duration signal plots.
 use crate::engine::{Engine, Id};
 mod timing;
-use egui::{Align2, Color32, FontId, Label, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Label, RichText, ScrollArea, Sense, Ui, vec2};
 use std::collections::VecDeque;
 
-const COLORS: [Color32; 7] = [
+use crate::lanes::{Lane, Point, View};
+pub(crate) const COLORS: [Color32; 7] = [
     Color32::from_rgb(65, 210, 195),
     Color32::from_rgb(248, 186, 88),
     Color32::from_rgb(113, 171, 255),
@@ -24,10 +25,13 @@ const WINDOW_US: u64 = 30_000_000;
 // Keep the extrema in every 10 ms interval so narrow spikes remain visible.
 // Even at high bus rates each series holds at most 3001 buckets.
 struct Bucket {
+    min_ref: Option<u64>,
+    max_ref: Option<u64>,
     min: (u64, f64),
     max: (u64, f64),
 }
 struct Series {
+    unit: String,
     id: Id,
     signal: usize,
     name: String,
@@ -35,22 +39,49 @@ struct Series {
     points: VecDeque<Bucket>,
 }
 impl Series {
-    fn push(&mut self, us: u64, value: f64) {
+    fn push(&mut self, us: u64, value: f64, source: Option<u64>) {
         if let Some(p) = self.points.back_mut()
             && p.min.0 / 10_000 == us / 10_000
         {
             if value < p.min.1 {
                 p.min = (us, value);
+                p.min_ref = source;
             }
             if value > p.max.1 {
                 p.max = (us, value);
+                p.max_ref = source;
             }
         } else {
             self.points.push_back(Bucket {
+                min_ref: source,
+                max_ref: source,
                 min: (us, value),
                 max: (us, value),
             });
         }
+    }
+    fn lane(&self) -> Lane {
+        let mut lane = Lane {
+            name: format!("{} {}", self.id.text(true), self.name),
+            unit: self.unit.clone(),
+            reduced: true,
+            color: Some(self.color),
+            ..Default::default()
+        };
+        for b in &self.points {
+            for ((t, v), source) in [(b.min, b.min_ref), (b.max, b.max_ref)] {
+                let p = Point {
+                    us: t as i64,
+                    value: v,
+                    source,
+                };
+                if lane.points.last() != Some(&p) {
+                    lane.points.push(p);
+                }
+            }
+        }
+        lane.finish();
+        lane
     }
     fn prune(&mut self, now: u64) {
         while self
@@ -65,6 +96,9 @@ impl Series {
 
 #[derive(Default)]
 pub struct Live {
+    view: View,
+    pub locate: Option<u64>,
+    source: Option<u64>,
     timing: timing::Panel,
     decimal_id: bool,
     decimal_data: bool,
@@ -109,11 +143,15 @@ impl Live {
     pub fn update(&mut self, engine: &mut Engine) {
         if engine.dbc_generation != self.dbc_generation {
             self.series.clear();
+            self.view = View::default();
+            self.source = None;
             self.dbc_generation = engine.dbc_generation;
             self.now = 0;
         }
         if engine.interface() != self.interface {
             self.interface = engine.interface().to_owned();
+            self.view = View::default();
+            self.source = None;
             for s in &mut self.series {
                 s.points.clear();
             }
@@ -131,7 +169,10 @@ impl Live {
                     && active.active(sig)
                     && let Some(value) = engine.parser.value(m, sig, frame.data())
                 {
-                    s.push(us, value);
+                    s.push(us, value, frame.trace_number);
+                    if s.unit != sig.unit {
+                        s.unit.clone_from(&sig.unit);
+                    }
                 }
             }
             self.now = self.now.max(us);
@@ -154,6 +195,7 @@ impl Live {
             let color = COLORS[self.color % COLORS.len()];
             self.color += 1;
             self.series.push(Series {
+                unit: String::new(),
                 id,
                 signal,
                 name,
@@ -447,6 +489,13 @@ impl Live {
         action
     }
 
+    pub fn focus(&mut self, entry: &crate::history::Entry) {
+        let Some(t) = entry.timestamp() else {
+            return;
+        };
+        self.view.focus(t as i64);
+        self.source = Some(entry.number);
+    }
     pub fn plot(&mut self, ui: &mut Ui, engine: &mut Engine) {
         if self.series.is_empty() {
             ui.add_space(12.);
@@ -476,82 +525,35 @@ impl Live {
             self.series.remove(i);
             engine.set_plotted(self.series.iter().map(|s| s.id).collect());
         }
-        let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
-        let rect = egui::Rect::from_min_max(area.min + vec2(76., 12.), area.max - vec2(34., 26.));
-        if rect.width() < 40. || rect.height() < 30. {
-            return;
-        }
-        let p = ui.painter_at(area);
-        let range = self
-            .series
-            .iter()
-            .flat_map(|s| s.points.iter())
-            .map(|b| b.min.1.abs().max(b.max.1.abs()))
-            .fold(0., f64::max);
-        let range = if range > 0. { range * 1.1 } else { 1. };
-        let max = self.now as f64 / 1e6;
-        let xy = |t: u64, v: f64| {
-            pos2(
-                rect.right() - ((max - t as f64 / 1e6) / 30.) as f32 * rect.width(),
-                rect.center().y - (v / range) as f32 * rect.height() / 2.,
-            )
-        };
-        let muted = ui.visuals().weak_text_color();
-        let grid = Stroke::new(1.0_f32, ui.visuals().widgets.noninteractive.bg_stroke.color);
-        for i in 0..=4 {
-            let y = rect.bottom() - i as f32 * rect.height() / 4.;
-            p.hline(rect.x_range(), y, grid);
-            let v = range * (i as f64 - 2.) / 2.;
-            let text = if !(0.1..=9999.).contains(&range) {
-                format!("{v:.1e}")
-            } else {
-                format!("{v:.2}")
-            };
-            p.text(
-                pos2(rect.left() - 8., y),
-                Align2::RIGHT_CENTER,
-                text,
-                FontId::monospace(11.),
-                muted,
-            );
-        }
-        for i in 0..=6 {
-            let x = rect.left() + i as f32 * rect.width() / 6.;
-            p.vline(x, rect.y_range(), grid);
-            p.text(
-                pos2(x, rect.bottom() + 6.),
-                Align2::CENTER_TOP,
-                format!("{}s", 5 * i - 30),
-                FontId::monospace(11.),
-                muted,
-            );
-        }
-        for s in &self.series {
-            let mut line = Vec::with_capacity(s.points.len() * 2);
-            for b in &s.points {
-                let (a, z) = if b.min.0 <= b.max.0 {
-                    (b.min, b.max)
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button(if engine.display_paused {
+                    "Resume plot"
                 } else {
-                    (b.max, b.min)
-                };
-                line.push(xy(a.0, a.1));
-                if a != z {
-                    line.push(xy(z.0, z.1));
+                    "Pause plot"
+                })
+                .clicked()
+            {
+                engine.display_paused = !engine.display_paused;
+                if !engine.display_paused {
+                    self.view.center = None;
                 }
             }
-            if let Some(&pt) = line.last() {
-                p.circle_filled(pt, 2.5, s.color);
+            if let Some(n) = self.source {
+                if ui.button(format!("Show frame #{n}")).clicked() {
+                    self.locate = Some(n);
+                }
+            } else {
+                ui.weak("Click a retained sample for its source, when available.");
             }
-            p.add(egui::Shape::line(line, Stroke::new(1.6_f32, s.color)));
-        }
-        if let Some(mouse) = response.hover_pos().filter(|p| rect.contains(*p)) {
-            p.vline(mouse.x, rect.y_range(), Stroke::new(1.0_f32, muted));
-            p.hline(rect.x_range(), mouse.y, Stroke::new(1.0_f32, muted));
-            response.on_hover_text(format!(
-                "{:.3} s   {:.5}",
-                max - 30. * f64::from((rect.right() - mouse.x) / rect.width()),
-                range * 2. * f64::from((rect.center().y - mouse.y) / rect.height())
-            ));
+            if let Some(t) = self.view.playhead {
+                ui.label(format!("Cursor {:.6} s (app)", t as f64 / 1e6));
+            }
+        });
+        let lanes = self.series.iter().map(Series::lane).collect::<Vec<_>>();
+        let end = self.now as i64;
+        if let Some(p) = self.view.ui(ui, &lanes, (end - WINDOW_US as i64, end)) {
+            self.source = p.source;
         }
     }
 }
@@ -559,6 +561,37 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_timeline_maps_retained_extrema_to_raw_events() {
+        let mut engine = Engine::new().unwrap();
+        engine.load_dbc(Some("tests/timeline.dbc".into())).unwrap();
+        let mut live = Live::default();
+        live.update(&mut engine);
+        live.toggle(&mut engine, Id(291, false), 0, "Voltage".into());
+        live.toggle(&mut engine, Id(291, false), 1, "Speed".into());
+        for (n, t) in [0, 12000, 24000, 36000, 108000].into_iter().enumerate() {
+            let mut bytes = [0; 8];
+            bytes[..2].copy_from_slice(&(48_000u16 + 50 * (n as u16 % 2)).to_le_bytes());
+            bytes[2..4].copy_from_slice(&6000u16.to_le_bytes());
+            let mut frame = crate::frame::CanFrame::new(291, &bytes).unwrap();
+            frame.set_timestamp(Some(t));
+            frame.trace_number = Some(n as u64 + 1);
+            engine.plot_frames.push_back(frame);
+        }
+        live.update(&mut engine);
+        let lane = live.series[0].lane();
+        assert!(lane.reduced && lane.gaps.contains(&108000));
+        assert_eq!(lane.unit, "V");
+        assert_eq!(live.series[1].lane().points[1].value, 6000.);
+        for span in [30_000_000, 1_000_000, 25_000] {
+            live.view.span = span;
+            assert_eq!(live.view.select(&lane, 200).unwrap().source, Some(1));
+            assert_eq!(live.view.select(&lane, 11980).unwrap().source, Some(2));
+            let (dt, dv) = live.view.difference().unwrap();
+            assert_eq!(dt, 12000);
+            assert!((dv.unwrap() - 0.05).abs() < 1e-10);
+        }
+    }
     #[test]
     fn multiplex_plots_keep_original_signal_indices_and_leave_gaps() {
         let mut engine = Engine::new().unwrap();
@@ -599,6 +632,7 @@ mod tests {
     #[test]
     fn plot_keeps_peaks_and_bounds_long_sessions() {
         let mut series = Series {
+            unit: String::new(),
             id: Id(1, false),
             signal: 0,
             name: String::new(),
@@ -607,9 +641,9 @@ mod tests {
         };
         for i in 0..=180_000 {
             let us = i * 10_000;
-            series.push(us, 0.0);
-            series.push(us + 1, 100.);
-            series.push(us + 2, -10.);
+            series.push(us, 0.0, None);
+            series.push(us + 1, 100., None);
+            series.push(us + 2, -10., None);
             series.prune(us + 2);
         }
         assert_eq!(series.points.len(), 3001);

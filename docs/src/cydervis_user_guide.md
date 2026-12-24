@@ -112,7 +112,11 @@ Click an ID or enter a hexadecimal ID and set **EXT** for extended frames. Enter
 1. Open the **Plot** tab.
 2. Click on any decoded variable name in the viewing table to toggle it on or off in the plot view.
 
-The plot retains the last 30 seconds. It preserves the high and low values in each 10 ms interval. Hover to inspect coordinates and click a legend entry to remove a signal. Raw recordings retain every matching frame regardless of display refresh.
+Each signal has its own vertical scale. The live plot retains 30 seconds of high and low samples from each 10 ms interval. The label **10 ms extrema only** means intermediate samples may be missing. **Pause plot** freezes the display. Recording and acquisition continue. Click a legend entry to remove a signal.
+
+Hover to inspect a sample. Click twice to set **A** and **B**. Each cursor snaps to a retained sample and shows its value, unit and time. Read the signed time difference and, for matching units, the value difference. Choose **A** or **B** to replace a specific cursor. Drag a lane to pan or use **Pan**, **Zoom** and **Fit**. Red lines break the plot at reported gaps, invalid samples and intervals over three times the typical spacing. Spacing is a display heuristic for irregular signals.
+
+Select a trace row and switch to **Plot** to position the time cursor. Live lanes use app time. Click a sample then **Show frame** to return to its exact trace event. Filtered or expired history may leave a sample without an available source.
 
 ![CyderVis Plotting](images/cydervis_plotting.png)
 
@@ -353,6 +357,12 @@ The first trigger fixes the window. For 10,000 ms before and 5,000 ms after, an 
 With **Auto rearm** enabled, buffering continues into the next incident. At the clip limit the next trigger deletes the oldest MF4 and companion file created during this run. Move any clips you want to keep to a separate location. Earlier runs and continuous recordings are left alone. A disk error disarms the recorder and shows an error. Check free space before rearming.
 
 Keep each raw MF4 together with its `.trigger.json`. Open the MF4 in the viewer for the reason, times and **Incident details**. Expect reduced history during warm-up or when the frame limit is reached too early. Check for known drops, bus outages, an unfinished write or a shortened window. The log retains up to 256 markers and 256 coverage notes per clip and reports overflow. A missing or unreadable companion file leaves the raw frames without this context.
+
+## Replaying a recording
+
+In the MF4 viewer, load a capture, optionally apply a DBC or filter, then choose **Open timeline**. **Play**, **Pause replay**, **Seek**, **Step back** and **Step forward** operate on file events only. Playback never connects to a CAN interface or transmits frames. **Events** jumps to the first retained event at or after a marker or gap. Select a table row to move the time cursor, or click a plotted sample to locate the corresponding record. Stored signal files work without a raw source or DBC.
+
+Set **A** and **B** on samples, or use **Mark event** to mark exact frame times. **Save A–B MF4…** writes the filtered interval including both endpoints to a new file. Keep the companion `.trigger.json` for in-range markers and coverage notes. The slice retains the file epoch and microsecond offsets. Numeric signal groups export as floating-point values. Use the source for exact wide integers. Timeline indexing is optional and limited to two million events, four million samples and 4,096 lanes. Use filters or paged browsing for larger files.
 
 ## Viewing a saved MF4 capture
 

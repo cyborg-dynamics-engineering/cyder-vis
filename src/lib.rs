@@ -12,6 +12,7 @@ mod history;
 mod incident;
 mod interface_manager;
 mod interface_registry;
+mod lanes;
 mod recording;
 #[cfg(windows)]
 mod service_can;

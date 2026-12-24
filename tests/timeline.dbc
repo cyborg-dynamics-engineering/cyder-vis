@@ -1,0 +1,8 @@
+VERSION ""
+NS_ :
+BS_:
+BU_: ECU
+
+BO_ 291 Power: 8 ECU
+ SG_ Voltage : 0|16@1+ (0.001,0) [0|65.535] "V" ECU
+ SG_ Speed : 16|16@1+ (1,0) [0|65535] "rpm" ECU

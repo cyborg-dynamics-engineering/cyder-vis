@@ -1,6 +1,7 @@
 //! Read-only MF4 capture browser. The window owns a cancellable session separate
 //! from live CAN and recording. Only metadata and one page reach the GUI thread.
 mod picker;
+mod playback;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -74,6 +75,8 @@ impl Viewer {
 
 #[derive(Default)]
 struct Browser {
+    playback: Option<playback::Playback>,
+    seek_row: Option<usize>,
     structured: bool,
     worker: Option<Worker>,
     busy: Option<&'static str>,
@@ -122,6 +125,13 @@ impl Browser {
             self.toolbar(ui);
             self.filters(ui);
             self.navigation(ui);
+            if self.index.path.is_some() {
+                if self.playback.is_some() {
+                    self.playback_ui(ui);
+                } else if ui.button("Open timeline").clicked() {
+                    self.start(Command::Replay);
+                }
+            }
         });
         if let Some(label) = self.busy {
             ui.horizontal(|ui| {
@@ -189,8 +199,17 @@ impl Browser {
         };
         self.busy = None;
         match result {
+            Ok(Reply::Replay(replay)) => {
+                self.playback = Some(playback::Playback::new(replay));
+                self.show_event(0);
+            }
+            Ok(Reply::Slice(path)) => {
+                self.status = format!("Saved time slice to {}", path.display())
+            }
             Err(err) => self.fail(err),
             Ok(Reply::Indexed { index, new_file }) => {
+                self.playback = None;
+                self.seek_row = None;
                 let group = if new_file {
                     0
                 } else {
@@ -216,7 +235,7 @@ impl Browser {
                 }
                 .into();
                 self.page = Some(page);
-                self.selected = None;
+                self.selected = self.seek_row.take();
                 self.reset_scroll = true;
             }
             Ok(Reply::Estimated(size)) => self.estimate = Some(size),
@@ -515,7 +534,8 @@ impl Browser {
         });
         let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
         if std::mem::take(&mut self.reset_scroll) {
-            scroll = scroll.vertical_scroll_offset(0.);
+            scroll = scroll
+                .vertical_scroll_offset(self.selected.unwrap_or_default() as f32 * (height + 1.));
         }
         scroll.show_rows(ui, height, page.rows.len(), |ui, range| {
             for index in range {
@@ -534,6 +554,12 @@ impl Browser {
                             .clicked()
                         {
                             self.selected = Some(index);
+                            if let Some(play) = &mut self.playback
+                                && let Some(event) =
+                                    play.data.row(page.group, page.offset + index as u64)
+                            {
+                                play.select(event);
+                            }
                         }
                     }
                 });

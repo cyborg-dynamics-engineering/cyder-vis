@@ -16,6 +16,8 @@ use std::{
 };
 
 pub(super) enum Command {
+    Replay,
+    Slice(PathBuf, (i64, i64)),
     Open(PathBuf),
     Dbc(Option<PathBuf>),
     Filter(FilterSpec),
@@ -31,6 +33,8 @@ pub(super) enum Command {
 impl Command {
     pub fn status(&self) -> &'static str {
         match self {
+            Self::Replay => "Building read-only timeline…",
+            Self::Slice(..) => "Saving selected time range…",
             Self::Open(_) => "Opening MF4 capture…",
             Self::Dbc(_) => "Updating DBC…",
             Self::Filter(_) => "Filtering capture…",
@@ -53,6 +57,8 @@ pub(super) struct Index {
 }
 
 pub(super) enum Reply {
+    Replay(super::super::replay::Replay),
+    Slice(PathBuf),
     Indexed { index: Box<Index>, new_file: bool },
     Page(Page),
     Estimated(ExportSize),
@@ -72,6 +78,8 @@ impl Worker {
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancellation = Arc::clone(&cancelled);
         std::thread::spawn(move || {
+            #[cfg(test)]
+            crate::engine::MOCK_IO.set(Some((0, 0)));
             let mut session = Session {
                 capture: None,
                 source: None,
@@ -80,11 +88,13 @@ impl Worker {
                 selected: Selection::default(),
             };
             while let Ok(command) = input.recv() {
-                if cancellation.load(Ordering::Relaxed)
-                    || output
-                        .send(session.execute(command, &cancellation))
-                        .is_err()
-                {
+                if cancellation.load(Ordering::Relaxed) {
+                    break;
+                }
+                let result = session.execute(command, &cancellation);
+                #[cfg(test)]
+                assert_eq!(crate::engine::MOCK_IO.get(), Some((0, 0)));
+                if output.send(result).is_err() {
                     break;
                 }
             }
@@ -117,6 +127,27 @@ impl Session {
         let new_file = matches!(command, Command::Open(_));
         let no_file = "Open an MF4 file first.";
         match command {
+            Command::Replay => {
+                let info = self.source.as_deref().and_then(crate::incident::Info::read);
+                let replay = self.selected.replay(
+                    self.capture.as_mut().ok_or(no_file)?,
+                    &self.parser,
+                    info.as_ref(),
+                    cancelled,
+                )?;
+                return Ok(Reply::Replay(replay));
+            }
+            Command::Slice(path, range) => {
+                self.selected.slice(
+                    self.capture.as_mut().ok_or(no_file)?,
+                    &self.parser,
+                    self.source.as_deref().ok_or(no_file)?,
+                    &path,
+                    range,
+                    cancelled,
+                )?;
+                return Ok(Reply::Slice(path));
+            }
             Command::Open(path) => {
                 let mut candidate = Capture::open(&path, cancelled)?;
                 self.selected = Selection::build(&mut candidate, &self.parser, &filter, cancelled)?;
