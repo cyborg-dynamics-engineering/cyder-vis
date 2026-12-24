@@ -105,6 +105,7 @@ fn health_reconciles_drops_separately_from_filtering_and_display_eviction() {
     let mut expected = Vec::new();
     {
         let mut capture = engine.capture.lock().unwrap();
+        capture.history.trim(100);
         for n in 0..66_000u32 {
             // One missing before service delivery and one at local enqueue.
             if n == 65_900 || n == 65_901 {
@@ -385,8 +386,57 @@ fn record_all_preserves_delivered_error_and_remote_frames_while_hidden() {
 }
 
 #[test]
+fn trace_sparse_matches_survive_unrelated_traffic_and_pause_during_recording() {
+    let mut engine = Engine::new().unwrap();
+    engine.resize_history(3);
+    engine.filter_trace("can0,123:C00007FF").unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let paths = begin(&mut engine, folder.path(), "csv", 0, Scope::All);
+    let input = |engine: &Engine, id, n: u32| {
+        engine.capture.lock().unwrap().receive(
+            "can0",
+            stamp(CanFrame::new(id, &n.to_be_bytes()).unwrap(), u64::from(n)),
+        );
+    };
+    input(&engine, 0x123, 0);
+    for n in 1..=10_000 {
+        input(&engine, 0x456, n);
+    }
+    engine.collect();
+    assert_eq!(engine.history.len(), 1);
+    assert_eq!(engine.history[0].number, 1);
+    assert_eq!(engine.last_rx, Some(10_000));
+    engine.display_paused = true;
+    for n in 10_001..=20_000 {
+        input(&engine, 0x123, n);
+    }
+    engine.collect();
+    assert_eq!(engine.history[0].number, 1);
+    assert_eq!(engine.capture.lock().unwrap().history.len(), 3);
+    engine.display_paused = false;
+    engine.collect();
+    assert_eq!(
+        engine.history.iter().map(|e| e.number).collect::<Vec<_>>(),
+        [9999, 10000, 10001]
+    );
+    assert!(engine.filter_trace("123:xx").is_err());
+    assert_eq!(engine.history.len(), 3);
+    engine.filter_trace("456:7ff").unwrap();
+    assert!(engine.history.is_empty());
+    input(&engine, 0x456, 20_001);
+    engine.collect();
+    assert_eq!(engine.history[0].number, 10_002);
+    engine.stop_recording().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&paths[0]).unwrap().lines().count(),
+        20_003
+    );
+}
+
+#[test]
 fn latest_values_are_separate_from_recording_trace_and_plot_samples() {
     let mut engine = Engine::new().unwrap();
+    engine.resize_history(100);
     let standard = Id(0x123, false);
     let extended = Id(0x123, true);
     engine.set_plotted([extended].into_iter().collect());

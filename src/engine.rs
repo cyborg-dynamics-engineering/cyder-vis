@@ -1,5 +1,5 @@
 //! The transport owns all timing and recording. The UI takes only the latest
-//! sample per ID, a short trace, and samples for explicitly selected plots.
+//! sample per ID, a bounded matching trace and explicitly selected plot samples.
 use crate::frame::CanFrame;
 use crate::health::{Health, Metrics};
 use crate::{
@@ -8,6 +8,7 @@ use crate::{
     can_parser::CanParser,
     dbc_filter::{DbcFilter, Selection},
     frequency,
+    history::{self, History},
     incident::{self, Incidents},
     recording::{
         Recorder,
@@ -64,7 +65,8 @@ struct Intervals {
 struct Capture {
     intervals: HashMap<Id, Intervals>,
     updates: HashMap<Id, Sample>,
-    history: VecDeque<CanFrame>,
+    history: History,
+    last_rx: Option<u64>,
     plotted: HashSet<Id>,
     pending: VecDeque<CanFrame>,
     received: u64,
@@ -166,10 +168,10 @@ impl Capture {
             return;
         }
         self.received += 1;
-        if self.history.len() == 100 {
-            self.history.pop_front();
+        self.last_rx = frame.timestamp();
+        if self.trace_filter.matches(&frame, interface) {
+            self.history.push(interface, frame.clone());
         }
-        self.history.push_back(frame.clone());
         let id = Id::of(&frame);
         let interval = self.intervals.entry(id).or_default();
         let us = u128::from(frame.timestamp().unwrap_or_default());
@@ -212,7 +214,9 @@ pub struct Engine {
     pub parser: CanParser,
     pub dbc_path: Option<PathBuf>,
     pub rows: Vec<Sample>,
-    pub history: VecDeque<CanFrame>,
+    pub history: history::Rows,
+    pub history_limit: usize,
+    pub last_rx: Option<u64>,
     pub trace_filter: TraceFilter,
     pub plot_frames: VecDeque<CanFrame>,
     pub timeline: Timeline,
@@ -254,6 +258,8 @@ impl Engine {
             dbc_path: None,
             rows: Vec::new(),
             history: VecDeque::new(),
+            history_limit: history::DEFAULT_LIMIT,
+            last_rx: None,
             trace_filter: TraceFilter::default(),
             plot_frames: VecDeque::new(),
             timeline: Timeline::new(epoch.min(u64::MAX as u128) as u64),
@@ -434,7 +440,8 @@ impl Engine {
         }
         if state.received != self.received {
             self.received = state.received;
-            self.history.clone_from(&state.history);
+            self.last_rx = state.last_rx;
+            state.history.sync(&mut self.history);
         }
         let updates = std::mem::take(&mut state.updates);
         self.plot_frames.append(&mut state.pending);
@@ -462,6 +469,8 @@ impl Engine {
         self.clear(None);
         let mut state = self.capture.lock().unwrap();
         state.history.clear();
+        state.last_rx = None;
+        self.last_rx = None;
         state.pending.clear();
         state.received = 0;
         self.history.clear();
@@ -518,19 +527,30 @@ impl Engine {
         updates.retain(|_, sample| dbc_filter.matches(&sample.frame));
         self.rows.retain(|s| dbc_filter.matches(&s.frame));
         history.retain(|f| dbc_filter.matches(f));
-        if self.display_paused {
-            self.history.retain(|f| dbc_filter.matches(f));
-        } else {
-            self.history.clone_from(history);
+        self.history.retain(|f| dbc_filter.matches(f));
+        if !self.display_paused {
+            history.sync(&mut self.history);
         }
         state.pending.clear();
         self.plot_frames.clear();
         Ok(())
     }
+    pub fn resize_history(&mut self, limit: usize) {
+        self.history_limit = limit.clamp(1, history::MAX_LIMIT);
+        self.capture
+            .lock()
+            .unwrap()
+            .history
+            .trim(self.history_limit);
+        self.history
+            .drain(..self.history.len().saturating_sub(self.history_limit));
+    }
     pub fn filter_trace(&mut self, text: &str) -> Result<(), String> {
         let filter = TraceFilter::parse(text)?;
         let mut state = self.capture.lock().unwrap();
         state.trace_filter = filter.clone();
+        state.history.retain(|e| filter.matches(e, &e.bus));
+        self.history.retain(|e| filter.matches(e, &e.bus));
         state.trace_expression = text.to_owned();
         state.selection_changed();
         self.trace_filter = filter;

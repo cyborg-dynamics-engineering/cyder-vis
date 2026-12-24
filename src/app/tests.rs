@@ -88,7 +88,14 @@ impl Desktop {
             frame: frame.clone(),
             hz: 100.,
         });
-        engine.history.push_back(frame);
+        engine
+            .history
+            .push_back(std::sync::Arc::new(crate::history::Entry {
+                number: 1,
+                bus: "can0".into(),
+                frame,
+                changed: 0,
+            }));
         engine.received = 1;
     }
 }
@@ -281,10 +288,9 @@ fn multiplex_receive_and_trace_switch_branches_and_retain_the_payload() {
             hz: 1.,
         }];
         engine.received += 1;
-        engine.history = [frame].into();
-        d.app.trace.update_text(engine);
-        assert!(d.app.trace.text.contains(&format!("{active} → {value}")));
-        assert!(!d.app.trace.text.contains(&format!("{hidden} →")));
+        let details = trace::decoded(&frame, &engine.parser);
+        assert!(details.contains(&format!("{active} → {value}")));
+        assert!(!details.contains(&format!("{hidden} →")));
         d.locate(active);
         d.locate("Mode");
         d.locate("Common");
@@ -388,16 +394,67 @@ fn table_headers_use_the_receive_font_and_fit_on_one_line() {
 }
 
 #[test]
+fn trace_table_search_bookmark_eviction_pin_and_copy_through_egui() {
+    let mut d = Desktop::new();
+    d.size = vec2(1350., 920.);
+    let mut history = crate::history::History::default();
+    let push = |h: &mut crate::history::History, n: u64| {
+        let mut f = CanFrame::new(
+            if n.is_multiple_of(2) { 0x123 } else { 0x456 },
+            &[0xaa, 0xbb, n as u8],
+        )
+        .unwrap();
+        f.set_timestamp(Some(n * 1000));
+        h.push("can7", f);
+    };
+    for n in 0..1000 {
+        push(&mut history, n);
+    }
+    history.sync(&mut d.app.engine.history);
+    d.click("Trace");
+    let visible=d.frame(vec![]).shapes.iter().filter(|s|matches!(&s.shape,Shape::Text(t) if t.galley.text().contains("µs")&&t.galley.text().contains("can7"))).count();
+    assert!((1..40).contains(&visible), "{visible} visible rows");
+    d.app.trace.table.id = "123".into();
+    d.app.trace.table.data = "AA BB".into();
+    d.click("Next");
+    d.locate("#1");
+    d.click("Pin frame");
+    d.click("Bookmark");
+    d.click("Next");
+    d.locate("#3");
+    push(&mut history, 1000);
+    history.sync(&mut d.app.engine.history);
+    d.locate("#3");
+    d.click("Previous");
+    d.locate("#1");
+    d.click("Pause view");
+    assert!(d.app.engine.display_paused);
+    d.click("Resume view");
+    d.locate("#1001");
+    history.trim(5);
+    history.sync(&mut d.app.engine.history);
+    d.click("Bookmarks");
+    d.click("Go to #1");
+    d.locate("#1 expired or was removed by a filter or display reset.");
+    let output = press("Copy pin", |events| d.frame(events));
+    assert!(output.platform_output.commands.iter().any(|cmd|matches!(cmd,egui::OutputCommand::CopyText(text) if text.contains("can7") && text.contains("0000.000000") && text.contains("123   [3]  AA BB 00"))));
+}
+
+#[test]
 fn live_message_filter_and_trace_controls() {
     let mut d = Desktop::new();
     d.decoded();
     d.click("Trace");
-    assert!(d.app.trace.text.contains("alpha → 0.001"));
+    assert!(
+        d.frame(vec![]).shapes.iter().any(
+            |s| matches!(&s.shape,Shape::Text(t) if t.galley.text().contains("alpha → 0.001"))
+        )
+    );
     d.click("System epoch");
     assert!(d.app.engine.timeline.epoch == Epoch::System);
     d.app.trace.filter = "456:7FF".into();
     d.click("Apply filter");
-    assert!(d.app.trace.text.is_empty());
+    d.locate("No frames match the current trace.");
     assert_eq!(d.app.engine.rows.len(), 1);
     d.click("DBC");
     d.click("Filter…");
