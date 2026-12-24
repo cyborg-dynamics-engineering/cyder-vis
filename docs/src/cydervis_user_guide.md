@@ -88,9 +88,17 @@ We provide example `.dbc` files for Cyder products at:
 <https://github.com/cyborg-dynamics-engineering/cyder-vis/tree/main/examples>
 
 To load a `.dbc` file:
-1. Disconnect from the interface, then open **DBC** and click **Load DBC file…**.
+1. Open **DBC** and click **Load DBC file…**.
 2. Select your `.dbc` file.
-3. Reconnect. The receive table now shows known messages as named signals with units.
+3. When connected, choose **Validate files**, review the proposed change and select **Apply validated snapshot**. The receive table shows known messages as named signals with units.
+
+### Using several databases
+
+In **DBC → Manage databases…**, add files, choose a logical bus for each and select which bus the live interface represents. The assignments use bus numbers 1 and 2. **Validate files** stages up to 64 databases. Standard and extended IDs are independent. For each duplicate on a bus, review both file names, messages and signal layouts. Choose a specific source or **Raw only**. Resolve duplicates within one file in the editor. **Cancel changes** discards the draft. A failed validation leaves the current view and filters intact.
+
+After editing an external file, choose **Stage reload** and review all conflicts again. Applying a change waits for Stop All TX, invalidates DBC transmit rows, resets decoded plots and refreshes timing rules. Finish and disarm incident capture first. Continuous recording and the receiver stay active. Use **Record all** for uninterrupted raw coverage. A capture summary records the old and new map fingerprints and the counts already delivered and written at the switch. Numbered MF4 groups such as `[map 1]` begin at the corresponding boundary. The original groups use map 0.
+
+Save a project and keep a portable copy of the DBCs for each revision. Projects include bus assignments, resolutions and normalized file fingerprints. A mismatch opens a draft for relinking and review with sending disabled. To examine a raw group offline, restore the matching project and choose **Use current map in file viewer**. Check the fingerprint against the summary. The viewer uses that snapshot until you change it. Use the decoded capture to see all revisions together.
 
 ![CyderVis Decoded Frames](images/cydervis_decoded_frames.png)
 
@@ -423,13 +431,12 @@ not replace an existing CSV.
 ## Creating and editing DBC files
 
 The **DBC** tab contains **Load DBC file…** for live CAN decoding, a display of
-the loaded path, and **Clear DBC**. Loading and clearing require a disconnected
-interface. **Filter…** selects decoded message types from the loaded database,
+the loaded path, and **Clear DBC**. Connected changes require validation and review. **Filter…** selects decoded message types from the loaded database,
 with **Select all**, **Deselect all**, and **Non-Decoded Frames** controls matching
 the MF4 viewer. This selection applies to live received data and trace. It also
 limits future recordings when **Follow filters** is selected.
 The DBC selection can be changed while connected and is retained on reconnecting
-to the same DBC. Loading a different database resets it to show all messages.
+to the same DBC. A reload keeps selected names that remain available. Clearing all definitions resets the selection.
 
 Open **DBC → Open DBC tool…** to create a database or open an existing
 `.dbc` file. The tool works without connecting to a CAN interface.

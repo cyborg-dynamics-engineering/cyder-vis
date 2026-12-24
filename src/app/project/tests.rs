@@ -1,6 +1,57 @@
 use super::*;
 use crate::engine::MOCK_IO;
 
+#[test]
+fn project_database_assignments_resolutions_and_changed_source() {
+    use crate::databases::Draft;
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut app = bench(&ctx, dir.path());
+    let first = app.engine.dbc_path.clone().unwrap();
+    let second = dir.path().join("imu.dbc");
+    fs::copy("tests/multiplex.dbc", &second).unwrap();
+    let draft = Draft {
+        active: 1,
+        files: vec![(1, first.clone()), (1, second.clone()), (2, second.clone())],
+        choices: [((1, 291), Some(0)), ((1, 292), None)].into(),
+    };
+    app.engine
+        .apply_map(draft.stage().unwrap().finish().unwrap())
+        .unwrap();
+    app.tx.tick(&mut app.engine);
+    assert!(app.tx.templates()[0].obsolete);
+    let project = dir.path().join("mapped.cydervis");
+    app.save_project(&ctx, &project, None).unwrap();
+    let mut reopened = App::new(&ctx).unwrap();
+    reopened.open_project(&ctx, project.clone(), None).unwrap();
+    assert!(reopened.project.warning.is_none());
+    assert_eq!(
+        reopened.engine.databases.draft.choices,
+        [((1, 291), Some(0))].into()
+    );
+    assert_eq!(reopened.engine.databases.draft.files, draft.files);
+    assert_eq!(
+        reopened.engine.databases.buses[&2].dbc().unwrap().messages[0].name,
+        "Mux"
+    );
+    let exported = tempfile::tempdir().unwrap();
+    app.project.include.insert(first);
+    app.save_project(&ctx, &exported.path().join("one.cydervis"), Some(false))
+        .unwrap();
+    assert_eq!(fs::read_dir(exported.path()).unwrap().count(), 2);
+    assert!(exported.path().join("1-power.dbc").exists());
+    fs::write(
+        &second,
+        fs::read_to_string(&second)
+            .unwrap()
+            .replace("Mux:", "NewMux:"),
+    )
+    .unwrap();
+    reopened.open_project(&ctx, project, None).unwrap();
+    assert!(reopened.project.warning.unwrap().contains("imu.dbc"));
+    assert!(reopened.engine.parser.dbc().is_none());
+}
+
 fn bench(ctx: &Context, base: &Path) -> App {
     let mut app = App::new(ctx).unwrap();
     let dbc = base.join("devices/power.dbc");

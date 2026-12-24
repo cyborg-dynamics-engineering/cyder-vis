@@ -1,4 +1,5 @@
 mod about;
+mod databases;
 mod project;
 mod titlebar;
 mod trace;
@@ -130,6 +131,7 @@ fn tab_button(ui: &mut Ui, label: &str, selected: bool, width: f32) -> bool {
 }
 
 struct App {
+    mapping: databases::Editor,
     project: project::State,
     engine: Engine,
     about: about::About,
@@ -167,6 +169,7 @@ impl App {
         Ok(Self {
             engine: Engine::new()?,
             project: Default::default(),
+            mapping: Default::default(),
             about: about::About::default(),
             updates: Updates::default(),
             interfaces: Interfaces::default(),
@@ -188,12 +191,8 @@ impl App {
 
     fn dbc_actions(&mut self, ui: &mut Ui) {
         let engine = &mut self.engine;
-        let can_change = engine.connected().is_none() && self.picker.is_none();
-        let hint = if self.picker.is_some() {
-            "Finish filtering before changing the database."
-        } else {
-            "Disconnect before changing the database."
-        };
+        let can_change = self.picker.is_none() && !engine.tx_stopping();
+        let hint = "Finish filtering and wait for Stop All TX.";
         if ui
             .add_enabled(can_change, Button::new("Load DBC file…"))
             .on_disabled_hover_text(hint)
@@ -209,9 +208,16 @@ impl App {
                 .set_directory(directory)
                 .add_filter("CAN database", &["dbc"])
                 .pick_file()
-                && let Err(e) = engine.load_dbc(Some(path))
             {
-                engine.error(e);
+                if engine.connected().is_some() || engine.databases.files.len() > 1 {
+                    self.mapping
+                        .edit(crate::databases::Draft::single(Some(path)));
+                    self.tab = Tab::Dbc;
+                } else if let Err(e) = engine.load_dbc(Some(path)) {
+                    engine.error(e);
+                } else {
+                    self.mapping = Default::default();
+                }
             }
         }
         if ui
@@ -221,9 +227,15 @@ impl App {
             )
             .on_disabled_hover_text(hint)
             .clicked()
-            && let Err(e) = engine.load_dbc(None)
         {
-            engine.error(e);
+            if engine.connected().is_some() || engine.databases.files.len() > 1 {
+                self.mapping.edit(crate::databases::Draft::single(None));
+                self.tab = Tab::Dbc;
+            } else if let Err(e) = engine.load_dbc(None) {
+                engine.error(e);
+            } else {
+                self.mapping = Default::default();
+            }
         }
         if ui
             .add_enabled(engine.dbc_path.is_some(), Button::new("Filter…"))
@@ -250,6 +262,7 @@ impl App {
                 ui.heading("Live decoding");
                 self.project_panel(ui);
                 ui.horizontal_wrapped(|ui| self.dbc_actions(ui));
+                self.database_panel(ui);
                 let engine = &self.engine;
                 if let (Some(path), Some(dbc)) = (&engine.dbc_path, engine.parser.dbc()) {
                     ui.label(path.display().to_string());

@@ -16,6 +16,7 @@ use std::{
 };
 
 pub(super) enum Command {
+    Map(CanParser, String),
     Replay,
     Slice(PathBuf, (i64, i64)),
     Open(PathBuf),
@@ -36,7 +37,7 @@ impl Command {
             Self::Replay => "Building read-only timeline…",
             Self::Slice(..) => "Saving selected time range…",
             Self::Open(_) => "Opening capture…",
-            Self::Dbc(_) => "Updating DBC…",
+            Self::Dbc(_) | Self::Map(..) => "Updating DBC…",
             Self::Filter(_) => "Filtering capture…",
             Self::Estimate(..) => "Estimating CSV size…",
             Self::Export(_) => "Converting to CSV… Close the viewer to cancel.",
@@ -153,6 +154,13 @@ impl Session {
                 self.selected = Selection::build(&mut candidate, &self.parser, &filter, cancelled)?;
                 self.capture = Some(candidate);
                 self.source = Some(path);
+            }
+            Command::Map(parser, label) => {
+                if let Some(capture) = &mut self.capture {
+                    self.selected = Selection::build(capture, &parser, &filter, cancelled)?;
+                }
+                self.dbc = Some(label.into());
+                self.parser = parser;
             }
             Command::Dbc(path) => {
                 let mut parser = CanParser::new();

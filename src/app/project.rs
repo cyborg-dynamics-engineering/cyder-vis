@@ -21,7 +21,7 @@ pub(super) struct State {
     warning: Option<String>,
     watches: BTreeMap<String, Selection>,
     watch_name: String,
-    include: bool,
+    include: std::collections::HashSet<PathBuf>,
     pub panel: f32,
     pub resize: Option<f32>,
     pending: Option<(PathBuf, Option<PathBuf>)>,
@@ -31,14 +31,26 @@ pub(super) struct State {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reference {
+    #[serde(default = "first_bus")]
+    bus: u8,
     path: String,
     version: String,
     sha256: String,
 }
 
+fn first_bus() -> u8 {
+    1
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
+    #[serde(default = "first_bus")]
+    bus: u8,
+    #[serde(default)]
+    additional: Vec<Reference>,
+    #[serde(default)]
+    resolutions: Vec<((u8, u32), Option<usize>)>,
     version: u32,
     dbc: Option<Reference>,
     watches: BTreeMap<String, Selection>,
@@ -114,7 +126,16 @@ fn read_project(path: &Path) -> Result<Project, String> {
     {
         return Err("Invalid project layout, watchlist or recording mode.".into());
     }
-    if let Some(link) = &p.dbc {
+    if !(1..=2).contains(&p.bus)
+        || p.additional.len() >= 64
+        || p.dbc.is_none() && !p.additional.is_empty()
+    {
+        return Err("Invalid database assignments.".into());
+    }
+    for link in p.dbc.iter().chain(&p.additional) {
+        if !(1..=2).contains(&link.bus) {
+            return Err("Invalid database bus.".into());
+        }
         resolve(path.parent().unwrap_or(Path::new(".")), &link.path)?;
         if link.sha256.len() != 64 || !link.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Invalid DBC fingerprint.".into());
@@ -125,23 +146,28 @@ fn read_project(path: &Path) -> Result<Project, String> {
 
 impl App {
     fn snapshot(&self, ctx: &Context, base: &Path, portable: bool) -> Result<Project, String> {
-        let dbc = if let (Some(path), Some(dbc)) = (&self.engine.dbc_path, self.engine.parser.dbc())
-        {
-            Some(Reference {
-                path: if portable {
-                    path.file_name()
-                        .and_then(|f| f.to_str())
-                        .ok_or("Invalid DBC file name.")?
-                        .to_owned()
-                } else {
-                    relative(base, path)?
-                },
-                version: dbc.version.0.clone(),
-                sha256: self.engine.parser.digest.clone(),
-            })
-        } else {
-            None
-        };
+        let map = &self.engine.databases;
+        let mut links = Vec::new();
+        for (i, ((bus, path), parser)) in map.draft.files.iter().zip(&map.files).enumerate() {
+            let mut name = if portable {
+                path.file_name()
+                    .and_then(|f| f.to_str())
+                    .ok_or("Invalid DBC file name.")?
+                    .to_owned()
+            } else {
+                relative(base, path)?
+            };
+            if portable && map.files.len() > 1 {
+                name = format!("{}-{name}", i + 1);
+            }
+            links.push(Reference {
+                bus: *bus,
+                path: name,
+                version: parser.dbc().unwrap().version.0.clone(),
+                sha256: parser.digest.clone(),
+            });
+        }
+        let mut links = links.into_iter();
         let size = ctx
             .input(|i| i.viewport().inner_rect.map(|r| r.size()))
             .unwrap_or_else(|| ctx.screen_rect().size());
@@ -154,7 +180,15 @@ impl App {
         }
         Ok(Project {
             version: VERSION,
-            dbc,
+            dbc: links.next(),
+            additional: links.collect(),
+            bus: map.draft.active,
+            resolutions: map
+                .draft
+                .choices
+                .iter()
+                .map(|(&key, &choice)| (key, choice))
+                .collect(),
             watches: self.project.watches.clone(),
             selection: self.engine.selection(),
             trace,
@@ -199,32 +233,46 @@ impl App {
         // replace a previous working project.
         read_project(out.path())?;
         if portable.is_some() {
-            let mut created = None;
-            if let Some(link) = project.dbc
-                && portable == Some(true)
-            {
-                let original = self.engine.dbc_path.as_ref().unwrap();
-                let dest = resolve(base, &link.path)?;
-                let mut copy = tempfile::NamedTempFile::new_in(base).map_err(|e| e.to_string())?;
-                let mut input = fs::File::open(original).map_err(|e| e.to_string())?;
-                std::io::copy(&mut input, &mut copy).map_err(|e| e.to_string())?;
-                let mut parser = crate::can_parser::CanParser::new();
-                parser
-                    .open_dbc(copy.path().to_string_lossy().into_owned())
-                    .map_err(|e| format!("Invalid linked DBC: {e}"))?;
-                if parser.digest != link.sha256 {
-                    return Err("The linked DBC changed. Review it before exporting.".into());
+            let mut created = Vec::new();
+            let result = (|| {
+                for (link, (_, original)) in project
+                    .dbc
+                    .iter()
+                    .chain(&project.additional)
+                    .zip(&self.engine.databases.draft.files)
+                {
+                    if portable != Some(true) && !self.project.include.contains(original) {
+                        continue;
+                    }
+                    let dest = resolve(base, &link.path)?;
+                    let mut copy =
+                        tempfile::NamedTempFile::new_in(base).map_err(|e| e.to_string())?;
+                    let mut input = fs::File::open(original).map_err(|e| e.to_string())?;
+                    std::io::copy(&mut input, &mut copy).map_err(|e| e.to_string())?;
+                    let mut parser = crate::can_parser::CanParser::new();
+                    parser
+                        .open_dbc(copy.path().to_string_lossy().into_owned())
+                        .map_err(|e| format!("Invalid linked DBC: {e}"))?;
+                    if parser.digest != link.sha256 {
+                        return Err(format!(
+                            "{} changed. Review it before exporting.",
+                            link.path
+                        ));
+                    }
+                    copy.persist_noclobber(&dest)
+                        .map_err(|e| format!("Choose a new destination for {}: {e}", link.path))?;
+                    created.push(dest);
                 }
-                copy.persist_noclobber(&dest)
-                    .map_err(|e| format!("Choose a new destination for {}: {e}", link.path))?;
-                created = Some(dest);
-            }
-            if let Err(e) = out.persist_noclobber(path) {
-                if let Some(p) = created {
+                out.persist_noclobber(path)
+                    .map_err(|e| format!("Choose a new project destination: {e}"))?;
+                Ok(())
+            })();
+            if result.is_err() {
+                for p in created {
                     let _ = fs::remove_file(p);
                 }
-                return Err(format!("Choose a new project destination: {e}"));
             }
+            result?;
         } else {
             out.persist(path)
                 .map_err(|e| format!("Could not save project: {e}"))?;
@@ -244,19 +292,52 @@ impl App {
         let p = read_project(&path)?;
         let mut engine = Engine::new().map_err(|e| e.to_string())?;
         let mut warning = None;
-        if let Some(link) = &p.dbc {
-            let local = relink.unwrap_or(resolve(path.parent().unwrap(), &link.path)?);
-            if let Err(e) = engine.load_dbc(Some(local)) {
-                warning = Some(format!("Missing or invalid DBC {}. {e}", link.path));
-            } else if engine.parser.digest != link.sha256 {
-                warning = Some(format!(
-                    "Changed DBC {}. Expected version {} and fingerprint {}.",
-                    link.path, link.version, link.sha256
-                ));
+        let mut mapping = super::databases::Editor::default();
+        let mut draft = crate::databases::Draft {
+            active: p.bus,
+            choices: p.resolutions.iter().copied().collect(),
+            ..Default::default()
+        };
+        let links = p.dbc.iter().chain(&p.additional);
+        for (i, link) in links.clone().enumerate() {
+            let local = resolve(path.parent().unwrap(), &link.path)?;
+            draft.files.push((
+                link.bus,
+                if i == 0 {
+                    relink.clone().unwrap_or(local)
+                } else {
+                    local
+                },
+            ));
+        }
+        match draft.stage().and_then(|stage| stage.finish()) {
+            Ok(map) => {
+                let changes: Vec<_> = links
+                    .zip(&map.files)
+                    .filter(|(link, parser)| link.sha256 != parser.digest)
+                    .map(|(link, _)| {
+                        format!(
+                            "Changed DBC {}. Expected version {} and fingerprint {}.",
+                            link.path, link.version, link.sha256
+                        )
+                    })
+                    .collect();
+                if changes.is_empty() {
+                    if map.draft.choices.len() != p.resolutions.len() {
+                        return Err("Invalid saved conflict choices.".into());
+                    }
+                    engine.apply_map(map)?;
+                } else {
+                    warning = Some(changes.join("\n"));
+                }
             }
+            Err(e) => warning = Some(format!("Missing, invalid or conflicting DBC. {e}")),
         }
         let changed = warning.is_some();
-        if !changed && p.dbc.is_some() {
+        if changed {
+            mapping.edit(draft);
+        }
+        if !changed && engine.parser.dbc().is_some() {
             for watch in p.watches.values() {
                 engine.select_messages(watch.clone())?;
             }
@@ -280,6 +361,7 @@ impl App {
         let live = Live::restore(&mut engine, p.layout, changed)?;
         let tx = Transmit::restore(&mut engine, p.templates, changed)?;
         self.engine.replace_offline(engine);
+        self.mapping = mapping;
         self.tx = tx;
         self.trace = trace;
         self.live = live;
@@ -327,23 +409,28 @@ impl App {
         }
         ui.menu_button("Export portable copy", |ui| {
             ui.weak("Include only selected files. Choose an empty folder.");
-            if let Some(path) = &self.engine.dbc_path {
-                ui.checkbox(
-                    &mut self.project.include,
-                    path.file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .as_ref(),
-                );
+            let mut shown = std::collections::HashSet::new();
+            for (_, path) in &self.engine.databases.draft.files {
+                if !shown.insert(path) {
+                    continue;
+                }
+                let mut include = self.project.include.contains(path);
+                if ui
+                    .checkbox(&mut include, path.display().to_string())
+                    .changed()
+                {
+                    if include {
+                        self.project.include.insert(path.clone());
+                    } else {
+                        self.project.include.remove(path);
+                    }
+                }
             }
             if ui.button("Choose folder…").clicked() {
                 ui.close();
                 if let Some(dir) = rfd::FileDialog::new().pick_folder()
-                    && let Err(e) = self.save_project(
-                        ui.ctx(),
-                        &dir.join("bench.cydervis"),
-                        Some(self.project.include),
-                    )
+                    && let Err(e) =
+                        self.save_project(ui.ctx(), &dir.join("bench.cydervis"), Some(false))
                 {
                     self.engine.error(e);
                 }
@@ -368,7 +455,7 @@ impl App {
             if let Some(warning) = &self.project.warning {
                 ui.colored_label(ui.visuals().warn_fg_color, warning);
                 ui.label("DBC transmit templates are invalid. Relink the original file to restore saved views.");
-                if ui.button("Relink DBC and reopen…").clicked()
+                if ui.button("Relink first DBC and reopen…").clicked()
                     && let Some(file) = rfd::FileDialog::new()
                         .add_filter("DBC", &["dbc"])
                         .pick_file()

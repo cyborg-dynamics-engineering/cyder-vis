@@ -88,3 +88,9 @@ The active-receiver tests use mock service health replies, known queue-counter c
 ### Candump interchange
 
 Run `cargo test --lib candump` with the MF4 verification environment enabled. The tests cover mixed channels, equal times, filtering, range boundaries, invalid lines and atomic conversion failure. `verify_interchange.py` checks log messages and exported rows with python-can and Python CSV, then reads the wide counters from decoded MF4 with asammdf.
+
+
+
+### Database assignments
+
+Run `cargo test --lib -- map_ project_database`. The tests use the example IMU and a generated battery file, conflicting definitions, per-bus choices, project relocation and a numbered stream across an acknowledged TX stop. With the independent MF4 checks enabled, `verify_map.py` compares all raw sequence numbers and the measurements on both sides of the reload. Physical CAN hardware is outside this test.

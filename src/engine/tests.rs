@@ -4,6 +4,7 @@ use crate::recording::{reader, session::log_path};
 use std::sync::atomic::AtomicBool;
 
 mod incidents;
+mod maps;
 
 #[test]
 fn project_after_local_adapter_remap_keeps_timing_portable_and_never_selects_the_old_name() {

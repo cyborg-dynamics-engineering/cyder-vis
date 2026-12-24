@@ -59,6 +59,15 @@ pub(super) struct Mf4Writer {
 }
 
 impl Mf4Writer {
+    pub(super) fn version_boundary(&mut self) {
+        // Raw and decoded groups begin together. Never append a new signal
+        // layout to an existing fixed-width group.
+        self.raw_groups.clear();
+        self.decoded_groups.clear();
+        for file in [&mut self.raw, &mut self.decoded].into_iter().flatten() {
+            file.revision += 1;
+        }
+    }
     /// Write a slice using the source file's epoch, including negative offsets.
     /// Stored signal groups retain their units without inventing raw frames.
     pub(super) fn copy_row(
@@ -390,6 +399,7 @@ struct Group {
 }
 
 struct MdfFile<W: Write + Seek> {
+    revision: u32,
     output: W,
     end: u64,
     last_dg: u64,
@@ -405,6 +415,7 @@ impl<W: Write + Seek> MdfFile<W> {
         id[28..30].copy_from_slice(&410u16.to_le_bytes());
         output.write_all(&id)?;
         let mut file = Self {
+            revision: 0,
             output,
             end: 64,
             last_dg: 0,
@@ -502,7 +513,11 @@ impl<W: Write + Seek> MdfFile<W> {
         if self.groups.len() >= MAX_GROUPS || size > CHUNK_BYTES {
             return Err(invalid("MF4 capture has too many groups or signals."));
         }
-        let name = self.text(name)?;
+        let name = if self.revision == 0 {
+            self.text(name)?
+        } else {
+            self.text(&format!("{name} [map {}]", self.revision))?
+        };
         let source = self.source(interface)?;
         let mut data = [0u8; 32];
         data[16..18].copy_from_slice(&flags.to_le_bytes());

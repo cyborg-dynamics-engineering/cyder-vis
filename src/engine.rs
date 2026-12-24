@@ -246,6 +246,8 @@ pub struct Engine {
     connection: Option<Connection>,
     capture: Arc<Mutex<Capture>>,
     pub parser: CanParser,
+    pub databases: crate::databases::Map,
+    pending_map: Option<crate::databases::Map>,
     pub dbc_path: Option<PathBuf>,
     pub rows: Vec<Sample>,
     pub history: history::Rows,
@@ -289,6 +291,11 @@ impl Engine {
             connection: None,
             capture: Arc::default(),
             parser: CanParser::new(),
+            databases: crate::databases::Map {
+                draft: crate::databases::Draft::single(None),
+                ..Default::default()
+            },
+            pending_map: None,
             dbc_path: None,
             rows: Vec::new(),
             history: VecDeque::new(),
@@ -383,6 +390,7 @@ impl Engine {
     }
 
     pub fn disconnect(&mut self) {
+        self.pending_map = None;
         if let Some(mut connection) = self.connection.take() {
             // Closing the priority channel bypasses any queued sends.
             drop(connection.stops);
@@ -429,6 +437,11 @@ impl Engine {
                     && ack.try_recv().is_ok()
                 {
                     c.stopping = None;
+                    if let Some(map) = self.pending_map.take()
+                        && let Err(e) = self.commit_map(map)
+                    {
+                        self.error(e);
+                    }
                 }
                 self.collect();
             }
@@ -570,25 +583,71 @@ impl Engine {
             .configure(id, rule, self.start.elapsed().as_micros() as u64)
     }
     pub fn load_dbc(&mut self, path: Option<PathBuf>) -> Result<(), String> {
+        self.apply_map(crate::databases::Draft::single(path).stage()?.finish()?)
+    }
+    pub fn apply_map(&mut self, map: crate::databases::Map) -> Result<(), String> {
+        if self.pending_map.is_some() {
+            return Err("A database update is waiting for TX to stop.".into());
+        }
+        if self.databases.draft == map.draft
+            && self
+                .databases
+                .files
+                .iter()
+                .zip(&map.files)
+                .all(|(a, b)| a.digest == b.digest)
+        {
+            return Ok(());
+        }
+        if self.capture.lock().unwrap().incidents.state.armed {
+            return Err("Finish the trigger window and disarm incident capture before applying a new DBC. Continuous recording can stay on.".into());
+        }
         if self.connected().is_some() {
-            return Err("Disconnect before changing the DBC.".into());
+            self.stop_all_tx();
+            self.pending_map = Some(map);
+            return Ok(());
         }
-        let mut parser = CanParser::new();
-        if let Some(path) = &path {
-            parser
-                .open_dbc(path.to_string_lossy().into_owned())
-                .map_err(|e| format!("{}\n{e}", path.display()))?;
+        self.commit_map(map)
+    }
+    fn commit_map(&mut self, map: crate::databases::Map) -> Result<(), String> {
+        let parser = map.parser();
+        let path = map.path();
+        let mut next = DbcFilter::default();
+        next.update_parser(&parser);
+        let mut state = self.capture.lock().unwrap();
+        if state.incidents.state.armed {
+            return Err("Disarm triggered capture before applying a DBC.".into());
         }
-        if self.dbc_path != path || self.parser.dbc() != parser.dbc() {
-            self.dbc_generation += 1;
-            self.reset_display();
-            let mut state = self.capture.lock().unwrap();
-            state.dbc_filter = DbcFilter::default();
-            state.dbc_filter.update_parser(&parser);
-            state.plotted.clear();
+        // The same mutex serializes RX, selection changes, raw writes, and
+        // the sidecar counter. Stage parsing and stop TX outside this lock.
+        if let Some(dbc) = parser.dbc() {
+            let mut selection = state.dbc_filter.selection().clone();
+            if let Some(names) = selection.messages.as_mut() {
+                names.retain(|name| dbc.messages.iter().any(|m| &m.name == name));
+            }
+            next.set_selection(selection)?;
         }
+        if let Some(active) = state.recorder.as_mut() {
+            active.database(&parser)?;
+        }
+        state.dbc_filter = next;
+        state.selection_changed();
+        state.plotted.clear();
+        state.pending.clear();
+        state.updates.clear();
+        if self.connection.is_some() {
+            state.timing.connect(
+                &self.interface,
+                &parser,
+                self.start.elapsed().as_micros() as u64,
+            );
+        }
+        self.plot_frames.clear();
+        self.rows.clear();
+        self.dbc_generation += 1;
         self.parser = parser;
         self.dbc_path = path;
+        self.databases = map;
         Ok(())
     }
     pub fn selection(&self) -> Selection {
