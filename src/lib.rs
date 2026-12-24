@@ -17,6 +17,7 @@ mod service_can;
 mod socket_can;
 mod system_tools;
 mod timestamps;
+mod timing;
 mod trace_filter;
 
 mod app;

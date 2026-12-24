@@ -13,6 +13,7 @@ use crate::{
         session::{Scope, Session},
     },
     timestamps::{Clock, Epoch, Timeline},
+    timing::{Rule, Snapshot, Timing},
     trace_filter::TraceFilter,
 };
 use crosscan::CanInterface;
@@ -73,6 +74,7 @@ struct Capture {
     recorder: Option<Session>,
     failure: Option<String>,
     health: Health,
+    timing: Timing,
     incomplete: Option<String>,
 }
 
@@ -103,6 +105,7 @@ impl Capture {
             return;
         }
         self.health.update(metrics);
+        self.timing.coverage(self.health);
         if let Some(session) = self.recorder.as_mut() {
             match session.health(self.health) {
                 Ok(Some(warning)) => self.incomplete = Some(warning),
@@ -120,7 +123,13 @@ impl Capture {
         }
     }
 
+    #[cfg(test)]
     fn receive(&mut self, interface: &str, frame: CanFrame) {
+        self.receive_at(interface, frame.timestamp().unwrap_or_default(), frame)
+    }
+
+    fn receive_at(&mut self, interface: &str, now: u64, frame: CanFrame) {
+        self.timing.receive(&frame, now);
         self.bits += can_frame_bits(&frame);
         if frame.is_error() {
             self.health.errors += 1;
@@ -192,6 +201,7 @@ pub struct Engine {
     pub recording: bool,
     pub recording_scope: Scope,
     pub health: Health,
+    pub timing: Snapshot,
     pub incomplete: Option<String>,
     pub display_paused: bool,
     pub errors: VecDeque<String>,
@@ -231,6 +241,7 @@ impl Engine {
             recording: false,
             recording_scope: Scope::default(),
             health: Health::default(),
+            timing: Snapshot::default(),
             incomplete: None,
             display_paused: false,
             errors: VecDeque::new(),
@@ -316,6 +327,7 @@ impl Engine {
                 self.error(e);
             }
             self.display_paused = false;
+            self.capture.lock().unwrap().timing.disconnect();
             self.collect();
             self.hardware = 0;
             self.bitrate = 0;
@@ -376,6 +388,10 @@ impl Engine {
         self.bitrate = state.bitrate;
         self.recording = state.recorder.is_some();
         self.health = state.health;
+        state
+            .timing
+            .advance(self.start.elapsed().as_micros() as u64);
+        self.timing.clone_from(&state.timing.view);
         self.incomplete.clone_from(&state.incomplete);
         if let Some(e) = state.failure.take() {
             self.errors.push_back(e);
@@ -430,6 +446,13 @@ impl Engine {
     }
     pub fn set_plotted(&mut self, ids: HashSet<Id>) {
         self.capture.lock().unwrap().plotted = ids;
+    }
+    pub fn set_timing(&mut self, id: Id, rule: Option<Option<Rule>>) -> Result<(), String> {
+        self.capture.lock().unwrap().timing.configure(
+            id,
+            rule,
+            self.start.elapsed().as_micros() as u64,
+        )
     }
     pub fn load_dbc(&mut self, path: Option<PathBuf>) -> Result<(), String> {
         if self.connected().is_some() {
@@ -560,6 +583,10 @@ async fn run_bus(
     {
         let mut state = capture.lock().unwrap();
         state.bitrate = bitrate;
+        let parser = state.dbc_filter.parser().clone();
+        state
+            .timing
+            .connect(&interface, &parser, start.elapsed().as_micros() as u64);
         state.update_health(socket.metrics_snapshot());
         #[cfg(windows)]
         {
@@ -577,6 +604,7 @@ async fn run_bus(
             Event::Sent(frame) => state.bits += can_frame_bits(&frame),
             Event::WriteError(e) => return Err(format!("Transmit on {interface} failed: {e}")),
             Event::Maintenance => {
+                state.timing.advance(start.elapsed().as_micros() as u64);
                 if let Some(r) = state.recorder.as_mut()
                     && let Err(e) = r.flush_if_due()
                 {
@@ -590,9 +618,10 @@ async fn run_bus(
                 {
                     state.hardware = socket.hardware_timestamp_status();
                 }
-                let us = clock.timestamp(frame.timestamp(), start.elapsed().as_micros() as u64);
+                let now = start.elapsed().as_micros() as u64;
+                let us = clock.timestamp(frame.timestamp(), now);
                 frame.set_timestamp(Some(us));
-                state.receive(&interface, frame);
+                state.receive_at(&interface, now, frame);
             }
         }
     }

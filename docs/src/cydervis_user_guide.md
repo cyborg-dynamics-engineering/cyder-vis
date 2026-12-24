@@ -95,6 +95,18 @@ Decoded MF4 uses a separate channel group for each branch. In **Raw + decoded**,
 
 ---
 
+## Monitoring message timing
+
+Open **Timing** beside **Receive**. The count on the button includes timed-out and never-seen IDs even when the DBC selection hides them. Monitoring keeps running while the view is paused. Data frames on the connected interface are tracked separately by numeric ID and standard or extended format. Remote requests and error events cannot satisfy a heartbeat.
+
+Click an ID or enter a hexadecimal ID and set **EXT** for extended frames. Enter the expected period, timeout and startup grace in milliseconds, then click **Set**. For example, try a 10 ms period, 30 ms timeout and 100 ms grace. The supplied IMU DBC needs explicit expectations such as extended ID `80002` for GyroData. Use the actual device configuration to choose periods.
+
+- **Use DBC** restores the message's positive `GenMsgCycleTime` period. The default timeout and grace are three periods. Without a cycle attribute the message is event-driven. **Event-driven** disables deadline checks explicitly.
+- **Waiting** applies until the first arrival or the end of the grace period. **Never seen** means the grace expired. After an arrival the status changes to **Late** after one period and **Missing** at the timeout. The receive table replaces stale rates with the status. Open **Events** to review the latest 256 timeout and recovery transitions in application time.
+- **Coverage gap** indicates lost receiver coverage, including known queue drops and bus-off. A fresh sample restores coverage for its ID. **Disconnected** stops deadline checks. Reconnecting starts new statistics and a fresh grace period. Overrides stay with the interface name for the current application session.
+
+**Age** measures monotonic time since the last fresh arrival, or elapsed waiting time before the first sample. Period statistics use frame timestamps. Reordered frames count as arrivals but cannot rewind the last sample or clear an outage. **Jitter** is the population standard deviation of measured periods. **Worst gap** includes an ongoing silence.
+
 ## Plotting Decoded Data
 
 1. Open the **Plot** tab.

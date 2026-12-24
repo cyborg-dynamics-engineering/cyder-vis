@@ -38,6 +38,61 @@ fn metadata(file: &Path) -> Vec<serde_json::Value> {
 }
 
 #[test]
+fn timing_continues_when_the_only_heartbeat_is_hidden_paused_and_then_silent() {
+    use crate::timing::{Change, Status};
+    let mut engine = Engine::new().unwrap();
+    engine.load_dbc(Some("tests/multiplex.dbc".into())).unwrap();
+    engine
+        .select_messages(Selection {
+            messages: Some(HashSet::new()),
+            non_decoded: false,
+        })
+        .unwrap();
+    engine.filter_trace("456:7ff").unwrap();
+    engine.display_paused = true;
+    let id = Id(0x123, false);
+    let start = 10_000_000;
+    engine
+        .capture
+        .lock()
+        .unwrap()
+        .timing
+        .connect("test", &engine.parser, start);
+    engine
+        .set_timing(
+            id,
+            Some(Some(Rule {
+                period_ms: 10,
+                timeout_ms: 30,
+                grace_ms: 50,
+            })),
+        )
+        .unwrap();
+    {
+        let mut state = engine.capture.lock().unwrap();
+        for n in 0..3 {
+            state.receive(
+                "test",
+                stamp(CanFrame::new(id.0, &[0; 8]).unwrap(), start + n * 10_000),
+            );
+        }
+        state.timing.advance(start + 50_001);
+    }
+    engine.collect();
+    assert_eq!(engine.timing.status(id), Some(Status::Missing));
+    assert_eq!(engine.timing.events.len(), 1);
+    assert_eq!(engine.timing.events[0].change, Change::Timeout);
+    assert!(engine.rows.is_empty() && engine.history.is_empty());
+    engine.capture.lock().unwrap().receive(
+        "test",
+        stamp(CanFrame::new(id.0, &[0; 8]).unwrap(), start + 60_000),
+    );
+    engine.collect();
+    assert_eq!(engine.timing.status(id), Some(Status::Current));
+    assert_eq!(engine.timing.events[1].change, Change::Recovery);
+}
+
+#[test]
 fn health_reconciles_drops_separately_from_filtering_and_display_eviction() {
     let mut engine = Engine::new().unwrap();
     let folder = tempfile::tempdir().unwrap();

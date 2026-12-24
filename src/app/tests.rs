@@ -175,6 +175,36 @@ fn about_and_updates_open_as_separate_windows_from_the_title_bar() {
 }
 
 #[test]
+fn stale_receive_rate_is_replaced_by_status_and_timing_shows_the_outage() {
+    use crate::timing::{Rule, Timing};
+    let mut d = Desktop::new();
+    d.decoded();
+    let engine = &mut d.app.engine;
+    let mut timing = Timing::default();
+    timing.connect("bench", &engine.parser, 0);
+    let frame = &engine.rows[0].frame;
+    timing
+        .configure(
+            crate::engine::Id::of(frame),
+            Some(Some(Rule {
+                period_ms: 10,
+                timeout_ms: 30,
+                grace_ms: 50,
+            })),
+            0,
+        )
+        .unwrap();
+    timing.receive(frame, 10_000);
+    timing.advance(40_001);
+    engine.timing = timing.view;
+    d.locate("Missing");
+    d.click("Timing (1)");
+    d.locate("Arrivals");
+    d.locate("Missing");
+    d.locate("30.00");
+}
+
+#[test]
 fn recording_scope_is_explicit_and_pause_does_not_change_it() {
     let mut d = Desktop::new();
     d.click("Trace");
