@@ -1,3 +1,4 @@
+mod candump;
 mod mf4;
 mod offline;
 pub(crate) mod reader;
@@ -16,10 +17,46 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Integer {
+    Unsigned(u64),
+    Signed(i64),
+}
+impl std::fmt::Display for Integer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Signed(n) => n.fmt(f),
+            Self::Unsigned(n) => n.fmt(f),
+        }
+    }
+}
+
 pub struct DecodedSignal {
+    pub integer: Option<Integer>,
     pub name: String,
     pub value: f64,
     pub unit: String,
+}
+
+impl DecodedSignal {
+    fn number(&self) -> String {
+        self.integer
+            .map_or_else(|| self.value.to_string(), |n| n.to_string())
+    }
+    fn mdf_type(&self) -> u8 {
+        match self.integer {
+            Some(Integer::Unsigned(_)) => 0,
+            Some(Integer::Signed(_)) => 2,
+            None => 4,
+        }
+    }
+    fn bytes(&self) -> [u8; 8] {
+        match self.integer {
+            Some(Integer::Unsigned(n)) => n.to_le_bytes(),
+            Some(Integer::Signed(n)) => n.to_le_bytes(),
+            None => self.value.to_le_bytes(),
+        }
+    }
 }
 
 struct Record<'a> {
@@ -243,7 +280,7 @@ impl Recorder {
                 }
                 for signal in &record.signals {
                     let name = format!("{}.{}", record.message, signal.name);
-                    let value = with_unit(signal.value.to_string(), &signal.unit);
+                    let value = with_unit(signal.number(), &signal.unit);
                     csv_row(decoded, &[&stamp, &name, &value]).map_err(|e| e.to_string())?;
                 }
                 if let Some(reason) = record.branch.warning() {

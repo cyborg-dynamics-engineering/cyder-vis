@@ -22,6 +22,7 @@ const MAX_SAMPLES: usize = 4_000_000;
 
 #[derive(Clone, Copy)]
 pub(super) struct Position {
+    pub ns: i128,
     pub us: i64,
     pub group: usize,
     pub index: u64,
@@ -54,19 +55,19 @@ impl Selection {
                 let index = selected.map_or(i, |v| v[i as usize].0);
                 let row = capture.row(group, index, parser)?;
                 let rows = row.signal_rows.len() as u64;
-                let Some(t) = row
+                let ns = row
                     .signal_rows
                     .first()
-                    .and_then(|r| r[0].parse::<f64>().ok())
-                    .filter(|s| s.is_finite() && s.abs() < 4e12)
-                else {
-                    return Err(format!(
-                        "Missing or out-of-range time in group {group}, record {index}."
-                    ));
-                };
-                let us = (t * 1e6).round() as i64;
+                    .and_then(|r| super::candump::nanos(&r[0]))
+                    .ok_or_else(|| {
+                        format!("Missing or out-of-range time in group {group}, record {index}.")
+                    })?
+                    - capture.time_origin();
+                let us = i64::try_from((ns + ns.signum() * 500) / 1000)
+                    .map_err(|_| "Timestamp outside timeline range.")?;
                 f(
                     Position {
+                        ns,
                         us,
                         group,
                         index,
@@ -98,7 +99,7 @@ impl Selection {
             view.events.push(pos);
             for s in row.samples{
                 samples+=1;
-                let key=(pos.group,s.name.clone());
+                let key=(pos.group,row.interface.clone(),row.bus,s.name.clone());
                 if !by_name.contains_key(&key) && by_name.len()>=4096{return Err("Choose fewer than 4096 signal lanes.".into());}
                 let index=*by_name.entry(key).or_insert_with(||{
                     view.lanes.push(Lane{name:format!("{} {}",row.interface,s.name),unit:s.unit,..Default::default()});
@@ -115,7 +116,7 @@ impl Selection {
             return Err("No samples in this selection.".into());
         }
         let mut indices = (0..view.events.len()).collect::<Vec<_>>();
-        indices.sort_by_key(|&n| view.events[n].us);
+        indices.sort_by_key(|&n| view.events[n].ns);
         let mut sorted = Vec::with_capacity(indices.len());
         let mut remap = vec![0; indices.len()];
         for (index, n) in indices.into_iter().enumerate() {

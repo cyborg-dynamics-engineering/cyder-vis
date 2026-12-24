@@ -1,4 +1,4 @@
-//! Native MDF 4.10 writer for classic CAN bus events and decoded float64 signals.
+//! Native MDF 4.10 writer for CAN bus events and decoded numeric signals.
 //!
 //! Each group has a fixed record layout and a bounded buffer. DT chunks are
 //! linked through variable-offset DL blocks, allowing groups to be interleaved
@@ -69,6 +69,9 @@ impl Mf4Writer {
         us: i64,
     ) -> Result<(), String> {
         if let Some(f) = &row.frame {
+            if f.fd_flags.is_some() {
+                return Err("Use structured CSV for slices with CAN FD records.".into());
+            }
             self.timestamp_offset_us = i128::from(us);
             if let Some(bus) = row.bus.and_then(|b| u8::try_from(b).ok()) {
                 self.buses.insert(row.interface.clone(), bus);
@@ -113,7 +116,7 @@ impl Mf4Writer {
                     unit: s.unit.clone(),
                     offset: ((i + 1) * 8) as u32,
                     bits: 64,
-                    data_type: 4,
+                    data_type: s.mdf_type(),
                     master: false,
                     flags: 0,
                 })
@@ -126,7 +129,7 @@ impl Mf4Writer {
         };
         let mut bytes = (us as f64 / 1e6).to_le_bytes().to_vec();
         for s in &row.samples {
-            bytes.extend_from_slice(&s.value.to_le_bytes());
+            bytes.extend_from_slice(&s.bytes());
         }
         file.record(target, &bytes).map_err(|e| e.to_string())
     }
@@ -253,7 +256,7 @@ impl Mf4Writer {
                         unit: signal.unit.clone(),
                         offset: ((index + 1) * 8) as u32,
                         bits: 64,
-                        data_type: 4,
+                        data_type: signal.mdf_type(),
                         master: false,
                         flags: 0,
                     })
@@ -281,7 +284,7 @@ impl Mf4Writer {
             let mut bytes = Vec::with_capacity((record.signals.len() + 1) * 8);
             bytes.extend_from_slice(&timestamp_s.to_le_bytes());
             for signal in &record.signals {
-                bytes.extend_from_slice(&signal.value.to_le_bytes());
+                bytes.extend_from_slice(&signal.bytes());
             }
             decoded.record(group, &bytes)?;
         }
@@ -777,6 +780,7 @@ mod tests {
                     message: "Sensor".into(),
                     branch: Branch::Plain,
                     signals: vec![DecodedSignal {
+                        integer: None,
                         name: "value".into(),
                         value: 42.,
                         unit: "V".into(),

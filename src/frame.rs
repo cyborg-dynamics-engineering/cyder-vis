@@ -5,17 +5,19 @@ use crosscan::can::CanFrame as Classic;
 pub struct CanFrame {
     pub trace_number: Option<u64>,
     pub meta: crate::provenance::Metadata,
+    pub fd_flags: Option<u8>,
     classic: Classic,
-    error_bytes: Option<Box<[u8]>>,
+    payload: Option<Box<[u8]>>,
 }
 
 impl From<Classic> for CanFrame {
     fn from(classic: Classic) -> Self {
         Self {
             trace_number: None,
+            fd_flags: None,
             meta: Default::default(),
             classic,
-            error_bytes: None,
+            payload: None,
         }
     }
 }
@@ -47,18 +49,39 @@ impl CanFrame {
         }
         Ok(Self {
             trace_number: None,
+            fd_flags: None,
             meta: Default::default(),
             classic: Classic::new_error(id)?,
-            error_bytes: Some(bytes.into()),
+            payload: Some(bytes.into()),
         })
     }
+    pub const LENGTHS: [usize; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64];
+    pub fn fd(id: u32, extended: bool, flags: u8, data: &[u8]) -> Result<Self, &'static str> {
+        if flags > 7 || !Self::LENGTHS.contains(&data.len()) {
+            return Err("Invalid CAN FD flags or payload length");
+        }
+        let mut frame = if extended {
+            Self::new_eff(id, &[])
+        } else {
+            Self::new(id, &[])
+        }?;
+        frame.fd_flags = Some(flags);
+        frame.payload = Some(data.into());
+        Ok(frame)
+    }
     pub fn data(&self) -> &[u8] {
-        self.error_bytes
+        self.payload
             .as_deref()
             .unwrap_or_else(|| self.classic.data())
     }
     pub fn dlc(&self) -> usize {
-        self.error_bytes
+        if self.fd_flags.is_some() {
+            return Self::LENGTHS
+                .iter()
+                .position(|&len| len == self.data().len())
+                .unwrap();
+        }
+        self.payload
             .as_ref()
             .map_or(self.classic.dlc(), |bytes| bytes.len())
     }

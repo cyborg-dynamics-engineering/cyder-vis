@@ -78,6 +78,7 @@ struct Browser {
     playback: Option<playback::Playback>,
     seek_row: Option<usize>,
     structured: bool,
+    csv_range: bool,
     worker: Option<Worker>,
     busy: Option<&'static str>,
     status: String,
@@ -285,11 +286,19 @@ impl Browser {
     }
 
     fn toolbar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button("Open MF4…").clicked()
                 && let Some(path) = self
                     .dialog()
-                    .add_filter("MDF 4 captures", &["mf4"])
+                    .add_filter("MDF 4 and candump", &["mf4", "log"])
+                    .pick_file()
+            {
+                self.start(Command::Open(path));
+            }
+            if ui.button("Open log…").clicked()
+                && let Some(path) = self
+                    .dialog()
+                    .add_filter("candump logs", &["log"])
                     .pick_file()
             {
                 self.start(Command::Open(path));
@@ -313,14 +322,24 @@ impl Browser {
             {
                 self.start(Command::Dbc(None));
             }
+            let range = self.playback.as_ref().and_then(|p| p.plot.bounds());
+            if range.is_none() {
+                self.csv_range = false;
+            }
             if ui
                 .add_enabled(self.index.path.is_some(), Button::new("Convert to CSV…"))
                 .clicked()
             {
-                self.start(Command::Estimate(self.structured));
+                self.start(Command::Estimate(
+                    self.structured,
+                    range.filter(|_| self.csv_range),
+                ));
             }
             ui.checkbox(&mut self.structured, "Structured CSV")
-                .on_hover_text("Include interface, direction, clock and raw event fields.");
+                .on_hover_text("Chronological frames, flags, numeric values and separate units.");
+            if range.is_some() {
+                ui.checkbox(&mut self.csv_range, "CSV between A and B");
+            }
             if let Some(path) = &self.index.dbc {
                 file_label(ui, path);
             } else {
@@ -330,8 +349,12 @@ impl Browser {
         if let (Some(path), Some(info)) = (&self.index.path, &self.index.info) {
             ui.horizontal(|ui| {
                 ui.label(format!(
-                    "MDF {} · {} {} · Started {}",
-                    info.version,
+                    "{} · {} {} · Started {}",
+                    if info.version == "candump" {
+                        "candump".into()
+                    } else {
+                        format!("MDF {}", info.version)
+                    },
                     info.groups.len(),
                     if info.groups.len() == 1 {
                         "group"
@@ -384,7 +407,7 @@ impl Browser {
                 });
             }
         } else {
-            ui.label("Open a saved MF4 capture to browse its frames or signals.");
+            ui.label("Open an MF4 capture or candump .log to browse frames or signals.");
         }
     }
 

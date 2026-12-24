@@ -155,6 +155,7 @@ struct Group {
 }
 
 pub struct Capture {
+    log: Option<super::candump::Index>,
     file: File,
     length: u64,
     info: CaptureInfo,
@@ -168,9 +169,10 @@ pub struct Capture {
 
 impl Capture {
     pub fn open(path: &Path, cancelled: &AtomicBool) -> Result<Self> {
-        let file = File::open(path).map_err(|e| format!("Cannot open MF4: {e}"))?;
+        let file = File::open(path).map_err(|e| format!("Cannot open capture: {e}"))?;
         let length = file.metadata().map_err(io_error)?.len();
         let mut capture = Self {
+            log: None,
             file,
             length,
             info: CaptureInfo {
@@ -185,6 +187,15 @@ impl Capture {
             index_remaining: MAX_INDEX,
             blocks_remaining: MAX_BLOCKS,
         };
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("log"))
+        {
+            let (log, info) = super::candump::Index::read(&mut capture.file, cancelled, MAX_INDEX)?;
+            capture.info = info;
+            capture.log = Some(log);
+            return Ok(capture);
+        }
         let id = capture.bytes(0, 64)?;
         if &id[..8] != b"MDF     " {
             return Err("Choose a finalized MDF 4 (.mf4) file.".into());
@@ -383,12 +394,18 @@ impl Capture {
         })
     }
 
+    pub(super) fn time_origin(&self) -> i128 {
+        self.log.as_ref().map_or(0, |log| log.epoch)
+    }
     pub(crate) fn row(
         &mut self,
         group: usize,
         index: u64,
         parser: &CanParser,
     ) -> Result<CaptureRow> {
+        if let Some(log) = &self.log {
+            return log.row(&mut self.file, index, parser);
+        }
         let target = &self.groups[group];
         let position = if let Some(positions) = &target.positions {
             positions[index as usize]
@@ -432,6 +449,11 @@ impl Capture {
                     };
                     samples.push(super::DecodedSignal {
                         name: name.clone(),
+                        integer: match value {
+                            Value::Unsigned(n) => Some(super::Integer::Unsigned(*n)),
+                            Value::Signed(n) => Some(super::Integer::Signed(*n)),
+                            _ => None,
+                        },
                         value: value.number().unwrap_or(f64::NAN),
                         unit: channel.unit.clone(),
                     });
@@ -966,7 +988,14 @@ impl Group {
         let count = if remote {
             0
         } else {
-            number("DataLength", dlc)? as usize
+            number(
+                "DataLength",
+                if fd && dlc <= 15 {
+                    CanFrame::LENGTHS[dlc as usize] as u64
+                } else {
+                    dlc
+                },
+            )? as usize
         };
         if count > payload.len() || count > 64 || dlc > 15 {
             return Err("Invalid CAN payload length in MF4.".into());
@@ -992,52 +1021,82 @@ impl Group {
             source: Source::read(number("CyderClock", 0)?),
             change: Change::read(number("CyderChange", 0)?),
         };
+        let mut frame = if remote {
+            CanFrame::new_remote(id, dlc as usize, extended)
+        } else if error {
+            CanFrame::error(id, payload)
+        } else if fd {
+            CanFrame::fd(
+                id,
+                extended,
+                u8::from(number("BRS", 0)? != 0) | (u8::from(number("ESI", 0)? != 0) << 1),
+                payload,
+            )
+        } else if extended {
+            CanFrame::new_eff(id, payload)
+        } else {
+            CanFrame::new(id, payload)
+        }?;
+        frame.meta = meta;
+        Ok(CaptureRow::can(
+            time,
+            self.interface.clone(),
+            bus,
+            frame,
+            parser,
+        ))
+    }
+}
+
+impl CaptureRow {
+    pub(super) fn can(
+        time: String,
+        interface: String,
+        bus: Option<u64>,
+        frame: CanFrame,
+        parser: &CanParser,
+    ) -> Self {
+        let meta = frame.meta;
+        let id = frame.id();
+        let extended = frame.is_extended();
+        let remote = frame.is_rtr();
+        let error = frame.is_error();
+        let dlc = frame.dlc();
+        let payload = if remote { &[][..] } else { frame.data() };
+        let fd_flags = frame.fd_flags;
         #[cfg(test)]
         let channel = bus.map_or_else(|| "unknown".to_owned(), |b| b.to_string());
         #[cfg(test)]
-        let interface = if self.interface.is_empty() {
+        let display_interface = if interface.is_empty() {
             format!("CAN {channel}")
         } else {
-            format!("{} / bus {channel}", self.interface)
+            format!("{interface} / bus {channel}")
         };
         #[cfg(test)]
         let flags = {
-            let mut flags = vec![if extended { "EXT" } else { "STD" }, kind.direction()];
+            let mut flags = vec![if extended { "EXT" } else { "STD" }, meta.event.direction()];
             if remote {
                 flags.push("RTR");
             }
             if error {
                 flags.push("ERR");
             }
-            if fd {
+            if let Some(bits) = fd_flags {
                 flags.push("FD");
-            }
-            if number("BRS", 0)? != 0 {
-                flags.push("BRS");
-            }
-            if number("ESI", 0)? != 0 {
-                flags.push("ESI");
+                if bits & 1 != 0 {
+                    flags.push("BRS");
+                }
+                if bits & 2 != 0 {
+                    flags.push("ESI");
+                }
             }
             flags
         };
-        let frame = if remote {
-            CanFrame::new_remote(id, dlc.min(8) as usize, extended)
-        } else if error {
-            CanFrame::error(id, payload)
-        } else if extended {
-            CanFrame::new_eff(id, payload)
+        let result = if meta.event.attempt() || fd_flags.is_some() {
+            Default::default()
         } else {
-            CanFrame::new(id, payload)
+            parser.decode_for_recording(&frame)
         };
-        let frame = frame.ok().map(|mut f| {
-            f.meta = meta;
-            f
-        });
-        let result = frame
-            .as_ref()
-            .filter(|_| !kind.attempt())
-            .map(|frame| parser.decode_for_recording(frame))
-            .unwrap_or_default();
         let decoding = result.measurements;
         let message = decoding.as_ref().map(|(name, _)| name.clone());
         let mut signal_rows: Vec<Vec<String>> = decoding
@@ -1049,18 +1108,13 @@ impl Group {
                         vec![
                             time.clone(),
                             format!("{name}.{}", signal.name),
-                            with_unit(signal.value.to_string(), &signal.unit),
+                            with_unit(signal.number(), &signal.unit),
                         ]
                     })
                     .collect()
             })
             .unwrap_or_default();
-        let fd_flags = if fd {
-            Some(u8::from(number("BRS", 0)? != 0) | (u8::from(number("ESI", 0)? != 0) << 1))
-        } else {
-            None
-        };
-        let raw = candump_value(id, extended, remote, error, dlc as usize, payload, fd_flags);
+        let raw = candump_value(id, extended, remote, error, dlc, payload, fd_flags);
         if signal_rows.is_empty() {
             signal_rows.push(vec![time.clone(), "Raw Frame".into(), raw.clone()]);
         }
@@ -1082,14 +1136,14 @@ impl Group {
                 format!(
                     "{} = {}{}{}",
                     s.name,
-                    s.value,
+                    s.number(),
                     if s.unit.is_empty() { "" } else { " " },
                     s.unit
                 )
             })
             .collect::<Vec<_>>()
             .join("; ");
-        Ok(CaptureRow {
+        CaptureRow {
             samples,
             bus,
             meta,
@@ -1097,18 +1151,18 @@ impl Group {
             #[cfg(test)]
             fields: vec![
                 time,
-                interface,
+                display_interface,
                 format!("{id:X}"),
                 flags.join(" "),
                 dlc.to_string(),
                 hex(payload),
                 decoded,
             ],
-            frame,
+            frame: Some(frame),
             signal_rows,
             message,
-            interface: self.interface.clone(),
-        })
+            interface,
+        }
     }
 }
 
