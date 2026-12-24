@@ -21,6 +21,7 @@ use crate::{
 };
 use crosscan::CanInterface;
 pub mod headless;
+mod pair;
 #[cfg(test)]
 thread_local! {
     // Per-thread mock for read-only UI and file-worker tests. Unrelated
@@ -71,6 +72,8 @@ struct Intervals {
 
 #[derive(Default)]
 struct Capture {
+    tap: Option<pair::Tap>,
+    residual_us: Option<i128>,
     headless: bool,
     imu: Option<crate::imu::Inspector>,
     intervals: HashMap<Id, Intervals>,
@@ -140,7 +143,16 @@ impl Capture {
         if metrics == self.health.latest {
             return;
         }
+        let lost = self.health.lost();
         self.health.update(metrics);
+        if let Some(tap) = &mut self.tap
+            && self.health.lost() > lost
+        {
+            tap.note(
+                &format!("{} reported drops", self.health.lost() - lost),
+                true,
+            );
+        }
         self.timing.coverage(self.health);
         if let Some(session) = self.recorder.as_mut() {
             match session.health(self.health) {
@@ -186,8 +198,14 @@ impl Capture {
         if let Some(imu) = &mut self.imu {
             imu.observe(self.dbc_filter.parser(), &frame, now);
         }
+        if let Some(tap) = &mut self.tap
+            && let Err(e) = tap.record(interface, &frame)
+        {
+            self.failure = Some(e);
+        }
         let rx = matches!(frame.meta.event, Kind::Unknown | Kind::Rx);
         if rx {
+            self.residual_us = frame.timestamp().map(|t| i128::from(t) - i128::from(now));
             self.timing.receive(&frame, now);
         }
         self.trigger(now, Some(&frame), false);
@@ -248,6 +266,10 @@ struct Connection {
 }
 
 pub struct Engine {
+    pub slot: Option<u8>,
+    pub peer_name: Option<String>,
+    tx_target: Option<u64>,
+    pub residual_us: Option<i128>,
     runtime: Runtime,
     start: Instant,
     last_meter: Instant,
@@ -293,6 +315,10 @@ impl Engine {
             .unwrap_or_default()
             .as_nanos();
         Ok(Self {
+            slot: None,
+            peer_name: None,
+            tx_target: None,
+            residual_us: None,
             runtime,
             start,
             last_meter: start,
@@ -378,7 +404,7 @@ impl Engine {
             .as_ref()
             .ok_or("Connect the IMU interface first.")?;
         if self.generation != armed_generation
-            || self.tx_stopping()
+            || !self.tx_enabled()
             || !crate::imu::Inspector::compatible(&self.parser)
         {
             return Err(
@@ -407,6 +433,19 @@ impl Engine {
         if self.connection.is_some() {
             return Err("Disconnect the current interface first.".into());
         }
+        if Some(name) == self.peer_name.as_deref() {
+            return Err("This adapter is in use by the other bus.".into());
+        }
+        if self
+            .capture
+            .lock()
+            .unwrap()
+            .tap
+            .as_ref()
+            .is_some_and(|tap| tap.name != name)
+        {
+            return Err("Stop the two-bus recording before replacing an adapter.".into());
+        }
         if name.is_empty() {
             return Err("Choose an interface.".into());
         }
@@ -420,7 +459,12 @@ impl Engine {
         }
         let (commands, receiver) = mpsc::unbounded_channel();
         self.health = Health::default();
-        self.capture.lock().unwrap().health = self.health;
+        self.tx_target = None;
+        {
+            let mut state = self.capture.lock().unwrap();
+            state.health = self.health;
+            state.residual_us = None;
+        }
         let (stops, control) = mpsc::unbounded_channel();
         self.last_meter = Instant::now();
         let task = self.runtime.spawn(run_bus(
@@ -444,6 +488,7 @@ impl Engine {
     }
 
     pub fn disconnect(&mut self) {
+        self.tx_target = None;
         self.pending_map = None;
         if let Some(mut connection) = self.connection.take() {
             // Closing the priority channel bypasses any queued sends.
@@ -479,6 +524,11 @@ impl Engine {
             self.bitrate = 0;
             self.load = None;
             let mut state = self.capture.lock().unwrap();
+            if let Some(tap) = &mut state.tap {
+                tap.note("disconnected", true);
+            }
+            state.residual_us = None;
+            self.residual_us = None;
             state.bits = 0;
             state.bitrate = 0;
             state.hardware = 0;
@@ -505,6 +555,7 @@ impl Engine {
         }
     }
     pub fn stop_all_tx(&mut self) {
+        self.tx_target = None;
         if let Some(c) = &mut self.connection
             && c.stopping.is_none()
         {
@@ -532,6 +583,9 @@ impl Engine {
         if self.tx_stopping() {
             return Err("Wait for Stop All TX to finish.".into());
         }
+        if self.slot.is_some() && !self.tx_enabled() && !matches!(cmd, Command::Cancel(_)) {
+            return Err("Choose this bus as the TX target first.".into());
+        }
         if !matches!(cmd, Command::Cancel(_))
             && self
                 .capture
@@ -554,6 +608,7 @@ impl Engine {
         let Ok(mut state) = self.capture.try_lock() else {
             return;
         };
+        self.residual_us = state.residual_us;
         self.hardware = state.hardware;
         self.bitrate = state.bitrate;
         self.recording = state.recorder.is_some();
@@ -653,10 +708,23 @@ impl Engine {
             .timing
             .configure(id, rule, self.start.elapsed().as_micros() as u64)
     }
+    pub fn single_map(&self, path: Option<PathBuf>) -> crate::databases::Draft {
+        let mut d = crate::databases::Draft::single(path);
+        if let Some(n) = self.slot {
+            d.active = n;
+            for (bus, _) in &mut d.files {
+                *bus = n;
+            }
+        }
+        d
+    }
     pub fn load_dbc(&mut self, path: Option<PathBuf>) -> Result<(), String> {
-        self.apply_map(crate::databases::Draft::single(path).stage()?.finish()?)
+        self.apply_map(self.single_map(path).stage()?.finish()?)
     }
     pub fn apply_map(&mut self, map: crate::databases::Map) -> Result<(), String> {
+        if self.slot.is_some_and(|n| n != map.draft.active) {
+            return Err("Apply the database to the focused bus.".into());
+        }
         if self.pending_map.is_some() {
             return Err("A database update is waiting for TX to stop.".into());
         }
@@ -882,6 +950,9 @@ async fn run_bus(
         .unwrap_or_default();
     {
         let mut state = capture.lock().unwrap();
+        if let Some(tap) = &mut state.tap {
+            tap.reconnect();
+        }
         state.bitrate = bitrate;
         let parser = state.dbc_filter.parser().clone();
         state

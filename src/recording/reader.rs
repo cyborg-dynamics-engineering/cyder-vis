@@ -1108,7 +1108,10 @@ impl CaptureRow {
         let result = if meta.event.attempt() || fd_flags.is_some() {
             Default::default()
         } else {
-            parser.decode_for_recording(&frame)
+            parser
+                .for_bus(bus)
+                .map(|p| p.decode_for_recording(&frame))
+                .unwrap_or_default()
         };
         let decoding = result.measurements;
         let message = decoding.as_ref().map(|(name, _)| name.clone());

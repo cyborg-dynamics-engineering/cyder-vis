@@ -5,6 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 mod incidents;
 mod maps;
+mod pair;
 
 #[test]
 fn imu_commands_are_single_use_targeted_and_observed_before_filters() {

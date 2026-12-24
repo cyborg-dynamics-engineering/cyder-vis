@@ -1,5 +1,5 @@
 //! CAN interface lifecycle. Observing the available services is independent
-//! of the one connection used for recording, receive and transmit.
+//! of the connections used for recording, receive and transmit.
 mod preferences;
 mod setup;
 
@@ -27,6 +27,17 @@ pub struct Interfaces {
 }
 
 impl Interfaces {
+    pub fn check_peer(&self, engine: &mut Engine) {
+        if engine.connected().is_some_and(|name| {
+            self.state
+                .lock()
+                .services
+                .iter()
+                .any(|s| s.name == name && s.state != "up")
+        }) {
+            engine.disconnect();
+        }
+    }
     pub fn managing_bus(&self) -> bool {
         let panel = self.state.lock();
         panel.manager.has_servers() || panel.manager.busy() || panel.starting.is_some()
@@ -368,11 +379,16 @@ fn service_row(
         "Estimated bus loading over the last second, including traffic from other clients.",
     );
     let current = engine.connected() == Some(service.name.as_str());
+    let other = engine.peer_name.as_deref() == Some(service.name.as_str());
     let button =
         Button::new(if current { "Disconnect" } else { "Connect" }).min_size(egui::vec2(96., 24.));
     if ui
-        .add_enabled(current || engine.connected().is_none(), button)
-        .on_disabled_hover_text("Disconnect the current interface first.")
+        .add_enabled(!other && (current || engine.connected().is_none()), button)
+        .on_disabled_hover_text(if other {
+            "In use on the other bus."
+        } else {
+            "Disconnect the current interface first."
+        })
         .clicked()
     {
         if current {
@@ -381,9 +397,12 @@ fn service_row(
             engine.error(err);
         }
     }
-    ui.add_enabled(!busy, Button::new("Stop").min_size(egui::vec2(68., 24.)))
-        .on_hover_text("Disconnect and stop this interface. Other interfaces keep running.")
-        .clicked()
+    ui.add_enabled(
+        !other && !busy,
+        Button::new("Stop").min_size(egui::vec2(68., 24.)),
+    )
+    .on_hover_text("Disconnect and stop this interface. Other interfaces keep running.")
+    .clicked()
 }
 
 fn next_virtual_name(directory: &Path) -> String {

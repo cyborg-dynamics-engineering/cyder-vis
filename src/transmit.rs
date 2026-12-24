@@ -455,9 +455,7 @@ impl Transmit {
                             let mut checked = row.scheduled.is_some();
                             if ui
                                 .add_enabled(
-                                    !row.obsolete
-                                        && engine.connected().is_some()
-                                        && !engine.tx_stopping(),
+                                    !row.obsolete && engine.tx_enabled() && !engine.tx_stopping(),
                                     egui::Checkbox::without_text(&mut checked),
                                 )
                                 .on_disabled_hover_text(if row.obsolete {
