@@ -320,6 +320,47 @@ impl Browser {
                 ));
                 file_label(ui, path);
             });
+            if let Some(clip) = &self.index.incident {
+                use crate::timestamps::format_seconds;
+                if let Some(first) = clip.markers.first() {
+                    ui.label(format!(
+                        "{} · {} s · {}",
+                        clip.interface,
+                        format_seconds(first.time_us),
+                        first.reason
+                    ));
+                }
+                for (show, message) in [
+                    (!clip.complete, "Unfinished incident"),
+                    (clip.reduced_history, "Reduced pre-trigger history"),
+                    (clip.short_post, "Stopped before post-trigger deadline"),
+                    (!clip.gaps.is_empty(), "Coverage gaps reported"),
+                    (clip.omitted_notes > 0, "Additional notes omitted"),
+                ] {
+                    if show {
+                        ui.colored_label(ui.visuals().warn_fg_color, message);
+                    }
+                }
+                ui.collapsing("Incident details", |ui| {
+                    ui.label(format!(
+                        "{} to {} s · {} frames",
+                        format_seconds(clip.start_us),
+                        format_seconds(clip.end_us),
+                        clip.frames
+                    ));
+                    egui::ScrollArea::vertical()
+                        .max_height(110.)
+                        .show(ui, |ui| {
+                            for note in clip.markers.iter().chain(&clip.gaps) {
+                                ui.label(format!(
+                                    "{} s · {}",
+                                    format_seconds(note.time_us),
+                                    note.reason
+                                ));
+                            }
+                        });
+                });
+            }
         } else {
             ui.label("Open a saved MF4 capture to browse its frames or signals.");
         }

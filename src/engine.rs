@@ -8,6 +8,7 @@ use crate::{
     can_parser::CanParser,
     dbc_filter::{DbcFilter, Selection},
     frequency,
+    incident::{self, Incidents},
     recording::{
         Recorder,
         session::{Scope, Session},
@@ -29,7 +30,9 @@ use tokio::{
     task::JoinHandle,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, serde::Serialize, serde::Deserialize,
+)]
 pub struct Id(pub u32, pub bool);
 
 impl Id {
@@ -75,10 +78,28 @@ struct Capture {
     failure: Option<String>,
     health: Health,
     timing: Timing,
+    incidents: Incidents,
     incomplete: Option<String>,
 }
 
 impl Capture {
+    fn advance(&mut self, now: u64) {
+        self.trigger(now, None, false);
+        self.timing.advance(now);
+    }
+
+    fn trigger(&mut self, now: u64, frame: Option<&CanFrame>, manual: bool) {
+        if let Some(id) = self.incidents.heartbeat() {
+            self.timing.check_one(id, now);
+        }
+        if let Err(e) = self
+            .incidents
+            .update(now, self.health, &self.timing.view, frame, manual)
+        {
+            self.failure = Some(e);
+        }
+    }
+
     fn start(&mut self, recorder: Recorder, scope: Scope, interface: &str) -> Result<(), String> {
         self.recorder = Some(Session::new(
             recorder,
@@ -130,6 +151,7 @@ impl Capture {
 
     fn receive_at(&mut self, interface: &str, now: u64, frame: CanFrame) {
         self.timing.receive(&frame, now);
+        self.trigger(now, Some(&frame), false);
         self.bits += can_frame_bits(&frame);
         if frame.is_error() {
             self.health.errors += 1;
@@ -202,6 +224,7 @@ pub struct Engine {
     pub recording_scope: Scope,
     pub health: Health,
     pub timing: Snapshot,
+    pub incident: incident::State,
     pub incomplete: Option<String>,
     pub display_paused: bool,
     pub errors: VecDeque<String>,
@@ -242,6 +265,7 @@ impl Engine {
             recording_scope: Scope::default(),
             health: Health::default(),
             timing: Snapshot::default(),
+            incident: incident::State::default(),
             incomplete: None,
             display_paused: false,
             errors: VecDeque::new(),
@@ -323,6 +347,7 @@ impl Engine {
                     .fail("premature_end", e.clone());
                 self.error(e);
             }
+            self.disarm();
             if let Err(e) = self.stop_recording() {
                 self.error(e);
             }
@@ -388,9 +413,8 @@ impl Engine {
         self.bitrate = state.bitrate;
         self.recording = state.recorder.is_some();
         self.health = state.health;
-        state
-            .timing
-            .advance(self.start.elapsed().as_micros() as u64);
+        state.advance(self.start.elapsed().as_micros() as u64);
+        self.incident.clone_from(&state.incidents.state);
         self.timing.clone_from(&state.timing.view);
         self.incomplete.clone_from(&state.incomplete);
         if let Some(e) = state.failure.take() {
@@ -448,11 +472,13 @@ impl Engine {
         self.capture.lock().unwrap().plotted = ids;
     }
     pub fn set_timing(&mut self, id: Id, rule: Option<Option<Rule>>) -> Result<(), String> {
-        self.capture.lock().unwrap().timing.configure(
-            id,
-            rule,
-            self.start.elapsed().as_micros() as u64,
-        )
+        let mut state = self.capture.lock().unwrap();
+        if state.incidents.heartbeat() == Some(id) {
+            return Err("Disarm triggered recording before changing this heartbeat.".into());
+        }
+        state
+            .timing
+            .configure(id, rule, self.start.elapsed().as_micros() as u64)
     }
     pub fn load_dbc(&mut self, path: Option<PathBuf>) -> Result<(), String> {
         if self.connected().is_some() {
@@ -511,9 +537,52 @@ impl Engine {
         Ok(())
     }
     pub fn set_epoch(&mut self, epoch: Epoch) {
-        if !self.recording {
+        if !self.recording && !self.incident.armed {
             self.timeline.epoch = epoch;
         }
+    }
+    pub fn arm(&mut self, config: incident::Config, directory: PathBuf) -> Result<(), String> {
+        let mut state = self.capture.lock().unwrap();
+        if !state.timing.view.connected {
+            return Err("Connect before arming.".into());
+        }
+        let now = self.start.elapsed().as_micros() as u64;
+        let mut timeline = self.timeline;
+        timeline.start_recording(now);
+        let Capture {
+            incidents,
+            health,
+            timing,
+            ..
+        } = &mut *state;
+        timing.advance(now);
+        incidents.arm(
+            incident::Arm {
+                config,
+                directory,
+                interface: self.interface.clone(),
+                origin: timeline.origin(),
+                parser: self.parser.clone(),
+            },
+            now,
+            *health,
+            &timing.view,
+        )?;
+        self.incident.clone_from(&incidents.state);
+        Ok(())
+    }
+    pub fn mark(&mut self) {
+        let mut state = self.capture.lock().unwrap();
+        state.trigger(self.start.elapsed().as_micros() as u64, None, true);
+        self.incident.clone_from(&state.incidents.state);
+    }
+    pub fn disarm(&mut self) {
+        let mut state = self.capture.lock().unwrap();
+        let now = self.start.elapsed().as_micros() as u64;
+        if let Err(e) = state.incidents.stop(now) {
+            self.errors.push_back(e);
+        }
+        self.incident.clone_from(&state.incidents.state);
     }
     pub fn start_recording(
         &mut self,
@@ -604,7 +673,7 @@ async fn run_bus(
             Event::Sent(frame) => state.bits += can_frame_bits(&frame),
             Event::WriteError(e) => return Err(format!("Transmit on {interface} failed: {e}")),
             Event::Maintenance => {
-                state.timing.advance(start.elapsed().as_micros() as u64);
+                state.advance(start.elapsed().as_micros() as u64);
                 if let Some(r) = state.recorder.as_mut()
                     && let Err(e) = r.flush_if_due()
                 {

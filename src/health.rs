@@ -13,6 +13,12 @@ pub struct Metrics {
     pub local_drops: Option<u64>,
 }
 
+impl Metrics {
+    pub fn bus_down(self) -> bool {
+        matches!(self.bus, Some("bus-off" | "stopped" | "sleeping"))
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Health {
     pub latest: Metrics,
