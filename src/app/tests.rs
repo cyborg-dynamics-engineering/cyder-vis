@@ -394,6 +394,29 @@ fn table_headers_use_the_receive_font_and_fit_on_one_line() {
 }
 
 #[test]
+fn timeline_links_trace_and_plot_while_view_is_paused() {
+    let mut d = Desktop::new();
+    d.decoded();
+    d.click("Plot");
+    d.click("alpha");
+    let mut frame = d.app.engine.rows[0].frame.clone();
+    frame.trace_number = Some(1);
+    d.app.engine.plot_frames.push_back(frame);
+    d.click("Trace");
+    d.click("Previous");
+    d.click("Plot");
+    d.locate("Cursor 1.000000 s (app)");
+    d.click("Pause plot");
+    assert!(d.app.engine.display_paused);
+    d.click("Zoom +");
+    d.click("Show frame #1");
+    assert!(d.app.tab == Tab::Trace);
+    d.locate("#1");
+    d.click("Resume view");
+    assert!(!d.app.engine.display_paused);
+}
+
+#[test]
 fn trace_table_search_bookmark_eviction_pin_and_copy_through_egui() {
     let mut d = Desktop::new();
     d.size = vec2(1350., 920.);

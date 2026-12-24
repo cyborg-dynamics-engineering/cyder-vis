@@ -33,7 +33,7 @@ pub(super) struct Selection {
     pub structured: bool,
     // Original record index and cumulative displayed rows. One frame can expand
     // into many signals, including across the boundary between two pages.
-    indices: Option<Vec<Vec<(u64, u64)>>>,
+    pub(super) indices: Option<Vec<Vec<(u64, u64)>>>,
     pub messages: BTreeMap<String, u64>,
     pub non_decoded: u64,
 }

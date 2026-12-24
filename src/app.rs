@@ -310,7 +310,13 @@ impl App {
                 ui.add_space(4.);
                 match self.tab {
                     Tab::Interface => self.interfaces.ui(ui, &mut self.engine),
-                    Tab::Plot => self.live.plot(ui, &mut self.engine),
+                    Tab::Plot => {
+                        self.live.plot(ui, &mut self.engine);
+                        if let Some(n) = self.live.locate.take() {
+                            self.trace.table.select(n, true);
+                            self.tab = Tab::Trace;
+                        }
+                    }
                     Tab::Transmit => self.tx.ui(ui, &mut self.engine),
                     Tab::Dbc => self.dbc(ui),
                     Tab::Trace => self.trace.ui(ui, &mut self.engine),
@@ -324,7 +330,16 @@ impl App {
             )
             .show(ctx, |ui| {
                 if self.tab == Tab::Trace {
+                    let before = self.trace.table.selected;
+                    let following = self.trace.table.follow;
                     self.trace.table.ui(ui, &mut self.engine);
+                    if !self.trace.table.follow
+                        && (following || before != self.trace.table.selected)
+                        && let Some(n) = self.trace.table.selected
+                        && let Ok(i) = self.engine.history.binary_search_by_key(&n, |e| e.number)
+                    {
+                        self.live.focus(&self.engine.history[i]);
+                    }
                 } else {
                     self.live.table(ui, &mut self.engine);
                 }

@@ -132,6 +132,151 @@ fn candump(input: &str) -> Command {
 }
 
 #[test]
+fn timeline_seek_step_play_and_slice_raw_and_stored_signals_without_io() {
+    use crate::{
+        can_parser::CanParser,
+        engine::MOCK_IO,
+        frame::CanFrame,
+        incident::{Info, Marker},
+        recording::Recorder,
+        timestamps::Origin,
+    };
+    MOCK_IO.set(Some((0, 0)));
+    let mut parser = CanParser::new();
+    parser.open_dbc("tests/timeline.dbc".into()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let origin = Origin {
+        epoch_ns: 1_700_000_000_000_000_000,
+        offset_us: 0,
+    };
+    let mut rec = Recorder::start(dir.path(), 2, "mf4", parser, origin).unwrap();
+    for (i, us) in [0, 12000, 24000, 36000, 48000, 108000, 120000]
+        .into_iter()
+        .enumerate()
+    {
+        let mut data = [0; 8];
+        let voltage = if i == 3 {
+            49_100u16
+        } else {
+            48_000 + 50 * (i as u16 % 2)
+        };
+        data[..2].copy_from_slice(&voltage.to_le_bytes());
+        data[2..4].copy_from_slice(&(6000u16 + i as u16).to_le_bytes());
+        let mut f = CanFrame::new(291, &data).unwrap();
+        f.set_timestamp(Some(us));
+        rec.record(&f, "can0", None).unwrap();
+    }
+    rec.finish().unwrap();
+    let note = |t| Marker {
+        time_us: t,
+        reason: format!("Marker {t}"),
+    };
+    let info = Info {
+        interface: "can0".into(),
+        epoch_ns: origin.epoch_ns,
+        start_us: 0,
+        end_us: 120000,
+        markers: vec![note(0), note(24000), note(108000), note(120000)],
+        gaps: vec![note(80_000)],
+        complete: true,
+        short_post: false,
+        reduced_history: false,
+        frames: 7,
+        omitted_notes: 0,
+    };
+    for (file, path) in rec.paths.iter().enumerate() {
+        std::fs::write(
+            path.with_extension("trigger.json"),
+            serde_json::to_vec(&info).unwrap(),
+        )
+        .unwrap();
+        let mut browser = open(path.to_str().unwrap());
+        if file == 0 {
+            request(
+                &mut browser,
+                Command::Dbc(Some("tests/timeline.dbc".into())),
+            );
+        }
+        request(&mut browser, Command::Replay);
+        let play = browser.playback.as_mut().unwrap();
+        assert_eq!(play.data.events.len(), 7);
+        let lane = &play.data.lanes[0];
+        assert_eq!(lane.unit, "V");
+        assert_eq!(play.data.lanes[1].unit, "rpm");
+        assert!(lane.gaps.contains(&80_000));
+        assert_eq!(lane.points[3].value, 49.1);
+        assert_eq!(play.plot.select(lane, 11980).unwrap().source, Some(1));
+        assert_eq!(play.plot.select(lane, 24001).unwrap().source, Some(2));
+        assert_eq!(play.plot.difference().unwrap().0, 12000);
+        let n = play.data.seek(23000);
+        play.select(n);
+        browser.show_event(n);
+        assert_eq!(browser.selected, Some(4));
+        let play = browser.playback.as_mut().unwrap();
+        assert_eq!(play.data.row(0, 5), Some(2));
+        let start = Instant::now();
+        play.running = Some((start, 24000));
+        assert_eq!(
+            play.play(start + std::time::Duration::from_millis(13)),
+            Some(3)
+        );
+        play.select(3);
+        assert!(play.running.is_none());
+        let destination = dir.path().join(format!("selected{file}.mf4"));
+        request(
+            &mut browser,
+            Command::Slice(destination.clone(), (24000, 108000)),
+        );
+        let mut slice = open(destination.to_str().unwrap());
+        let log = slice.index.incident.as_ref().unwrap();
+        assert_eq!((log.start_us, log.end_us, log.frames), (24000, 108000, 4));
+        assert_eq!(
+            log.markers.iter().map(|m| m.time_us).collect::<Vec<_>>(),
+            [24000, 108000]
+        );
+        assert_eq!(log.gaps[0].time_us, 80000);
+        assert_eq!(
+            slice.index.info.as_ref().unwrap().start_time_ns,
+            origin.epoch_ns.to_string()
+        );
+        if file == 0 {
+            request(&mut slice, Command::Dbc(Some("tests/timeline.dbc".into())));
+        }
+        request(&mut slice, Command::Replay);
+        let data = &slice.playback.as_ref().unwrap().data;
+        assert_eq!(data.range(), (24000, 108000));
+        assert_eq!(data.lanes[0].points[1].value, 49.1);
+        assert_eq!(data.lanes[1].points[3].value, 6005.);
+        if let Some(python) = std::env::var_os("CYDERVIS_MF4_VERIFY_PYTHON") {
+            assert!(
+                std::process::Command::new(python)
+                    .arg("tests/verify_slice.py")
+                    .arg(destination)
+                    .arg(file.to_string())
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+    }
+    let ctx = Context::default();
+    let mut viewer = Viewer::default();
+    viewer.open(&ctx);
+    request(
+        viewer.state.lock().as_mut().unwrap(),
+        Command::Open(rec.paths[1].clone()),
+    );
+    click(&mut viewer, &ctx, "Open timeline");
+    wait(viewer.state.lock().as_mut().unwrap());
+    click(&mut viewer, &ctx, "Step forward");
+    assert_eq!(viewer.state.lock().as_ref().unwrap().selected, Some(2));
+    click(&mut viewer, &ctx, "Step back");
+    assert_eq!(viewer.state.lock().as_ref().unwrap().selected, Some(0));
+    click(&mut viewer, &ctx, "Play");
+    assert_eq!(MOCK_IO.replace(None), Some((0, 0)));
+}
+
+#[test]
 fn provenance_offline_and_structured_export_preserve_event_identity() {
     use crate::{
         can_parser::CanParser,

@@ -20,6 +20,12 @@ use crate::{
     trace_filter::TraceFilter,
 };
 use crosscan::CanInterface;
+#[cfg(test)]
+thread_local! {
+    // Per-thread mock for read-only UI and file-worker tests. Unrelated
+    // transport tests may use real pipes concurrently.
+    pub(crate) static MOCK_IO:std::cell::Cell<Option<(usize,usize)>>=const{std::cell::Cell::new(None)};
+}
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
@@ -170,7 +176,7 @@ impl Capture {
         self.receive_at(interface, now, frame);
     }
 
-    fn receive_at(&mut self, interface: &str, now: u64, frame: CanFrame) {
+    fn receive_at(&mut self, interface: &str, now: u64, mut frame: CanFrame) {
         let rx = matches!(frame.meta.event, Kind::Unknown | Kind::Rx);
         if rx {
             self.timing.receive(&frame, now);
@@ -193,6 +199,7 @@ impl Capture {
         }
         if self.trace_filter.matches(&frame, interface) {
             self.history.push(interface, frame.clone());
+            frame.trace_number = self.history.back().map(|e| e.number);
         }
         if !rx {
             return;
@@ -323,6 +330,11 @@ impl Engine {
     }
 
     pub fn connect(&mut self, name: &str) -> Result<(), String> {
+        #[cfg(test)]
+        if let Some((open, write)) = MOCK_IO.get() {
+            MOCK_IO.set(Some((open + 1, write)));
+            return Err("Unexpected test connection".into());
+        }
         if self.connection.is_some() {
             return Err("Disconnect the current interface first.".into());
         }
@@ -428,6 +440,11 @@ impl Engine {
             .is_some_and(|c| c.stopping.is_some())
     }
     pub fn send(&self, cmd: Command) -> Result<(), String> {
+        #[cfg(test)]
+        if let Some((open, write)) = MOCK_IO.get() {
+            MOCK_IO.set(Some((open, write + 1)));
+            return Err("Unexpected test send".into());
+        }
         if self.tx_stopping() {
             return Err("Wait for Stop All TX to finish.".into());
         }

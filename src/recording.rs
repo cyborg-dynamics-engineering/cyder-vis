@@ -1,6 +1,7 @@
 mod mf4;
 mod offline;
 pub(crate) mod reader;
+mod replay;
 pub(crate) mod session;
 pub(crate) mod viewer;
 

@@ -59,6 +59,78 @@ pub(super) struct Mf4Writer {
 }
 
 impl Mf4Writer {
+    /// Write a slice using the source file's epoch, including negative offsets.
+    /// Stored signal groups retain their units without inventing raw frames.
+    pub(super) fn copy_row(
+        &mut self,
+        group: usize,
+        info: &super::reader::GroupInfo,
+        row: &super::reader::CaptureRow,
+        us: i64,
+    ) -> Result<(), String> {
+        if let Some(f) = &row.frame {
+            self.timestamp_offset_us = i128::from(us);
+            if let Some(bus) = row.bus.and_then(|b| u8::try_from(b).ok()) {
+                self.buses.insert(row.interface.clone(), bus);
+            }
+            return self.record(&Record {
+                timestamp_us: 0,
+                meta: row.meta,
+                interface: &row.interface,
+                id: f.id(),
+                extended: f.is_extended(),
+                remote: f.is_rtr(),
+                error: f.is_error(),
+                dlc: f.dlc(),
+                data: f.data(),
+                message: String::new(),
+                branch: Branch::Plain,
+                signals: Vec::new(),
+            });
+        }
+        if row.samples.is_empty() {
+            return Err(
+                "This group has no supported raw or numeric samples for MF4 export.".into(),
+            );
+        }
+        let file = self.raw.as_mut().ok_or("Slice writer is closed.")?;
+        let key = DecodedGroup {
+            interface: row.interface.clone(),
+            id: group as u32,
+            extended: false,
+            message: info.name.clone(),
+            branch: Branch::Plain,
+        };
+        let target = if let Some(&index) = self.decoded_groups.get(&key) {
+            index
+        } else {
+            let specs = row
+                .samples
+                .iter()
+                .enumerate()
+                .map(|(i, s)| Channel {
+                    name: s.name.clone(),
+                    unit: s.unit.clone(),
+                    offset: ((i + 1) * 8) as u32,
+                    bits: 64,
+                    data_type: 4,
+                    master: false,
+                    flags: 0,
+                })
+                .collect::<Vec<_>>();
+            let index = file
+                .signal_group(&info.name, &row.interface, &specs)
+                .map_err(|e| e.to_string())?;
+            self.decoded_groups.insert(key, index);
+            index
+        };
+        let mut bytes = (us as f64 / 1e6).to_le_bytes().to_vec();
+        for s in &row.samples {
+            bytes.extend_from_slice(&s.value.to_le_bytes());
+        }
+        file.record(target, &bytes).map_err(|e| e.to_string())
+    }
+
     pub(super) fn start(
         raw: Option<File>,
         decoded: Option<File>,
