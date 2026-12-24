@@ -72,6 +72,7 @@ impl Query {
 
 #[derive(Default)]
 pub(super) struct Table {
+    pub(super) probe: Option<crate::probe::Input>,
     pub(super) selected: Option<u64>,
     pub(super) follow: bool,
     pub(super) id: String,
@@ -203,6 +204,12 @@ impl Table {
             let e = &rows[i];
             ui.horizontal_wrapped(|ui| {
                 ui.strong(format!("#{}", e.number));
+                if ui.button("Inspect bits…").clicked() {
+                    match crate::probe::Input::live(e, engine.generation) {
+                        Ok(input) => self.probe = Some(input),
+                        Err(e) => self.notice = e,
+                    }
+                }
                 if ui.button("Copy raw").clicked() {
                     ui.ctx().copy_text(raw(e, origin));
                 }

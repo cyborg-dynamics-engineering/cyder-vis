@@ -27,12 +27,26 @@ enum Action {
 }
 
 /// The viewport callback can run without a redraw of the main CAN window.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Editor {
     state: Arc<Mutex<EditorState>>,
 }
 
 impl Editor {
+    pub fn promote(
+        &self,
+        ctx: &Context,
+        id: crate::engine::Id,
+        len: usize,
+        field: &crate::probe::Field,
+    ) -> Result<()> {
+        let mut state = self.state.lock();
+        state.propose(id, len, field)?;
+        state.visible = true;
+        EDITOR.focus(ctx);
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        Ok(())
+    }
     pub fn open(&mut self, ctx: &Context) {
         let mut state = self.state.lock();
         if state.visible {
@@ -126,6 +140,65 @@ impl Default for EditorState {
 }
 
 impl EditorState {
+    fn propose(
+        &mut self,
+        id: crate::engine::Id,
+        len: usize,
+        field: &crate::probe::Field,
+    ) -> Result<()> {
+        if self.pending || self.raw || self.confirmation.is_some() {
+            return Err("Finish the current form or raw edit in the DBC editor first.".into());
+        }
+        if !(1..=64).contains(&len) {
+            return Err("Choose a payload of 1–64 bytes.".into());
+        }
+        field.value(&[0; 64][..len])?;
+        let mut doc = self.document.clone();
+        let mi = doc
+            .messages
+            .iter()
+            .position(|m| m.id == id.0 && m.extended == id.1)
+            .unwrap_or_else(|| {
+                let i = doc.messages.len();
+                doc.messages.push(Message {
+                    origin: None,
+                    id: id.0,
+                    extended: id.1,
+                    name: format!(
+                        "Frame_{}_{:X}",
+                        if id.1 { "Extended" } else { "Standard" },
+                        id.0
+                    ),
+                    size: len as u64,
+                    transmitter: "Vector__XXX".into(),
+                    comment: String::new(),
+                    signals: Vec::new(),
+                });
+                i
+            });
+        let message = &mut doc.messages[mi];
+        let si = message.signals.len();
+        message.signals.push(Signal {
+            origin: None,
+            name: field.name.clone(),
+            start_bit: field.start,
+            size: field.width,
+            little_endian: field.little,
+            signed: field.signed,
+            factor: field.factor,
+            offset: field.offset,
+            min: 0.,
+            max: 0.,
+            unit: field.unit.clone(),
+            receivers: vec!["Vector__XXX".into()],
+            multiplex: String::new(),
+            value_type: "integer".into(),
+            comment: String::new(),
+            values: vec![],
+        });
+        validate(&doc)?;
+        self.accept(doc, Selection::Signal(mi, si))
+    }
     fn is_dirty(&self) -> bool {
         self.pending || self.unsaved
     }
@@ -632,6 +705,69 @@ mod tests {
     use crate::dbc_tool::ValueLabel;
     use crate::popup::testing::{button_pos, child_frame, pointer_input};
     use std::fs;
+
+    #[test]
+    fn probe_promotion_rejects_overlap_preserves_cancel_and_decodes_the_original_log() {
+        use crate::{can_parser::CanParser, engine::Id, probe::Field, recording::reader::Capture};
+        use std::sync::atomic::AtomicBool;
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("layout.dbc");
+        let log = d.path().join("layout.log");
+        fs::write(
+            &log,
+            "(0) can0 123#ABC0\n(1) can0 123#1230\n(2) can0 00000123#C0AB\n",
+        )
+        .unwrap();
+        let mut editor = EditorState::default();
+        let mut f = Field {
+            start: 7,
+            width: 12,
+            little: false,
+            signed: true,
+            factor: 0.5,
+            offset: -10.,
+            unit: "kPa".into(),
+            ..Default::default()
+        };
+        editor.propose(Id(291, false), 2, &f).unwrap();
+        assert!(editor.unsaved && !path.exists());
+        let before = editor.source.clone();
+        f.name = "Overlap".into();
+        assert!(
+            editor
+                .propose(Id(291, false), 2, &f)
+                .unwrap_err()
+                .contains("overlap")
+        );
+        assert_eq!(editor.source, before);
+        editor.request(Action::Close);
+        assert!(editor.confirmation.take().is_some());
+        assert_eq!(editor.source, before);
+        f.start = 4;
+        f.little = true;
+        f.name = "Intel".into();
+        editor.propose(Id(291, true), 2, &f).unwrap();
+        editor.save_to(&path).unwrap();
+        let mut parser = CanParser::new();
+        parser.open_dbc(path.display().to_string()).unwrap();
+        let mut capture = Capture::open(&log, &AtomicBool::new(false)).unwrap();
+        for (n, expected) in [-684., 135.5, -684.].into_iter().enumerate() {
+            let row = capture.row(0, n as u64, &parser).unwrap();
+            assert_eq!(row.samples[0].value, expected);
+            assert_eq!(row.samples[0].unit, "kPa");
+        }
+        if let Some(python) = std::env::var_os("CYDERVIS_MUX_VERIFY_PYTHON") {
+            assert!(
+                std::process::Command::new(python)
+                    .arg("tests/verify_probe.py")
+                    .arg(path)
+                    .arg(log)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+    }
 
     #[test]
     fn create_edit_validate_and_round_trip_through_raw_source() {

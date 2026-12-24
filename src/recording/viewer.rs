@@ -29,6 +29,9 @@ pub struct Viewer {
 }
 
 impl Viewer {
+    pub fn take_probe(&self) -> Option<crate::probe::Input> {
+        self.state.lock().as_mut()?.probe.take()
+    }
     pub fn use_map(
         &mut self,
         ctx: &Context,
@@ -90,6 +93,7 @@ impl Viewer {
 
 #[derive(Default)]
 struct Browser {
+    probe: Option<crate::probe::Input>,
     playback: Option<playback::Playback>,
     seek_row: Option<usize>,
     structured: bool,
@@ -137,6 +141,9 @@ impl PendingExport {
 impl Browser {
     fn draw(&mut self, ui: &mut Ui) {
         self.poll();
+        if self.probe.is_some() {
+            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+        }
         ui.add_enabled_ui(!self.locked(), |ui| {
             self.toolbar(ui);
             self.filters(ui);
@@ -215,6 +222,7 @@ impl Browser {
         };
         self.busy = None;
         match result {
+            Ok(Reply::Probe(input)) => self.probe = Some(input),
             Ok(Reply::Replay(replay)) => {
                 self.playback = Some(playback::Playback::new(replay));
                 self.show_event(0);

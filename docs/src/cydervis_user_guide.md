@@ -438,6 +438,14 @@ the same Time, Name, Value layout as the table by default. Row counts refer to i
 signals, so a decoded frame may produce several CSV rows. Close the viewer to cancel an operation. A partial conversion does
 not replace an existing CSV.
 
+## Investigating a raw field
+
+Select a data frame in **Trace**, or open the file viewer timeline and step to an event. Choose **Inspect bits…** to open a separate preview. No DBC is required. The grid shows the selected payload with DBC bit indices. Choose Intel or Motorola, then click both endpoints. For a 12-bit Intel example click bit 4 and bit 15. For a Motorola field beginning at bit 7, click bit 7 and bit 12. The sequence crosses from bit 0 to bit 15. You can also enter the start and width directly.
+
+Set **Signed**, factor, offset and unit. The preview and lane use the selected layout for the same bus, ID and format. A live preview follows up to 8,192 matching trace samples until the connection changes. A file preview reads up to 100,000 matching events in the filtered selection. A short payload creates a gap. Choose **Learn noise** to dim bits that differ from the selected frame in any retained sample. **Clear mask** restores their appearance. Both actions leave the payload, plot and recording untouched.
+
+Open a destination in the DBC editor, or start a new database there. Give the proposal a signal name and choose **Add to DBC editor…**. Overlaps or invalid layouts leave the editor unchanged. Review the unsaved signal and use **Save as…** to choose a file. Close and discard to cancel. Reopen the original capture with the saved DBC to check the values.
+
 ## Creating and editing DBC files
 
 The **DBC** tab contains **Load DBC file…** for live CAN decoding, a display of

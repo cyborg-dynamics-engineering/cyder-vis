@@ -69,6 +69,7 @@ impl Browser {
         let mut go = None;
         let mut close = false;
         let mut save = None;
+        let mut probe = false;
         let (start, end) = play.data.range();
         let e = play.data.events[play.cursor];
         ui.horizontal_wrapped(|ui| {
@@ -136,6 +137,7 @@ impl Browser {
             {
                 save = Some(range);
             }
+            probe = ui.button("Inspect bits…").clicked();
             ui.weak(format!(
                 "Event {} of {} · group {} record {} · read only",
                 play.cursor + 1,
@@ -145,7 +147,7 @@ impl Browser {
             ));
         });
         if play.data.lanes.is_empty() {
-            ui.weak("Load a DBC to plot CAN signals. Raw events are available for stepping.");
+            ui.weak("Inspect bits to preview a raw field or load a DBC to plot named signals.");
             if let Some((a, b)) = play.plot.bounds() {
                 ui.label(format!("A–B    {a} to {b} µs · {} µs", b - a));
             }
@@ -161,7 +163,10 @@ impl Browser {
             self.playback = None;
             return;
         }
-        if let Some(range) = save {
+        if probe {
+            play.running = None;
+            self.start(Command::Probe(e));
+        } else if let Some(range) = save {
             play.running = None;
             if let Some(mut path) = self
                 .dialog()
