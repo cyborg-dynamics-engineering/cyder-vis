@@ -41,6 +41,8 @@ For independent multiplex testing, install `cantools` in the same Python environ
 
 ## Transport and timing
 
+Run `cargo test --locked --lib recording_scope` with the independent Python reader enabled to compare every numbered input against both CSV and MF4. The test changes the DBC and trace filters after 5,000 of 10,000 frames, with the display paused across the change. **Record all** must keep 10,000 frames and **Follow filters** must keep exactly 5,000. Separate tests cover remote and error frames, disconnect and normal shutdown while paused.
+
 Windows tests use private protocol-v1 named pipes. They exercise interface control, actual egui transmit fields, one-shot and cyclic sends, cancellation, same-name adapter replacement and explicit rearming. A service observer checks for sends after the cancellation marker. The scheduler tests also queue sends with overdue timers under a controlled clock. The mock service injects hardware ticks with different host timestamps and checks trace, MF4, CSV, frequency and capability reporting. No test needs a physical CAN interface.
 
 ```sh

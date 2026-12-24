@@ -236,10 +236,16 @@ the application finalizes the files. Wait for finalization before opening
 an MF4 file. Both modes create separate raw and decoded files with unique names.
 The controls show their paths; existing recordings are never overwritten.
 
-Every received frame that matches the active trace filter is eligible for
-recording, including traffic beyond the trace's 100-frame display history.
-Applying a different trace filter changes subsequent recorded traffic. Decoded
-capture requires the loaded DBC. Unknown, remote and error frames, and frames with
+Choose the scope before starting. The top bar shows the active scope next to **Stop recording**.
+
+- **Record all** is the default. A raw file includes every frame delivered by the receiver, including unknown IDs and any remote or error events the backend supplies. Neither the DBC selection nor the trace expression limits this capture.
+- **Follow filters** saves subsequent frames only when they pass both the live DBC selection and the applied trace expression. An empty expression excludes error frames. Apply a mask such as `0:0,#FFFFFFFF` to include delivered errors.
+
+Use **Pause view** beside **Receive** to freeze the table, plots and trace. The recorder and bus monitor keep running. **Resume view** returns to the latest data. The bounded display history can discard older samples while the view is paused.
+
+Keep the companion `.capture.jsonl` file with the data files. It lists their names, interface, scope and final counts. For **Follow filters**, each selection entry includes the applied trace text, DBC selection, treatment of non-decoded frames, microseconds since capture began and the number of frames already delivered. The selection applies from the next frame. A null message list means all defined messages. An empty list selects none.
+
+Decoded capture requires the loaded DBC. Unknown, remote and error frames, and frames with
 truncated or non-finite signals, do not produce decoded MF4 samples; decoded
 CSV keeps them as raw-frame rows. Values are saved
 before display rounding, with their units.
@@ -336,8 +342,8 @@ The **DBC** tab contains **Load DBC file…** for live CAN decoding, a display o
 the loaded path, and **Clear DBC**. Loading and clearing require a disconnected
 interface. **Filter…** selects decoded message types from the loaded database,
 with **Select all**, **Deselect all**, and **Non-Decoded Frames** controls matching
-the MF4 viewer. This selection applies to live received data, trace, and future
-recorded frames together with the Trace tab's candump filter for trace/recording.
+the MF4 viewer. This selection applies to live received data and trace. It also
+limits future recordings when **Follow filters** is selected.
 The DBC selection can be changed while connected and is retained on reconnecting
 to the same DBC. Loading a different database resets it to show all messages.
 

@@ -1,9 +1,187 @@
 use super::*;
 use crate::live::Live;
+use crate::recording::{reader, session::log_path};
+use std::sync::atomic::AtomicBool;
 
 fn stamp(mut frame: CanFrame, us: u64) -> CanFrame {
     frame.set_timestamp(Some(us));
     frame
+}
+
+fn begin(engine: &mut Engine, path: &Path, format: &str, mode: i32, scope: Scope) -> Vec<PathBuf> {
+    let recorder = Recorder::start(
+        path,
+        mode,
+        format,
+        engine.parser.clone(),
+        engine.timeline.origin(),
+    )
+    .unwrap();
+    let paths = recorder.paths.clone();
+    engine
+        .capture
+        .lock()
+        .unwrap()
+        .start(recorder, scope, "can0")
+        .unwrap();
+    engine.collect();
+    assert!(engine.recording);
+    paths
+}
+
+fn metadata(file: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(log_path(file))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn recording_scope_covers_10000_frames_in_both_formats_with_live_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut outputs = Vec::new();
+    for scope in [Scope::All, Scope::FollowFilters] {
+        for format in ["csv", "mf4"] {
+            let mut engine = Engine::new().unwrap();
+            engine.load_dbc(Some("tests/multiplex.dbc".into())).unwrap();
+            let select = |name: &str| Selection {
+                messages: Some([name.to_owned()].into_iter().collect()),
+                non_decoded: true,
+            };
+            engine.select_messages(select("Mux")).unwrap();
+            engine.filter_trace("123:7FF,124:7FF").unwrap();
+            let paths = begin(&mut engine, dir.path(), format, 2, scope);
+            assert_eq!(paths.len(), 2);
+            assert_ne!(paths[0], paths[1]);
+            let mut expected = Vec::new();
+            let mut frozen = 0;
+            for n in 0..10_000u32 {
+                if n == 4000 {
+                    engine.collect();
+                    frozen = engine.received;
+                    engine.display_paused = true;
+                }
+                if n == 5000 {
+                    engine.select_messages(select("Scaled")).unwrap();
+                    engine.filter_trace("124:7FF,456:7FF").unwrap();
+                    assert!(engine.filter_trace("not:a:rule").is_err());
+                }
+                if n == 6000 {
+                    engine.collect();
+                    assert_eq!(engine.received, frozen);
+                    assert!(
+                        engine
+                            .history
+                            .iter()
+                            .all(|f| f.timestamp().unwrap() < 400_000)
+                    );
+                    assert!(engine.recording);
+                    engine.display_paused = false;
+                    engine.collect();
+                    assert!(engine.received > frozen);
+                }
+                let id = match n % 10 {
+                    9 => 0x456,
+                    x if x % 2 == 0 => 0x123,
+                    _ => 0x124,
+                };
+                let mut data = [0; 8];
+                data[0] = (n % 2) as u8;
+                data[4..].copy_from_slice(&n.to_le_bytes());
+                let frame = stamp(CanFrame::new(id, &data).unwrap(), u64::from(n) * 100);
+                engine.capture.lock().unwrap().receive("can0", frame);
+                if scope == Scope::All || (n < 5000 && id == 0x123) || (n >= 5000 && id != 0x123) {
+                    expected.push(n);
+                }
+            }
+            engine.stop_recording().unwrap();
+            let log = metadata(&paths[0]);
+            assert_eq!(log[0]["scope"], scope.label());
+            let end = log.last().unwrap();
+            assert_eq!(end["event"], "finish");
+            assert_eq!(end["delivered"], 10_000);
+            assert_eq!(end["written"], expected.len());
+            assert_eq!(end["filtered"], 10_000 - expected.len());
+            if scope == Scope::FollowFilters {
+                assert_eq!(log.len(), 5);
+                assert_eq!(log[1]["messages"][0], "Mux");
+                assert_eq!(log[2]["delivered"], 5000);
+                assert_eq!(log[2]["trace"], "123:7FF,124:7FF");
+                assert_eq!(log[3]["messages"][0], "Scaled");
+                assert_eq!(log[3]["trace"], "124:7FF,456:7FF");
+                assert_eq!(log[3]["delivered"], 5000);
+                assert!(log.windows(2).all(|w| w[0]["elapsed_us"].as_u64().unwrap()
+                    <= w[1]["elapsed_us"].as_u64().unwrap()));
+            }
+            let actual: Vec<_> = if format == "mf4" {
+                let mut file = reader::Capture::open(&paths[0], &AtomicBool::new(false)).unwrap();
+                (0..file.info().groups[0].records)
+                    .map(|i| {
+                        let frame = file
+                            .row(0, i, &CanParser::default())
+                            .unwrap()
+                            .frame
+                            .unwrap();
+                        u32::from_le_bytes(frame.data()[4..].try_into().unwrap())
+                    })
+                    .collect()
+            } else {
+                std::fs::read_to_string(&paths[0])
+                    .unwrap()
+                    .lines()
+                    .skip(1)
+                    .map(|line| {
+                        let data = line.split_once('#').unwrap().1.trim_end_matches('"');
+                        u32::from_str_radix(&data[8..], 16).unwrap().swap_bytes()
+                    })
+                    .collect()
+            };
+            assert_eq!(actual, expected);
+            outputs.push(paths[0].clone());
+        }
+    }
+    if let Some(python) = std::env::var_os("CYDERVIS_MF4_VERIFY_PYTHON") {
+        let result = std::process::Command::new(python)
+            .arg("tests/verify_scope.py")
+            .args(&outputs)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}
+
+#[test]
+fn record_all_preserves_delivered_error_and_remote_frames_while_hidden() {
+    let dir = tempfile::tempdir().unwrap();
+    for format in ["csv", "mf4"] {
+        let mut engine = Engine::new().unwrap();
+        engine.filter_trace("123:C00007FF").unwrap();
+        let paths = begin(&mut engine, dir.path(), format, 0, Scope::All);
+        engine.display_paused = true;
+        for frame in [
+            CanFrame::new_error(4).unwrap(),
+            CanFrame::new_remote(0x456, 8, false).unwrap(),
+        ] {
+            engine.capture.lock().unwrap().receive("can0", frame);
+        }
+        engine.stop_recording().unwrap();
+        if format == "mf4" {
+            let mut file = reader::Capture::open(&paths[0], &AtomicBool::new(false)).unwrap();
+            let parser = CanParser::new();
+            assert!(file.row(0, 0, &parser).unwrap().frame.unwrap().is_error());
+            let remote = file.row(1, 0, &parser).unwrap().frame.unwrap();
+            assert!(remote.is_rtr());
+            assert_eq!(remote.dlc(), 8);
+        } else {
+            let text = std::fs::read_to_string(&paths[0]).unwrap();
+            assert!(text.contains("20000004#") && text.contains("456#R8"));
+        }
+    }
 }
 
 #[test]

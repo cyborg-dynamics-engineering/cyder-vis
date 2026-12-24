@@ -1,6 +1,7 @@
 mod mf4;
 mod offline;
 pub(crate) mod reader;
+pub(crate) mod session;
 pub(crate) mod viewer;
 
 use crate::{
@@ -150,10 +151,10 @@ impl Recorder {
         &mut self,
         frame: &CanFrame,
         interface: &str,
-        filter: &TraceFilter,
-    ) -> Result<(), String> {
-        if !filter.matches(frame, interface) {
-            return Ok(());
+        filter: Option<&TraceFilter>,
+    ) -> Result<bool, String> {
+        if filter.is_some_and(|filter| !filter.matches(frame, interface)) {
+            return Ok(false);
         }
         let decoding = if self.decode {
             self.parser.decode_for_recording(frame)
@@ -209,7 +210,8 @@ impl Recorder {
         if let Some(mf4) = &mut self.mf4 {
             mf4.record(&record)?;
         }
-        self.flush_if_due()
+        self.flush_if_due()?;
+        Ok(true)
     }
 
     pub fn flush_if_due(&mut self) -> Result<(), String> {
@@ -334,9 +336,7 @@ mod tests {
             let mut frame = CanFrame::new(0x123, data).unwrap();
             frame.set_timestamp(Some(i as u64 * 10_000));
             for writer in [&mut csv, &mut mf4, &mut only] {
-                writer
-                    .record(&frame, "can0", &TraceFilter::default())
-                    .unwrap();
+                writer.record(&frame, "can0", None).unwrap();
             }
         }
         for writer in [&mut csv, &mut mf4, &mut only] {
@@ -401,9 +401,7 @@ mod tests {
         let mut writer =
             Recorder::start(folder.path(), 1, "mf4", parser.clone(), Origin::default()).unwrap();
         let frame = CanFrame::new(0x123, &[1, 99, 0, 0, 0, 0, 0, 0]).unwrap();
-        writer
-            .record(&frame, "can0", &TraceFilter::default())
-            .unwrap();
+        writer.record(&frame, "can0", None).unwrap();
         writer.finish().unwrap();
         let mut file =
             reader::Capture::open(&writer.paths[0], &std::sync::atomic::AtomicBool::new(false))
@@ -434,9 +432,7 @@ mod tests {
                     let mut frame =
                         CanFrame::new_eff(0x10302, &[0x6f, 0x12, 0x83, 0x3a, 11, 1, 0, 0]).unwrap();
                     frame.set_timestamp(Some(stamp));
-                    recorder
-                        .record(&frame, "can0", &TraceFilter::default())
-                        .unwrap();
+                    recorder.record(&frame, "can0", None).unwrap();
                 }
                 recorder.finish().unwrap();
                 for path in &recorder.paths {
@@ -511,11 +507,13 @@ mod tests {
             let mut frame =
                 CanFrame::new_eff(0x10302, &[0x6f, 0x12, 0x83, 0x3a, 11, 1, 0, 0]).unwrap();
             frame.set_timestamp(Some(10000 + stamp * 1000));
-            recorder.record(&frame, "can0", &filter).unwrap();
+            recorder.record(&frame, "can0", Some(&filter)).unwrap();
             if stamp % 1000 == 0 {
                 let mut auxiliary = CanFrame::new(0x123, &[123, 0, 246]).unwrap();
                 auxiliary.set_timestamp(Some(10500 + stamp * 1000));
-                recorder.record(&auxiliary, "sensor °C", &filter).unwrap();
+                recorder
+                    .record(&auxiliary, "sensor °C", Some(&filter))
+                    .unwrap();
             }
         }
         recorder.flush().unwrap();
@@ -532,13 +530,13 @@ mod tests {
         .enumerate()
         {
             frame.set_timestamp(Some(7_000_000 + index as u64 * 1000));
-            recorder.record(&frame, "can0", &filter).unwrap();
+            recorder.record(&frame, "can0", Some(&filter)).unwrap();
         }
         recorder
             .record(
                 &CanFrame::new(0x456, &[0xFF]).unwrap(),
                 "can0",
-                &TraceFilter::parse("123:7FF").unwrap(),
+                Some(&TraceFilter::parse("123:7FF").unwrap()),
             )
             .unwrap();
         recorder.finish().unwrap();
@@ -620,17 +618,13 @@ mod tests {
             let mut frame =
                 CanFrame::new_eff(0x10302, &[0x6f, 0x12, 0x83, 0x3a, 11, 1, 0, 0]).unwrap();
             frame.set_timestamp(Some(stamp));
-            recorder.record(&frame, "can,\"0", &filter).unwrap();
+            recorder.record(&frame, "can,\"0", Some(&filter)).unwrap();
             recorder
-                .record(&CanFrame::new(0x123, &[0]).unwrap(), "can0", &filter)
+                .record(&CanFrame::new(0x123, &[0]).unwrap(), "can0", Some(&filter))
                 .unwrap();
         }
         recorder
-            .record(
-                &CanFrame::new(0x100, &[0; 8]).unwrap(),
-                "can0",
-                &TraceFilter::default(),
-            )
+            .record(&CanFrame::new(0x100, &[0; 8]).unwrap(), "can0", None)
             .unwrap();
         recorder.finish().unwrap();
         let raw = std::fs::read_to_string(&recorder.paths[0]).unwrap();

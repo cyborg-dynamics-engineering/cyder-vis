@@ -45,7 +45,7 @@ pub struct Page {
     pub rows: Vec<Vec<String>>,
 }
 
-pub(super) struct CaptureRow {
+pub(crate) struct CaptureRow {
     #[cfg(test)]
     pub fields: Vec<String>,
     pub signal_rows: Vec<Vec<String>>,
@@ -375,7 +375,7 @@ impl Capture {
         })
     }
 
-    pub(super) fn row(
+    pub(crate) fn row(
         &mut self,
         group: usize,
         index: u64,
@@ -1126,7 +1126,7 @@ fn f64_at(bytes: &[u8], offset: usize) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{recording::Recorder, trace_filter::TraceFilter};
+    use crate::recording::Recorder;
     use std::path::PathBuf;
     use std::sync::atomic::AtomicU64;
 
@@ -1153,9 +1153,7 @@ mod tests {
             .unwrap();
             let mut frame = CanFrame::new(0x123, &[1, 2, 3]).unwrap();
             frame.set_timestamp(Some(12345));
-            recorder
-                .record(&frame, "can0", &TraceFilter::default())
-                .unwrap();
+            recorder.record(&frame, "can0", None).unwrap();
             recorder.finish().unwrap();
             recorder.paths[0].clone()
         }
