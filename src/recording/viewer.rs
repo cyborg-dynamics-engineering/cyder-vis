@@ -1,5 +1,6 @@
 //! Read-only MF4 capture browser. The window owns a cancellable session separate
 //! from live CAN and recording. Only metadata and one page reach the GUI thread.
+mod comparison;
 mod picker;
 mod playback;
 #[cfg(test)]
@@ -93,6 +94,7 @@ impl Viewer {
 
 #[derive(Default)]
 struct Browser {
+    comparison: comparison::Comparison,
     probe: Option<crate::probe::Input>,
     playback: Option<playback::Playback>,
     seek_row: Option<usize>,
@@ -149,6 +151,7 @@ impl Browser {
             self.filters(ui);
             self.navigation(ui);
             if self.index.path.is_some() {
+                self.comparison_ui(ui);
                 if self.playback.is_some() {
                     self.playback_ui(ui);
                 } else if ui.button("Open timeline").clicked() {
@@ -222,16 +225,22 @@ impl Browser {
         };
         self.busy = None;
         match result {
+            Ok(Reply::Comparison(report)) => self.comparison.report = Some(report),
             Ok(Reply::Probe(input)) => self.probe = Some(input),
             Ok(Reply::Replay(replay)) => {
-                self.playback = Some(playback::Playback::new(replay));
-                self.show_event(0);
+                let n = self.comparison.seek.take().map_or(0, |t| replay.seek(t));
+                let mut play = playback::Playback::new(replay);
+                play.select(n);
+                self.playback = Some(play);
+                self.show_event(n);
             }
             Ok(Reply::Slice(path)) => {
                 self.status = format!("Saved time slice to {}", path.display())
             }
             Err(err) => self.fail(err),
             Ok(Reply::Indexed { index, new_file }) => {
+                self.comparison.report = None;
+                self.comparison.seek = None;
                 self.playback = None;
                 self.seek_row = None;
                 let group = if new_file {
