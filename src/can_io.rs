@@ -1,7 +1,10 @@
 //! Event-driven I/O and cyclic transmission, independent of UI refresh.
 use crosscan::{CanInterface, can::CanFrame};
 use std::{collections::BTreeMap, io, time::Duration};
-use tokio::{sync::mpsc, time::Instant};
+use tokio::{
+    sync::{mpsc, oneshot},
+    time::Instant,
+};
 
 pub enum Command {
     Send(CanFrame),
@@ -11,7 +14,6 @@ pub enum Command {
         period: Duration,
     },
     Cancel(u64),
-    Close,
 }
 
 pub enum Event {
@@ -30,15 +32,20 @@ struct CyclicFrame {
 
 pub struct CanIo {
     commands: mpsc::UnboundedReceiver<Command>,
+    stops: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
     cyclic: BTreeMap<u64, CyclicFrame>,
     maintenance: Instant,
     timer: crate::deadline_timer::DeadlineTimer,
 }
 
 impl CanIo {
-    pub fn new(commands: mpsc::UnboundedReceiver<Command>) -> Self {
+    pub fn new(
+        commands: mpsc::UnboundedReceiver<Command>,
+        stops: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
+    ) -> Self {
         Self {
             commands,
+            stops,
             cyclic: BTreeMap::new(),
             maintenance: Instant::now(),
             timer: crate::deadline_timer::DeadlineTimer::new(),
@@ -58,6 +65,16 @@ impl CanIo {
             // an idle bus immediately; no queue mutex is held across device I/O.
             let command = tokio::select! {
                 biased;
+                // An in-flight device write finishes before we get here. Stop
+                // takes priority over both queued commands and overdue deadlines.
+                stop = self.stops.recv() => {
+                    let Some(ack) = stop else { return Event::Closed };
+                    self.cyclic.clear();
+                    // Engine blocks new submissions until we acknowledge this drain.
+                    while self.commands.try_recv().is_ok() {}
+                    let _ = ack.send(());
+                    continue;
+                }
                 command = self.commands.recv() => command,
                 event = async {
                     // Fair selection keeps RX flowing even when writes take
@@ -100,7 +117,7 @@ impl CanIo {
                 Some(Command::Cancel(key)) => {
                     self.cyclic.remove(&key);
                 }
-                Some(Command::Close) | None => return Event::Closed,
+                None => return Event::Closed,
             }
         }
     }
@@ -138,13 +155,21 @@ mod tests {
 
     fn setup() -> (
         mpsc::UnboundedSender<Command>,
+        mpsc::UnboundedSender<oneshot::Sender<()>>,
         CanIo,
         mpsc::UnboundedSender<CanFrame>,
         Socket,
     ) {
         let (tx, rx) = mpsc::unbounded_channel();
+        let (stops, control) = mpsc::unbounded_channel();
         let (incoming, frames) = mpsc::unbounded_channel();
-        (tx, CanIo::new(rx), incoming, Socket { incoming: frames })
+        (
+            tx,
+            stops,
+            CanIo::new(rx, control),
+            incoming,
+            Socket { incoming: frames },
+        )
     }
 
     fn frame() -> CanFrame {
@@ -166,7 +191,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn send_and_close_wake_idle_read() {
-        let (tx, mut io, _incoming, mut socket) = setup();
+        let (tx, stops, mut io, _incoming, mut socket) = setup();
         assert!(matches!(io.next(&mut socket).await, Event::Maintenance));
         let start = Instant::now();
         let sender = tx.clone();
@@ -178,15 +203,53 @@ mod tests {
         assert_eq!(start.elapsed(), Duration::from_millis(2));
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(2)).await;
-            tx.send(Command::Close).unwrap();
+            drop(stops);
         });
         assert!(matches!(io.next(&mut socket).await, Event::Closed));
         assert_eq!(start.elapsed(), Duration::from_millis(4));
     }
 
     #[tokio::test(start_paused = true)]
+    async fn stop_preempts_backlog_and_expired_deadlines_and_keeps_rx_open() {
+        let (tx, stops, mut io, incoming, mut socket) = setup();
+        for key in 1..=2 {
+            tx.send(Command::Schedule {
+                key,
+                frame: frame(),
+                period: Duration::from_millis(5),
+            })
+            .unwrap();
+        }
+        sent(&mut io, &mut socket).await;
+        sent(&mut io, &mut socket).await;
+        tokio::time::advance(Duration::from_millis(50)).await;
+        for key in 3..500 {
+            tx.send(Command::Send(frame())).unwrap();
+            tx.send(Command::Schedule {
+                key,
+                frame: frame(),
+                period: Duration::from_millis(1),
+            })
+            .unwrap();
+        }
+        let (ack, mut stopped) = oneshot::channel();
+        stops.send(ack).unwrap();
+        assert!(matches!(io.next(&mut socket).await, Event::Maintenance));
+        stopped.try_recv().unwrap();
+        assert!(io.cyclic.is_empty() && io.commands.is_empty());
+        incoming.send(frame()).unwrap();
+        assert!(matches!(io.next(&mut socket).await, Event::Received(Ok(_))));
+        assert!(matches!(io.next(&mut socket).await, Event::Maintenance));
+        tx.send(Command::Send(frame())).unwrap();
+        sent(&mut io, &mut socket).await;
+        tx.send(Command::Send(frame())).unwrap();
+        drop(stops);
+        assert!(matches!(io.next(&mut socket).await, Event::Closed));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn cadence_skips_missed_slots_and_cancels_by_row() {
-        let (tx, mut io, _incoming, mut socket) = setup();
+        let (tx, _stops, mut io, _incoming, mut socket) = setup();
         tx.send(Command::Schedule {
             key: 1,
             frame: frame(),
@@ -222,7 +285,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn busy_receive_does_not_starve_transmit_or_maintenance() {
-        let (tx, mut io, incoming, mut socket) = setup();
+        let (tx, _stops, mut io, incoming, mut socket) = setup();
         tx.send(Command::Schedule {
             key: 1,
             frame: frame(),

@@ -298,6 +298,9 @@ impl App {
                             self.tab = tab;
                         }
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.tx.controls(ui, &mut self.engine);
+                    });
                 });
                 ui.add_space(4.);
                 match self.tab {

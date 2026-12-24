@@ -57,7 +57,6 @@ struct Row {
     definition: Option<MessageDefinition>,
     fields: Vec<String>,
     obsolete: bool,
-    armed_on: Option<String>,
     scheduled: Option<u64>,
 }
 
@@ -72,7 +71,6 @@ impl Row {
             definition,
             fields: Vec::new(),
             obsolete: false,
-            armed_on: None,
             scheduled: None,
         };
         if let Some(m) = &row.definition {
@@ -133,14 +131,12 @@ impl Row {
             period: Duration::from_millis(ms),
         })?;
         self.scheduled = Some(engine.generation);
-        self.armed_on = engine.connected().map(str::to_owned);
         Ok(())
     }
     fn stop(&mut self, engine: &Engine) {
         if self.scheduled.take() == Some(engine.generation) {
             let _ = engine.send(Command::Cancel(self.key));
         }
-        self.armed_on = None;
     }
 }
 
@@ -221,25 +217,46 @@ impl Transmit {
                 }
             }
         }
+        // Only a deliberate Send can arm a row. Names can be reused, and a
+        // disconnect/reconnect may happen entirely between two UI frames.
+        let session = engine.connected().map(|_| engine.generation);
         for row in &mut self.rows {
-            if row.armed_on.is_none() {
-                continue;
-            }
-            if engine.connected().is_none() {
+            if row.scheduled != session || engine.tx_stopping() {
                 row.scheduled = None;
-                continue;
             }
-            // Resuming a cyclic row on a different bus could actuate a different device.
-            if row.armed_on.as_deref() != engine.connected() {
-                row.stop(engine);
-                continue;
-            }
-            if row.scheduled != Some(engine.generation)
-                && let Err(e) = row.start(engine)
-            {
-                row.stop(engine);
-                engine.error(e);
-            }
+        }
+    }
+    pub fn active_count(&self) -> usize {
+        self.rows
+            .iter()
+            .filter(|row| row.scheduled.is_some())
+            .count()
+    }
+    pub fn stop_all(&mut self, engine: &mut Engine) {
+        engine.stop_all_tx();
+        for row in &mut self.rows {
+            row.scheduled = None;
+        }
+    }
+    pub fn controls(&mut self, ui: &mut Ui, engine: &mut Engine) {
+        let stopping = engine.tx_stopping();
+        let active = self.active_count();
+        let button = Button::new(
+            egui::RichText::new("Stop All TX")
+                .strong()
+                .color(ui.visuals().error_fg_color),
+        );
+        if ui.add_enabled(engine.connected().is_some() && !stopping, button)
+            .on_hover_text("Stop CyderVis sends and clear queued work. This application TX lock does not enable controller listen-only mode.")
+            .on_disabled_hover_text("Application TX only. The controller may still acknowledge frames.")
+            .clicked() {
+            self.stop_all(engine);
+        }
+        ui.add_space(5.);
+        if stopping {
+            ui.label("Stopping TX…");
+        } else {
+            ui.label(format!("{active} cyclic"));
         }
     }
     pub fn windows(&mut self, ctx: &Context) {
@@ -342,19 +359,23 @@ impl Transmit {
                                 row.stop(engine);
                                 remove = Some(index);
                             }
-                            let mut checked = row.armed_on.is_some();
+                            let mut checked = row.scheduled.is_some();
                             if ui
                                 .add_enabled(
-                                    !row.obsolete && (engine.connected().is_some() || checked),
+                                    !row.obsolete
+                                        && engine.connected().is_some()
+                                        && !engine.tx_stopping(),
                                     egui::Checkbox::without_text(&mut checked),
                                 )
                                 .on_disabled_hover_text(if row.obsolete {
                                     "DBC changed. Add a new row."
+                                } else if engine.tx_stopping() {
+                                    "Waiting for the scheduler to stop."
                                 } else {
                                     "Connect before sending."
                                 })
-                                .on_hover_text(if checked && engine.connected().is_none() {
-                                    "Paused. Reconnecting to this interface resumes cyclic sending."
+                                .on_hover_text(if checked {
+                                    "Stop this row"
                                 } else {
                                     "Send this frame"
                                 })
@@ -368,7 +389,7 @@ impl Transmit {
                                     row.stop(engine);
                                 }
                             }
-                            let enabled = row.armed_on.is_none() && !row.obsolete;
+                            let enabled = row.scheduled.is_none() && !row.obsolete;
                             let raw = row.definition.is_none();
                             let mut field =
                                 |ui: &mut Ui,
@@ -442,7 +463,7 @@ impl Transmit {
             for step in 1..=len {
                 let target = &self.rows[(index + if up { len - step } else { step }) % len];
                 if !target.obsolete
-                    && target.armed_on.is_none()
+                    && target.scheduled.is_none()
                     && (col == 0
                         || target.definition.is_none() && col <= 2
                         || col >= 2 && col - 2 < target.fields.len())
