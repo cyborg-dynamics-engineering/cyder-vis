@@ -28,6 +28,10 @@ pub struct Viewer {
 }
 
 impl Viewer {
+    pub fn busy(&self) -> bool {
+        self.state.lock().as_ref().is_some_and(Browser::locked)
+    }
+
     pub fn open(&mut self, ctx: &Context) {
         let mut state = self.state.lock();
         if let Some(browser) = state.as_ref() {

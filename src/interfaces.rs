@@ -27,6 +27,11 @@ pub struct Interfaces {
 }
 
 impl Interfaces {
+    pub fn managing_bus(&self) -> bool {
+        let panel = self.state.lock();
+        panel.manager.has_servers() || panel.manager.busy() || panel.starting.is_some()
+    }
+
     pub fn tick(&mut self, ctx: &Context, engine: &mut Engine, visible: bool) {
         self.state.lock().tick(ctx, engine, visible);
     }
@@ -187,7 +192,7 @@ impl Panel {
                     nickname => nickname,
                 };
                 name = service_name(display_name, &adapter.identity, &occupied);
-                let directory = preferences::directory()?;
+                let directory = crate::local_data::directory()?;
                 std::fs::create_dir_all(&directory)
                     .map_err(|err| format!("Cannot create {}. {err}", directory.display()))?;
                 log = directory.join(format!("canserver_{name}.log"));
@@ -276,13 +281,13 @@ impl Panel {
                     .spacing([16., 4.])
                     .show(ui, |ui| {
                         for (label, w) in [
-                            ("INTERFACE", width),
-                            ("BITRATE", 115.),
-                            ("BUS LOAD", 80.),
-                            ("CONNECTION", 100.),
-                            ("ACTIONS", 70.),
+                            ("Interface", width),
+                            ("Bitrate", 115.),
+                            ("Bus load", 80.),
+                            ("Connection", 100.),
+                            ("Actions", 70.),
                         ] {
-                            let text = RichText::new(label).small().strong().weak();
+                            let text = RichText::new(label).strong();
                             ui.add_sized([w, 25.], Label::new(text).halign(Align::Min));
                         }
                         ui.end_row();

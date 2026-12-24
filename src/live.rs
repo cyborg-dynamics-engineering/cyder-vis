@@ -190,21 +190,21 @@ impl Live {
         let heading = |ui: &mut Ui, this: &mut Self| {
             ui.horizontal(|ui| {
                 let heads = [
-                    "TIME (s)",
+                    "Time (s)",
                     if this.period {
-                        "PERIOD (ms)"
+                        "Period (ms)"
                     } else {
-                        "FREQ (Hz)"
+                        "Frequency (Hz)"
                     },
                     "CAN ID",
-                    "MESSAGE",
-                    "DATA / SIGNALS",
+                    "Message",
+                    "Data / signals",
                 ];
                 for (index, name) in heads.iter().enumerate() {
                     cell(
                         ui,
                         WIDTHS.get(index).copied().unwrap_or(164.),
-                        RichText::new(*name).small().strong().weak(),
+                        RichText::new(*name).strong(),
                     )
                     .interact(Sense::click())
                     .on_hover_text("Right-click for display formats")

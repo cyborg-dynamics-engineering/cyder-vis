@@ -37,7 +37,7 @@ impl Popup {
         Self { key, size, minimum }
     }
 
-    fn id(self) -> ViewportId {
+    pub fn id(self) -> ViewportId {
         ViewportId::from_hash_of(self.key)
     }
 

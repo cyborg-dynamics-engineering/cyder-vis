@@ -4,6 +4,37 @@
 - [Getting Started on Windows](getting_started_windows.md)
 - [Getting Started on Linux](getting_started_linux.md)
 
+## Title bar
+
+The title bar shows **Disconnected** until you connect to a CAN interface.
+When connected, hover over the interface name to see the full name, bitrate
+and bus load when available. Use **Disconnect** to end the connection or
+**Stop recording** to finish a capture while staying connected.
+
+- Open the three-line **Main menu** beside the app icon for **DBC settings**, file controls, **Open DBC tool…** and **MF4 viewer**.
+- **Report an issue** opens the GitHub issue form in your browser. In a narrow window, look in the **Main menu**.
+- Select **?** for **About CyderVis**. Use **Copy diagnostic information** to copy the version, platform and build commit when available. **Attribution**, **Fonts** and **Libraries** let you browse the credits and licences offline.
+
+To use the operating system's window frame, set `CYDERVIS_TITLEBAR=system` before launching CyderVis.
+
+## Updating CyderVis
+
+Click the version number at the top right to open **CyderVis updates**.
+The running version's release notes are available offline. For a fresh check,
+click **Check now** or choose **Main menu → Check for updates…**.
+
+Signed portable builds check GitHub at startup and daily while open. The
+version button highlights when a newer stable release is available. Clear
+**Check for updates automatically** to use manual checks only.
+
+1. Review the release notes. **Remind me later** hides the alert for three days. **Skip this version** hides it until a newer version arrives.
+2. Choose **Update now** to download the matching executable. CyderVis verifies its signature before replacing the installed copy. If this option is unavailable, use **View release on GitHub** or your usual installation method.
+3. Choose **Restart now** or reopen CyderVis later. First stop recording, disconnect, finish MF4 and interface operations, and save or discard DBC edits. On Windows, stop any CAN servers started by CyderVis. Restarting clears receive history and unsaved transmit rows.
+
+Source builds without a release key and managed installations support manual
+checks. Administrators can set `CYDERVIS_MANAGED=1` before launch to disable
+background checks and in-app installation.
+
 ## Working with separate windows
 
 The DBC editor, MF4 viewer, interface setup, message filters, DBC message
@@ -23,7 +54,7 @@ discarding unsaved changes, including when you close CyderVis.
 
 If other devices are active on the bus, incoming CAN frames will begin streaming into CyderVis and appear in the viewing table.
 
-Disconnecting freezes the last received values. Drag the divider above the tabs to resize the receive table. The screenshots in this guide use simulated IMU frames.
+Disconnecting freezes the last received values. Drag the divider along the top edge of the tabs to resize the receive table. The screenshots in this guide use simulated IMU frames.
 
 ![CyderVis Streaming](images/cydervis_streaming.png)
 
@@ -188,8 +219,8 @@ tooltip and become available again after the other interface releases them.
 
 On the Trace tab, choose a recording folder, **Raw frames**, **Decoded signals**
 or **Raw + decoded**, and the **CSV / MF4 radio toggle** (MF4 is selected by default). Connect to the CAN bus,
-then select **Start recording**. **Stop recording**, pausing the connection and
-closing the application finalize the files. Wait for finalization before opening
+then select **Start recording**. Stopping a recording, disconnecting or closing
+the application finalizes the files. Wait for finalization before opening
 an MF4 file. Both modes create separate raw and decoded files with unique names.
 The controls show their paths; existing recordings are never overwritten.
 
@@ -247,7 +278,7 @@ capture. Stop recording or close CyderVis normally to save the final chunk.
 
 ## Viewing a saved MF4 capture
 
-Select **MF4 viewer** at the right of the tab bar, then **Open MF4…** inside the viewer.
+Choose **Main menu → MF4 viewer**, then **Open MF4…** inside the viewer.
 Choose a channel group to browse raw CAN frames or recorded signal values with
 their units. **Previous**, **Next**, and the page number let you navigate the
 entire group. Select a row and use **Copy row** to copy its values. Times are

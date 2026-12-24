@@ -1,3 +1,6 @@
+mod about;
+mod titlebar;
+
 use crate::{
     dbc_filter::Selection,
     dbc_tool::Editor,
@@ -8,10 +11,11 @@ use crate::{
     recording::viewer::{MessagePicker, Viewer},
     timestamps::Epoch,
     transmit::Transmit,
+    updates::Updates,
 };
 use egui::{
-    Align, Button, Color32, Context, Frame, Layout, RichText, ScrollArea, Stroke, TextEdit, Ui,
-    ViewportCommand, vec2,
+    Button, Color32, Context, Frame, RichText, ScrollArea, Stroke, TextEdit, Ui, ViewportCommand,
+    vec2,
 };
 use std::{fmt::Write, path::PathBuf, time::Duration};
 
@@ -23,7 +27,9 @@ pub fn run() -> eframe::Result {
     // surface. As in JacaPlan, child windows inherit this renderer setting.
     let wayland = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
     let options = eframe::NativeOptions {
-        viewport: popup::viewport([1280., 800.], [760., 560.]).with_title("CyderVis"),
+        viewport: titlebar::viewport(
+            popup::viewport([1280., 800.], [760., 560.]).with_title("CyderVis"),
+        ),
         vsync: !wayland,
         ..Default::default()
     };
@@ -31,7 +37,12 @@ pub fn run() -> eframe::Result {
         "CyderVis",
         options,
         Box::new(|cc| {
-            let app = App::new(&cc.egui_ctx)?;
+            #[cfg(windows)]
+            titlebar::install(cc);
+            let app = App {
+                updates: Updates::local(),
+                ..App::new(&cc.egui_ctx)?
+            };
             #[cfg(target_os = "linux")]
             let app = App {
                 _clipboard: popup::clipboard::install(cc),
@@ -78,8 +89,44 @@ enum Tab {
     Trace,
 }
 
+fn tab_bar(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
+    let row = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.;
+        // Keep the baseline fixed on hover and while pressing a tab.
+        ui.visuals_mut().widgets.hovered.expansion = 0.;
+        ui.visuals_mut().widgets.active.expansion = 0.;
+        contents(ui);
+    });
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        row.response.rect.bottom(),
+        ui.visuals().widgets.noninteractive.bg_stroke,
+    );
+}
+
+fn tab_button(ui: &mut Ui, label: &str, selected: bool, width: f32) -> bool {
+    let mut text = RichText::new(label).strong();
+    if selected {
+        text = text.color(ACCENT);
+    }
+    ui.add(
+        Button::new(text)
+            .selected(selected)
+            .min_size(vec2(width, 28.))
+            .corner_radius(egui::CornerRadius {
+                nw: 5,
+                ne: 5,
+                sw: 0,
+                se: 0,
+            }),
+    )
+    .clicked()
+}
+
 struct App {
     engine: Engine,
+    about: about::About,
+    updates: Updates,
     interfaces: Interfaces,
     live: Live,
     tx: Transmit,
@@ -108,10 +155,12 @@ impl App {
                 [image.width() as usize, image.height() as usize],
                 &image,
             ),
-            Default::default(),
+            egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)),
         );
         Ok(Self {
             engine: Engine::new()?,
+            about: about::About::default(),
+            updates: Updates::default(),
             interfaces: Interfaces::default(),
             live: Live::default(),
             tx: Transmit::default(),
@@ -129,128 +178,70 @@ impl App {
         })
     }
 
-    fn header(&mut self, ctx: &Context) {
+    fn dbc_actions(&mut self, ui: &mut Ui) {
         let engine = &mut self.engine;
-        egui::TopBottomPanel::top("status")
-            .frame(
-                Frame::new()
-                    .fill(BAR)
-                    .inner_margin(egui::Margin::symmetric(16, 9)),
+        let can_change = engine.connected().is_none() && self.picker.is_none();
+        let hint = if self.picker.is_some() {
+            "Finish filtering before changing the database."
+        } else {
+            "Disconnect before changing the database."
+        };
+        if ui
+            .add_enabled(can_change, Button::new("Load DBC file…"))
+            .on_disabled_hover_text(hint)
+            .clicked()
+        {
+            let directory = engine
+                .dbc_path
+                .as_ref()
+                .and_then(|p| p.parent())
+                .map(PathBuf::from)
+                .unwrap_or_else(home);
+            if let Some(path) = rfd::FileDialog::new()
+                .set_directory(directory)
+                .add_filter("CAN database", &["dbc"])
+                .pick_file()
+                && let Err(e) = engine.load_dbc(Some(path))
+            {
+                engine.error(e);
+            }
+        }
+        if ui
+            .add_enabled(
+                can_change && engine.dbc_path.is_some(),
+                Button::new("Clear DBC"),
             )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.image((self.icon.id(), vec2(29., 29.)));
-                    ui.label(RichText::new("CyderVis").size(19.).strong());
-                    ui.separator();
-                    if let Some(name) = engine.connected() {
-                        ui.colored_label(ACCENT, "●");
-                        ui.add(egui::Label::new(RichText::new(name).strong()).truncate())
-                            .on_hover_text(name);
-                        if engine.bitrate != 0 {
-                            ui.label(format!("{} kbit/s", engine.bitrate / 1000));
-                        }
-                        if let Some(load) = engine.load {
-                            ui.label(format!("{load:.1}% load"));
-                        }
-                    } else {
-                        ui.weak("○  Disconnected");
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if engine.connected().is_some() && ui.button("Disconnect").clicked() {
-                            engine.disconnect();
-                        }
-                        if engine.recording {
-                            if ui
-                                .button(
-                                    RichText::new("●  Stop recording")
-                                        .color(ui.visuals().error_fg_color),
-                                )
-                                .clicked()
-                                && let Err(e) = engine.stop_recording()
-                            {
-                                engine.error(e);
-                            }
-                        } else if let Some(path) = &engine.dbc_path {
-                            if ui
-                                .button(path.file_name().unwrap_or_default().to_string_lossy())
-                                .on_hover_text(path.display().to_string())
-                                .clicked()
-                            {
-                                self.tab = Tab::Dbc;
-                            }
-                        } else if ui
-                            .button("DBC settings")
-                            .on_hover_text("Open the DBC tab")
-                            .clicked()
-                        {
-                            self.tab = Tab::Dbc;
-                        }
-                    });
-                });
-            });
+            .on_disabled_hover_text(hint)
+            .clicked()
+            && let Err(e) = engine.load_dbc(None)
+        {
+            engine.error(e);
+        }
+        if ui
+            .add_enabled(engine.dbc_path.is_some(), Button::new("Filter…"))
+            .clicked()
+            && let Some(dbc) = engine.parser.dbc()
+        {
+            if let Some(picker) = &self.picker {
+                picker.focus(ui.ctx());
+            } else {
+                let selection = engine.selection();
+                self.picker = Some(MessagePicker::new(
+                    dbc.messages.iter().map(|m| m.name.clone()),
+                    selection.messages.as_ref(),
+                    selection.non_decoded,
+                ));
+            }
+        }
     }
 
     fn dbc(&mut self, ui: &mut Ui) {
-        let engine = &mut self.engine;
         ScrollArea::vertical()
             .id_salt("dbc settings")
             .show(ui, |ui| {
                 ui.heading("Live decoding");
-                let can_change = engine.connected().is_none() && self.picker.is_none();
-                let hint = if self.picker.is_some() {
-                    "Finish filtering before changing the database."
-                } else {
-                    "Disconnect before changing the database."
-                };
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add_enabled(can_change, Button::new("Load DBC file…"))
-                        .on_disabled_hover_text(hint)
-                        .clicked()
-                    {
-                        let directory = engine
-                            .dbc_path
-                            .as_ref()
-                            .and_then(|p| p.parent())
-                            .map(PathBuf::from)
-                            .unwrap_or_else(home);
-                        if let Some(path) = rfd::FileDialog::new()
-                            .set_directory(directory)
-                            .add_filter("CAN database", &["dbc"])
-                            .pick_file()
-                            && let Err(e) = engine.load_dbc(Some(path))
-                        {
-                            engine.error(e);
-                        }
-                    }
-                    if ui
-                        .add_enabled(
-                            can_change && engine.dbc_path.is_some(),
-                            Button::new("Clear DBC"),
-                        )
-                        .on_disabled_hover_text(hint)
-                        .clicked()
-                        && let Err(e) = engine.load_dbc(None)
-                    {
-                        engine.error(e);
-                    }
-                    if ui
-                        .add_enabled(engine.dbc_path.is_some(), Button::new("Filter…"))
-                        .clicked()
-                        && let Some(dbc) = engine.parser.dbc()
-                    {
-                        if let Some(picker) = &self.picker {
-                            picker.focus(ui.ctx());
-                        } else {
-                            let selection = engine.selection();
-                            self.picker = Some(MessagePicker::new(
-                                dbc.messages.iter().map(|m| m.name.clone()),
-                                selection.messages.as_ref(),
-                                selection.non_decoded,
-                            ));
-                        }
-                    }
-                });
+                ui.horizontal_wrapped(|ui| self.dbc_actions(ui));
+                let engine = &self.engine;
                 if let (Some(path), Some(dbc)) = (&engine.dbc_path, engine.parser.dbc()) {
                     ui.label(path.display().to_string());
                     let selection = engine.selection();
@@ -295,7 +286,7 @@ impl App {
             )
             .show(ctx, |ui| {
                 ui.set_min_height(ui.available_height());
-                ui.horizontal(|ui| {
+                tab_bar(ui, |ui| {
                     for (tab, title) in [
                         (Tab::Interface, "Interface"),
                         (Tab::Plot, "Plot"),
@@ -303,25 +294,11 @@ impl App {
                         (Tab::Dbc, "DBC"),
                         (Tab::Trace, "Trace"),
                     ] {
-                        let active = self.tab == tab;
-                        let mut text = RichText::new(title).strong();
-                        if active {
-                            text = text.color(ACCENT);
-                        }
-                        if ui
-                            .add_sized([94., 28.], Button::selectable(active, text))
-                            .clicked()
-                        {
+                        if tab_button(ui, title, self.tab == tab, 94.) {
                             self.tab = tab;
                         }
                     }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("MF4 viewer").clicked() {
-                            self.viewer.open(ui.ctx());
-                        }
-                    });
                 });
-                ui.separator();
                 ui.add_space(4.);
                 match self.tab {
                     Tab::Interface => self.interfaces.ui(ui, &mut self.engine),
@@ -342,7 +319,33 @@ impl App {
             });
     }
 
+    fn restart_blocker(&self) -> Option<&'static str> {
+        if self.engine.recording || self.engine.connected().is_some() {
+            Some("Stop recording and disconnect from CAN before restarting.")
+        } else if self.editor.is_dirty() || self.confirm_exit.is_some() {
+            Some("Save or discard your DBC edits before restarting.")
+        } else if self.viewer.busy() {
+            Some("Finish the current MF4 operation before restarting.")
+        } else if self.interfaces.managing_bus() {
+            Some(
+                "Finish interface setup and stop any interfaces started by CyderVis before restarting.",
+            )
+        } else {
+            None
+        }
+    }
+
     fn dialogs(&mut self, ctx: &Context) {
+        self.about.show(ctx);
+        if self.updates.is_open()
+            && let Some(exe) = self.updates.show(ctx, self.restart_blocker())
+            && self.restart_blocker().is_none()
+        {
+            match std::process::Command::new(exe).spawn() {
+                Ok(_) => ctx.send_viewport_cmd(ViewportCommand::Close),
+                Err(_) => self.updates.restart_failed(ctx),
+            }
+        }
         self.interfaces.window(ctx, &mut self.engine);
         self.viewer.show(ctx);
         self.tx.windows(ctx);
@@ -402,7 +405,12 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
+        titlebar::resize_input(ctx, input);
+    }
+
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.updates.tick(ctx);
         self.engine.tick();
         self.interfaces
             .tick(ctx, &mut self.engine, self.tab == Tab::Interface);
@@ -410,6 +418,7 @@ impl eframe::App for App {
         self.live.update(&mut self.engine);
         self.panels(ctx);
         self.dialogs(ctx);
+        titlebar::resize_cursor(ctx);
         if self.engine.connected().is_some() {
             ctx.request_repaint_after(Duration::from_millis(33));
         }

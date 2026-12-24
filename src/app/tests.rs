@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::Sample;
-use crate::popup::testing::{button_pos, child_frame, press};
+use crate::popup::testing::{button_pos, child_frame, pointer_input, press};
 use crosscan::can::CanFrame;
 use egui::{Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape};
 
@@ -66,6 +66,19 @@ impl Desktop {
     fn click(&mut self, label: &str) {
         self.press(label, PointerButton::Primary);
     }
+    fn open_menu(&mut self) {
+        let pos = self
+            .ctx
+            .read_response(egui::Id::new("main-menu"))
+            .unwrap()
+            .rect
+            .center();
+        self.frame(vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            self.frame(pointer_input(pos, pressed));
+        }
+        self.frame(vec![]);
+    }
     fn decoded(&mut self) {
         let engine = &mut self.app.engine;
         engine.load_dbc(Some("tests/transmit.dbc".into())).unwrap();
@@ -77,6 +90,117 @@ impl Desktop {
         });
         engine.history.push_back(frame);
         engine.received = 1;
+    }
+}
+
+#[test]
+fn compact_header_keeps_status_and_actions_visible_and_opens_dbc_settings() {
+    let mut d = Desktop::new();
+    d.size = vec2(760., 560.);
+    d.frame(vec![]);
+    let menu = d
+        .ctx
+        .read_response(egui::Id::new("main-menu"))
+        .unwrap()
+        .rect;
+    let mut previous = menu;
+    for label in [
+        "Disconnected",
+        "Report an issue",
+        "?",
+        crate::updates::VERSION,
+    ] {
+        let rect = d.locate(label);
+        assert!(rect.left() > previous.right() && rect.bottom() <= 36.);
+        previous = rect;
+    }
+    let report = press("Report an issue", |events| d.frame(events));
+    assert!(report.platform_output.commands.iter().any(|cmd| matches!(
+        cmd, egui::OutputCommand::OpenUrl(link)
+            if link.url == "https://github.com/cyborg-dynamics-engineering/cyder-vis/issues/new"
+    )));
+    d.open_menu();
+    d.locate("Load DBC file…");
+    d.locate("Check for updates…");
+    d.click("DBC settings");
+    assert!(d.app.tab == Tab::Dbc);
+    d.locate("Live decoding");
+}
+
+#[test]
+fn mf4_viewer_opens_from_the_menu_without_switching_tabs() {
+    let mut d = Desktop::new();
+    d.ctx.set_embed_viewports(false);
+    d.click("Plot");
+    let has_viewer_button = |frame: &FullOutput| {
+        frame
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == "MF4 viewer"))
+    };
+    assert!(!has_viewer_button(&d.frame(vec![])));
+    d.open_menu();
+    d.click("MF4 viewer");
+    let root = d.frame(vec![]);
+    assert!(d.app.tab == Tab::Plot);
+    assert!(!has_viewer_button(&root));
+    let viewer = egui::ViewportId::from_hash_of("mf4-viewer");
+    button_pos(
+        &child_frame(&d.ctx, &root, viewer, vec![], false),
+        "Open MF4…",
+    );
+}
+
+#[test]
+fn about_and_updates_open_as_separate_windows_from_the_title_bar() {
+    let mut d = Desktop::new();
+    d.ctx.set_embed_viewports(false);
+    d.click("?");
+    let root = d.frame(vec![]);
+    let about = egui::ViewportId::from_hash_of("about-cydervis");
+    press("Fonts", |events| {
+        child_frame(&d.ctx, &root, about, events, false)
+    });
+    let fonts = child_frame(&d.ctx, &root, about, vec![], false);
+    button_pos(&fonts, "Ubuntu Light");
+    d.click(crate::updates::VERSION);
+    let root = d.frame(vec![]);
+    let updates = egui::ViewportId::from_hash_of("software-updates");
+    let window = child_frame(&d.ctx, &root, updates, vec![], false);
+    button_pos(&window, "Check now");
+    child_frame(&d.ctx, &root, updates, vec![], true);
+    let root = d.frame(vec![]);
+    assert!(!root.viewport_output.contains_key(&updates));
+    assert!(root.viewport_output.contains_key(&about));
+}
+
+#[test]
+fn tool_tabs_touch_the_divider_with_square_bottom_corners() {
+    let mut d = Desktop::new();
+    let pos = d.locate("Plot").center();
+    for events in [
+        vec![],
+        vec![Event::PointerMoved(pos)],
+        pointer_input(pos, true),
+    ] {
+        let frame = d.frame(events);
+        for name in ["Interface", "Plot", "Transmit", "DBC", "Trace"] {
+            let center = button_pos(&frame, name);
+            let tab = frame
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    Shape::Rect(r) if r.rect.contains(center) && r.rect.width() == 94. => Some(r),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!((tab.corner_radius.sw, tab.corner_radius.se), (0, 0));
+            assert!(tab.corner_radius.nw > 0 && tab.corner_radius.ne > 0);
+            assert!(frame.shapes.iter().any(|shape| matches!(
+                shape.shape, Shape::LineSegment { points: [a, b], .. }
+                    if a.y == tab.rect.bottom() && b.y == a.y && a.x <= center.x && b.x >= center.x
+            )));
+        }
     }
 }
 
@@ -117,10 +241,46 @@ fn table_virtualizes_rows_and_keeps_the_tool_panel_stable() {
     d.locate("Float32 calculator");
     d.click("Plot");
     assert!((d.locate("Plot").top() - tabs.top()).abs() < 2.);
-    d.press("TIME (s)", PointerButton::Secondary);
+    d.press("Time (s)", PointerButton::Secondary);
     d.click("Period (ms)");
-    d.locate("PERIOD (ms)");
+    d.locate("Period (ms)");
     assert_eq!(d.app.engine.rows.len(), 200);
+}
+
+#[test]
+fn table_headers_use_the_receive_font_and_fit_on_one_line() {
+    let mut d = Desktop::new();
+    d.size = vec2(760., 560.);
+    d.decoded();
+    d.frame(vec![]);
+    let frame = d.frame(vec![]);
+    let heading = |name: &str| {
+        frame
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == name => Some(t),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("Missing table heading {name:?}"))
+    };
+    let receive = &heading("Receive").galley.job.sections[0].format.font_id;
+    for name in [
+        "Time (s)",
+        "Frequency (Hz)",
+        "CAN ID",
+        "Message",
+        "Data / signals",
+        "Bitrate",
+        "Bus load",
+        "Connection",
+        "Actions",
+    ] {
+        let text = &heading(name).galley;
+        assert_eq!(&text.job.sections[0].format.font_id, receive);
+        assert_eq!(text.rows.len(), 1, "{name}");
+        assert!(!text.elided, "{name}");
+    }
 }
 
 #[test]
@@ -201,6 +361,7 @@ fn dismissing_native_exit_confirmation_keeps_the_dirty_editor_open() {
         child_frame(&d.ctx, &root, editor, events, false)
     });
     assert!(d.app.editor.is_dirty());
+    assert!(d.app.restart_blocker().is_some());
     let mut close = RawInput::default();
     close
         .viewports

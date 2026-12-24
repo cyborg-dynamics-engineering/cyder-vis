@@ -19,8 +19,10 @@ mod app;
 mod engine;
 mod interfaces;
 mod live;
+mod local_data;
 mod popup;
 mod transmit;
+mod updates;
 
 pub use app::run;
 use crosscan::can::CanFrame;

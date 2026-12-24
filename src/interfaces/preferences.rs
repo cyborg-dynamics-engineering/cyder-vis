@@ -3,30 +3,11 @@ use crate::{adapter_discovery::Adapter, interface_registry::RunningInterface};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    env, fs, io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
-fn data_root() -> Result<PathBuf, String> {
-    let root = if cfg!(windows) {
-        env::var_os("APPDATA").map(PathBuf::from)
-    } else {
-        env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| env::var_os("HOME").map(|home| Path::new(&home).join(".local/share")))
-    };
-    root.filter(|path| path.is_absolute())
-        .ok_or_else(|| "Cannot determine the user data directory.".into())
-}
-
-pub(super) fn directory() -> Result<PathBuf, String> {
-    Ok(data_root()?.join(if cfg!(windows) {
-        "CyderVis"
-    } else {
-        "cydervis"
-    }))
-}
+use crate::local_data::{data_root, directory};
 
 #[derive(Default, Clone, Deserialize, Serialize)]
 #[serde(default)]
