@@ -8,6 +8,7 @@ mod deadline_timer;
 mod frame;
 mod frequency;
 mod health;
+mod incident;
 mod interface_manager;
 mod interface_registry;
 mod recording;

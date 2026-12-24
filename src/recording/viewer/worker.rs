@@ -43,6 +43,7 @@ impl Command {
 
 #[derive(Default)]
 pub(super) struct Index {
+    pub incident: Option<crate::incident::Info>,
     pub path: Option<PathBuf>,
     pub dbc: Option<PathBuf>,
     pub filter: FilterSpec,
@@ -167,6 +168,7 @@ impl Session {
         }
         Ok(Reply::Indexed {
             index: Box::new(Index {
+                incident: self.source.as_deref().and_then(crate::incident::Info::read),
                 path: self.source.clone(),
                 dbc: self.dbc.clone(),
                 filter,

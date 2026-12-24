@@ -3,6 +3,8 @@ use crate::live::Live;
 use crate::recording::{reader, session::log_path};
 use std::sync::atomic::AtomicBool;
 
+mod incidents;
+
 fn stamp(mut frame: CanFrame, us: u64) -> CanFrame {
     frame.set_timestamp(Some(us));
     frame

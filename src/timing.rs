@@ -203,6 +203,7 @@ pub struct Snapshot {
     pub connected: bool,
     pub rows: BTreeMap<Id, Stats>,
     pub events: VecDeque<Event>,
+    pub event_count: u64,
 }
 
 impl Snapshot {
@@ -212,6 +213,7 @@ impl Snapshot {
             .map(|s| s.status(self.now, self.connected))
     }
     fn push(&mut self, event: Event) {
+        self.event_count += 1;
         if self.events.len() >= 256 {
             self.events.pop_front();
         }
@@ -295,7 +297,7 @@ impl Timing {
         Ok(())
     }
     pub fn coverage(&mut self, health: Health) {
-        let down = matches!(health.latest.bus, Some("bus-off" | "stopped" | "sleeping"));
+        let down = health.latest.bus_down();
         if self.loss != health.lost() || (down && !self.bus_down) {
             for stats in self.view.rows.values_mut() {
                 stats.gap = true;
@@ -304,6 +306,18 @@ impl Timing {
         }
         self.loss = health.lost();
         self.bus_down = down;
+    }
+    // Check the armed ID before unrelated traffic evicts any prehistory.
+    pub fn check_one(&mut self, id: Id, now: u64) {
+        if self.view.connected
+            && let Some(at) = self.view.rows.get_mut(&id).and_then(|s| s.check(now))
+        {
+            self.view.push(Event {
+                at,
+                id,
+                change: Change::Timeout,
+            });
+        }
     }
     pub fn advance(&mut self, now: u64) {
         if !self.view.connected {

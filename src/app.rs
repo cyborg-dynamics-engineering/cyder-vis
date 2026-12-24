@@ -1,5 +1,6 @@
 mod about;
 mod titlebar;
+mod triggers;
 
 use crate::{
     dbc_filter::Selection,
@@ -439,6 +440,7 @@ fn home() -> PathBuf {
 }
 
 struct Trace {
+    triggers: crate::incident::Config,
     directory: String,
     mode: i32,
     mf4: bool,
@@ -453,6 +455,7 @@ impl Trace {
     fn new() -> Self {
         Self {
             directory: home().display().to_string(),
+            triggers: Default::default(),
             mode: 0,
             mf4: true,
             files: Vec::new(),
@@ -510,7 +513,7 @@ impl Trace {
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Time origin");
                     let mut epoch = engine.timeline.epoch;
-                    ui.add_enabled_ui(!engine.recording, |ui| {
+                    ui.add_enabled_ui(!engine.recording && !engine.incident.armed, |ui| {
                         for (value, label) in [
                             (Epoch::System, "System epoch"),
                             (Epoch::Application, "App time"),
@@ -564,7 +567,7 @@ impl Trace {
                     });
                 });
                 ui.horizontal(|ui| {
-                    ui.add_enabled_ui(!engine.recording, |ui| {
+                    ui.add_enabled_ui(!engine.recording && !engine.incident.armed, |ui| {
                         ui.add(
                             TextEdit::singleline(&mut self.directory)
                                 .desired_width((ui.available_width() - 185.).max(210.)),
@@ -632,6 +635,7 @@ impl Trace {
                     ui.add(egui::Label::new(&path).truncate())
                         .on_hover_text(path);
                 }
+                triggers::ui(ui, engine, &mut self.triggers, &self.directory);
                 self.update_text(engine);
                 ui.separator();
                 if self.text.is_empty() {

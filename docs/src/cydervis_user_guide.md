@@ -321,6 +321,21 @@ additional recording software is required. It writes uncompressed MDF 4.10 files
 in bounded chunks directly to the recording folder, with periodic flushes during
 capture. Stop recording or close CyderVis normally to save the final chunk.
 
+## Triggered recording
+
+On **Trace**, select a recording folder and time origin. Connect, open **Triggered recording** and set the intervals, maximum history in frames, number of clips to keep and whether to rearm automatically. **Arm triggered recording** begins buffering all raw events on this connection, including frames hidden by either filter. This works independently of the continuous recorder and view pause. The time origin stays fixed for this run. **Restart on recording** uses the instant of arming.
+
+- **Manual marker** starts a clip immediately.
+- **Missing heartbeat** uses the hex ID, format and rule set in Timing. A timeout marks its actual deadline. Recovery during the clip adds a note. Disarm to edit that rule.
+- **Rising threshold** uses a DBC signal's physical value. The first value at or above the limit triggers. To trigger again, the value must first fall to or below the limit minus the positive hysteresis. Inactive multiplex branches are ignored.
+- **Bus state change** marks a transition between two reported states. Polling can miss short transitions.
+
+The first trigger fixes the window. For 10,000 ms before and 5,000 ms after, an event at 12 s saves arrivals from 2 s inclusive to 17 s exclusive. Further triggers during the window add markers without extending it. Arrival time controls inclusion and deadlines, including on a quiet bus. Raw frame timestamps retain the original device or host timing. **Disarm**, disconnect or close to finish early. The viewer flags shortened clips.
+
+With **Auto rearm** enabled, buffering continues into the next incident. At the clip limit the next trigger deletes the oldest MF4 and companion file created during this run. Move any clips you want to keep to a separate location. Earlier runs and continuous recordings are left alone. A disk error disarms the recorder and shows an error. Check free space before rearming.
+
+Keep each raw MF4 together with its `.trigger.json`. Open the MF4 in the viewer for the reason, times and **Incident details**. Expect reduced history during warm-up or when the frame limit is reached too early. Check for known drops, bus outages, an unfinished write or a shortened window. The log retains up to 256 markers and 256 coverage notes per clip and reports overflow. A missing or unreadable companion file leaves the raw frames without this context.
+
 ## Viewing a saved MF4 capture
 
 Choose **Main menu → MF4 viewer**, then **Open MF4…** inside the viewer.
