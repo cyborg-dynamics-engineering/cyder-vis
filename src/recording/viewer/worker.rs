@@ -21,7 +21,7 @@ pub(super) enum Command {
     Open(PathBuf),
     Dbc(Option<PathBuf>),
     Filter(FilterSpec),
-    Estimate(bool),
+    Estimate(bool, Option<(i64, i64)>),
     Export(PathBuf),
     Page {
         group: usize,
@@ -35,10 +35,10 @@ impl Command {
         match self {
             Self::Replay => "Building read-only timeline…",
             Self::Slice(..) => "Saving selected time range…",
-            Self::Open(_) => "Opening MF4 capture…",
+            Self::Open(_) => "Opening capture…",
             Self::Dbc(_) => "Updating DBC…",
             Self::Filter(_) => "Filtering capture…",
-            Self::Estimate(_) => "Estimating CSV size…",
+            Self::Estimate(..) => "Estimating CSV size…",
             Self::Export(_) => "Converting to CSV… Close the viewer to cancel.",
             Self::Page { .. } => "Reading capture…",
         }
@@ -125,7 +125,7 @@ impl Session {
     fn execute(&mut self, command: Command, cancelled: &AtomicBool) -> Result<Reply, String> {
         let mut filter = FilterSpec::default();
         let new_file = matches!(command, Command::Open(_));
-        let no_file = "Open an MF4 file first.";
+        let no_file = "Open an MF4 or candump file first.";
         match command {
             Command::Replay => {
                 let info = self.source.as_deref().and_then(crate::incident::Info::read);
@@ -172,7 +172,8 @@ impl Session {
                 self.selected = Selection::build(capture, &self.parser, &spec, cancelled)?;
                 filter = spec;
             }
-            Command::Estimate(structured) => {
+            Command::Estimate(structured, range) => {
+                self.selected.range = range;
                 self.selected.structured = structured;
                 let capture = self.capture.as_mut().ok_or(no_file)?;
                 let size = self.selected.estimate(capture, &self.parser, cancelled)?;

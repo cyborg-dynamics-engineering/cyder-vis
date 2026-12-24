@@ -82,3 +82,9 @@ The active-receiver tests use mock service health replies, known queue-counter c
 3. In **DBC**, open the editor, modify a signal, validate, save to a new file and reopen it. Check that closing with unsaved edits prompts first.
 4. On a virtual or isolated test bus, connect and verify receive, trace and recording. Check one-shot, cyclic cancellation, disconnect and reconnect with a second observer. Validate hardware timestamps with a supported adapter.
 5. On Windows, verify gsusb, SLCAN and PCAN discovery and nickname persistence. On Linux, check SocketCAN and virtual CAN setup with an active polkit agent.
+
+
+
+### Candump interchange
+
+Run `cargo test --lib candump` with the MF4 verification environment enabled. The tests cover mixed channels, equal times, filtering, range boundaries, invalid lines and atomic conversion failure. `verify_interchange.py` checks log messages and exported rows with python-can and Python CSV, then reads the wide counters from decoded MF4 with asammdf.

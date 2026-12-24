@@ -307,7 +307,7 @@ fn provenance_offline_and_structured_export_preserve_event_identity() {
     let mut viewer = open(rec.paths[0].to_str().unwrap());
     assert!(page(&viewer).notes[0].contains("can0 · bus 1 · accepted · app"));
     assert!(page(&viewer).notes[1].contains("RX · kernel"));
-    request(&mut viewer, Command::Estimate(true));
+    request(&mut viewer, Command::Estimate(true, None));
     let size = viewer.estimate.take().unwrap();
     let path = dir.path().join("identity.csv");
     request(&mut viewer, Command::Export(path.clone()));
@@ -353,7 +353,7 @@ fn filters_pages_and_exports_the_same_decoded_selection() {
     );
     assert_eq!(page(&viewer).total, selected * 3);
     assert_eq!(viewer.groups()[1].records, 0);
-    request(&mut viewer, Command::Estimate(false));
+    request(&mut viewer, Command::Estimate(false, None));
     assert!(viewer.locked());
     let estimate = viewer.estimate.take().unwrap();
     assert_eq!(estimate.rows, selected * 3);
@@ -384,7 +384,7 @@ fn filters_pages_and_exports_the_same_decoded_selection() {
         } else {
             assert!(viewer.groups().iter().all(|g| g.records == 0));
             assert!(page(&viewer).rows.is_empty());
-            request(&mut viewer, Command::Estimate(false));
+            request(&mut viewer, Command::Estimate(false, None));
             assert_eq!(viewer.estimate.take().unwrap().rows, 0);
         }
     }
@@ -400,7 +400,7 @@ fn exports_signal_groups_and_retains_them_under_can_filters() {
     assert_eq!(page(&viewer).rows[1][2], "-1234 °C");
     assert_eq!(page(&viewer).rows[3][2], "18446744073709551615");
     assert_eq!(page(&viewer).rows[42][2], "N/A");
-    request(&mut viewer, Command::Estimate(false));
+    request(&mut viewer, Command::Estimate(false, None));
     let size = viewer.estimate.take().unwrap();
     assert_eq!(size.rows, 8200);
     let dir = tempfile::tempdir().unwrap();
@@ -459,7 +459,7 @@ fn native_viewer_copies_selected_row_and_confirms_or_cancels_export() {
         {
             let mut state = viewer.state.lock();
             let browser = state.as_mut().unwrap();
-            request(browser, Command::Estimate(false));
+            request(browser, Command::Estimate(false, None));
             browser.confirm = Some(PendingExport::new(
                 path.clone(),
                 browser.estimate.take().unwrap(),
@@ -626,7 +626,7 @@ fn deferred_conversion_closes_without_replacing_an_existing_csv() {
     {
         let mut state = viewer.state.lock();
         let browser = state.as_mut().unwrap();
-        request(browser, Command::Estimate(false));
+        request(browser, Command::Estimate(false, None));
         browser.confirm = Some(PendingExport::new(
             path.clone(),
             browser.estimate.take().unwrap(),

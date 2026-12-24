@@ -31,6 +31,7 @@ impl Default for FilterSpec {
 #[derive(Default)]
 pub(super) struct Selection {
     pub structured: bool,
+    pub range: Option<(i64, i64)>,
     // Original record index and cumulative displayed rows. One frame can expand
     // into many signals, including across the boundary between two pages.
     pub(super) indices: Option<Vec<Vec<(u64, u64)>>>,
@@ -225,61 +226,147 @@ impl Selection {
         output: &mut impl Write,
         cancelled: &AtomicBool,
     ) -> Result<u64> {
-        let info = self.info(capture);
-        let mut columns = ["Time", "Name", "Value"].map(str::to_string).to_vec();
         if self.structured {
-            columns.extend(
-                [
-                    "Interface",
-                    "BusChannel",
-                    "Direction",
-                    "Event",
-                    "Clock",
-                    "Change",
-                    "Frame",
-                ]
-                .map(str::to_owned),
-            );
+            return self.structured_csv(capture, parser, output, cancelled);
         }
-        let write_row = |output: &mut _, fields: &[String]| {
-            super::csv_row(
-                output,
-                &fields.iter().map(String::as_str).collect::<Vec<_>>(),
-            )
-            .map_err(|e| format!("Cannot write CSV: {e}"))
-        };
-        write_row(output, &columns)?;
+        super::csv_row(output, &["Time", "Name", "Value"]).map_err(|e| e.to_string())?;
         let mut count = 0;
-        for group_index in 0..info.groups.len() {
-            let records = self
-                .indices
-                .as_ref()
-                .map_or(capture.info().groups[group_index].records, |indices| {
-                    indices[group_index].len() as u64
-                });
-            for index in 0..records {
-                check(cancelled)?;
-                let original = self
-                    .indices
-                    .as_ref()
-                    .map_or(index, |indices| indices[group_index][index as usize].0);
-                let row = capture.row(group_index, original, parser)?;
-                for mut fields in row.signal_rows {
-                    if self.structured {
-                        let m = row.meta;
-                        fields.extend([
-                            row.interface.clone(),
-                            row.bus.map_or_else(|| "unknown".into(), |b| b.to_string()),
-                            m.event.direction().into(),
-                            m.event.text().into(),
-                            m.source.text().into(),
-                            m.change.text().into(),
-                            row.raw.clone(),
-                        ]);
-                    }
-                    write_row(output, &fields)?;
+        self.visit(capture, parser, cancelled, |pos, row| {
+            if self.range.is_none_or(|(a, b)| (a..=b).contains(&pos.us)) {
+                for fields in row.signal_rows {
+                    super::csv_row(output, &[&fields[0], &fields[1], &fields[2]])
+                        .map_err(|e| format!("Cannot write CSV: {e}"))?;
                     count += 1;
                 }
+            }
+            Ok(())
+        })?;
+        Ok(count)
+    }
+
+    fn structured_csv(
+        &self,
+        capture: &mut Capture,
+        parser: &CanParser,
+        output: &mut impl Write,
+        cancelled: &AtomicBool,
+    ) -> Result<u64> {
+        // Sort positions, never expanded signals or payloads. The two source
+        // coordinates also give identical timestamps a deterministic order.
+        let mut positions = Vec::new();
+        self.visit(capture, parser, cancelled, |pos, _| {
+            if self.range.is_none_or(|(a, b)| (a..=b).contains(&pos.us)) {
+                if positions.len() >= 16_000_000 {
+                    return Err("Select fewer than 16 million events for structured CSV.".into());
+                }
+                positions.push((pos.ns, pos.group, pos.index));
+            }
+            Ok(())
+        })?;
+        positions.sort_unstable();
+        super::csv_row(
+            output,
+            &[
+                "Time",
+                "Interface",
+                "BusChannel",
+                "Direction",
+                "Event",
+                "Clock",
+                "Change",
+                "ID",
+                "Format",
+                "RTR",
+                "Error",
+                "FD",
+                "BRS",
+                "ESI",
+                "DLC",
+                "Length",
+                "Data",
+                "Signal",
+                "Value",
+                "Unit",
+                "Note",
+                "Group",
+                "Record",
+                "StartTimeNs",
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        let mut count = 0;
+        for (_, group, index) in positions {
+            check(cancelled)?;
+            let row = capture.row(group, index, parser)?;
+            let meta = row.meta;
+            let mut wire: [String; 10] = Default::default();
+            if let Some(f) = &row.frame {
+                let data = if f.is_rtr() { &[][..] } else { f.data() };
+                let flags = f.fd_flags.unwrap_or(0);
+                wire = [
+                    format!("{:X}", f.id()),
+                    if f.is_extended() {
+                        "extended"
+                    } else {
+                        "standard"
+                    }
+                    .into(),
+                    f.is_rtr().to_string(),
+                    f.is_error().to_string(),
+                    f.fd_flags.is_some().to_string(),
+                    (flags & 1 != 0).to_string(),
+                    (flags & 2 != 0).to_string(),
+                    f.dlc().to_string(),
+                    data.len().to_string(),
+                    data.iter().map(|b| format!("{b:02X}")).collect(),
+                ];
+            }
+            let bus = row.bus.map_or_else(|| "unknown".into(), |n| n.to_string());
+            for (i, fields) in row.signal_rows.iter().enumerate() {
+                let mut columns = vec![
+                    fields[0].as_str(),
+                    &row.interface,
+                    &bus,
+                    meta.event.direction(),
+                    meta.event.text(),
+                    meta.source.text(),
+                    meta.change.text(),
+                ];
+                columns.extend(wire.iter().map(String::as_str));
+                let (name, value, unit, note) = match row.samples.get(i) {
+                    Some(s) if s.value.is_finite() => {
+                        (s.name.as_str(), s.number(), s.unit.as_str(), "")
+                    }
+                    Some(s) => (
+                        s.name.as_str(),
+                        String::new(),
+                        s.unit.as_str(),
+                        fields[2].as_str(),
+                    ),
+                    None => (
+                        "",
+                        String::new(),
+                        "",
+                        if fields[1] == "Raw Frame" {
+                            ""
+                        } else {
+                            fields[2].as_str()
+                        },
+                    ),
+                };
+                let g = group.to_string();
+                let r = index.to_string();
+                columns.extend([
+                    name,
+                    &value,
+                    unit,
+                    note,
+                    &g,
+                    &r,
+                    &capture.info().start_time_ns,
+                ]);
+                super::csv_row(output, &columns).map_err(|e| format!("Cannot write CSV: {e}"))?;
+                count += 1;
             }
         }
         Ok(count)
@@ -313,7 +400,7 @@ impl Selection {
             .zip(source.canonicalize().ok())
             .is_some_and(|(a, b)| a == b)
         {
-            return Err("The CSV destination must differ from the source MF4.".into());
+            return Err("The CSV destination must differ from the source capture.".into());
         }
         if destination
             .extension()

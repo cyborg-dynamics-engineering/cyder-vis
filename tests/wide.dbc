@@ -1,0 +1,10 @@
+VERSION "Counter"
+NS_ :
+BS_:
+BU_: ECU
+
+BO_ 291 Width: 8 ECU
+ SG_ Counter : 0|64@1+ (1,0) [0|18446744073709551615] "ticks" ECU
+
+BO_ 2147483939 Signed: 8 ECU
+ SG_ Counter : 7|64@0- (1,0) [-9223372036854775808|9223372036854775807] "ticks" ECU

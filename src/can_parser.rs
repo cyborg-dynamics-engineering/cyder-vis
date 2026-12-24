@@ -205,34 +205,58 @@ impl CanParser {
     }
 
     pub fn value(&self, message: &Message, signal: &Signal, data: &[u8]) -> Option<f64> {
+        self.number(message, signal, data).map(|(value, _)| value)
+    }
+
+    fn number(
+        &self,
+        message: &Message,
+        signal: &Signal,
+        data: &[u8],
+    ) -> Option<(f64, Option<crate::recording::Integer>)> {
+        use crate::recording::Integer;
         use can_dbc::{SignalExtendedValueType as Type, ValueType};
         let kind = self
             .dbc()?
             .extended_value_type_for_signal(message.id, &signal.name)
             .unwrap_or(&Type::SignedOrUnsignedInteger);
         let bits = raw_bits(data, signal.start_bit, signal.size, signal.byte_order)?;
+        let mut exact = None;
         let raw = match kind {
             Type::IEEEfloat32Bit if signal.size == 32 => f32::from_bits(bits as u32) as f64,
             Type::IEEEdouble64bit if signal.size == 64 => f64::from_bits(bits),
             Type::SignedOrUnsignedInteger if signal.value_type == ValueType::Signed => {
                 let shift = 64 - signal.size;
-                ((bits << shift) as i64 >> shift) as f64
+                let signed = (bits << shift) as i64 >> shift;
+                exact = Some(Integer::Signed(signed));
+                signed as f64
             }
-            Type::SignedOrUnsignedInteger => bits as f64,
+            Type::SignedOrUnsignedInteger => {
+                exact = Some(Integer::Unsigned(bits));
+                bits as f64
+            }
             _ => return None,
         };
         let value = raw * signal.factor + signal.offset;
-        value.is_finite().then_some(value)
+        if signal.factor != 1.0 || signal.offset != 0.0 {
+            exact = None;
+        }
+        value.is_finite().then_some((value, exact))
     }
 
     pub fn formatted(&self, message: &Message, signal: &Signal, data: &[u8]) -> String {
-        let Some(value) = self.value(message, signal, data) else {
+        let Some((value, integer)) = self.number(message, signal, data) else {
             return "N/A".into();
         };
-        let mut text = format!("{value:.4}")
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_string();
+        let mut text = integer.map_or_else(
+            || {
+                format!("{value:.4}")
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_string()
+            },
+            |n| n.to_string(),
+        );
         if signal.min < signal.max && (value < signal.min || value > signal.max) {
             text.push('*');
         }
@@ -260,8 +284,9 @@ impl CanParser {
         let message = active.message;
         let mut signals = Vec::with_capacity(message.signals.len());
         for (_, signal) in active.iter() {
-            let value = self.value(message, signal, frame.data())?;
+            let (value, integer) = self.number(message, signal, frame.data())?;
             signals.push(crate::recording::DecodedSignal {
+                integer,
                 name: signal.name.clone(),
                 value,
                 unit: signal.unit.clone(),
