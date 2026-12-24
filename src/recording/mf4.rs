@@ -5,6 +5,7 @@
 //! without retaining a capture or its complete block index in memory.
 //! Layout references: ASAM MDF 4.1 and python-can's CAN bus logging channel names.
 use super::Record;
+use crate::can_parser::Branch;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
@@ -35,11 +36,20 @@ impl FrameKind {
     }
 }
 
+#[derive(Hash, PartialEq, Eq)]
+struct DecodedGroup {
+    interface: String,
+    id: u32,
+    extended: bool,
+    message: String,
+    branch: Branch,
+}
+
 pub(super) struct Mf4Writer {
     raw: Option<MdfFile<BufWriter<File>>>,
     decoded: Option<MdfFile<BufWriter<File>>>,
     raw_groups: HashMap<(String, FrameKind), usize>,
-    decoded_groups: HashMap<(String, u32, bool, String), usize>,
+    decoded_groups: HashMap<DecodedGroup, usize>,
     buses: HashMap<String, u8>,
     finished: bool,
     failure: Option<String>,
@@ -86,7 +96,14 @@ impl Mf4Writer {
                 "MF4 capture supports classic CAN payloads up to 8 bytes.",
             ));
         }
-        if let Some(raw) = &mut self.raw {
+        // A decoded-only capture still carries the original multiplexed
+        // payloads. In dual mode these already live in the separate raw file.
+        let raw = if self.raw.is_none() && record.branch != Branch::Plain {
+            &mut self.decoded
+        } else {
+            &mut self.raw
+        };
+        if let Some(raw) = raw {
             let bus = if let Some(&bus) = self.buses.get(record.interface) {
                 bus
             } else {
@@ -130,12 +147,13 @@ impl Mf4Writer {
             if record.signals.len() >= CHUNK_BYTES / 8 {
                 return Err(invalid("MF4 capture has too many signals in one message."));
             }
-            let key = (
-                record.interface.to_owned(),
-                record.id,
-                record.extended,
-                record.message.clone(),
-            );
+            let key = DecodedGroup {
+                interface: record.interface.to_owned(),
+                id: record.id,
+                extended: record.extended,
+                message: record.message.clone(),
+                branch: record.branch,
+            };
             let group = if let Some(&group) = self.decoded_groups.get(&key) {
                 group
             } else {
@@ -153,7 +171,7 @@ impl Mf4Writer {
                         flags: 0,
                     })
                     .collect::<Vec<_>>();
-                let name = format!(
+                let mut name = format!(
                     "{} {:X} {} {}",
                     record.interface,
                     record.id,
@@ -164,6 +182,11 @@ impl Mf4Writer {
                     },
                     record.message
                 );
+                match record.branch {
+                    Branch::Selected(n) => name.push_str(&format!(" m{n}")),
+                    Branch::Unknown => name.push_str(" common only"),
+                    _ => {}
+                }
                 let group = decoded.signal_group(&name, record.interface, &specs)?;
                 self.decoded_groups.insert(key, group);
                 group
@@ -655,6 +678,7 @@ mod tests {
                     dlc: 1,
                     data: &[42],
                     message: "Sensor".into(),
+                    branch: Branch::Plain,
                     signals: vec![DecodedSignal {
                         name: "value".into(),
                         value: 42.,

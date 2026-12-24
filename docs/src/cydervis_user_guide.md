@@ -85,6 +85,14 @@ To load a `.dbc` file:
 
 ![CyderVis Decoded Frames](images/cydervis_decoded_frames.png)
 
+### Multiplexed messages
+
+CyderVis reads a single unsigned integer selector (`M`) and chooses the matching branch (`m0`, `m1`, etc.) using its raw bits before scaling. For example, with `tests/multiplex.dbc`, an eight-byte frame on ID `0x123` starting with `00 2A` gives **Mode 0** and **A = 42**. A frame starting with `01 63` gives **Mode 1** and **B = 99**. Both include **Common**. An inactive signal contributes no plot point, CSV measurement or MF4 sample.
+
+The receive table also shows the payload. An unknown mode keeps the selector and common signals with a warning. Short multiplexed frames, multiple or nested selectors and extended mappings (`SG_MUL_VAL_`) show a warning and raw data. Select **Non-decoded frames** to keep these raw frames when filtering. Multiplexed DBC transmission is disabled.
+
+Decoded MF4 uses a separate channel group for each branch. In **Raw + decoded**, open the raw file with the same DBC to see the branches in arrival order. **Decoded signals** alone keeps multiplexed payloads in an additional CAN group or raw CSV rows. Clear the viewer DBC to inspect the bytes without decoding.
+
 ---
 
 ## Plotting Decoded Data

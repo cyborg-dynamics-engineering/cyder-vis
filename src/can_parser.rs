@@ -1,5 +1,5 @@
 //! Typed DBC decoding shared by the live view, capture, and offline reader.
-use can_dbc::{ByteOrder, Dbc, DbcError, Message, Signal};
+use can_dbc::{ByteOrder, Dbc, DbcError, Message, MultiplexIndicator as Mux, Signal};
 use crosscan::can::CanFrame;
 use std::{collections::HashMap, path::Path, sync::Arc};
 
@@ -36,10 +36,110 @@ impl std::fmt::Display for Error {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Layout {
+    Plain,
+    Selector(usize),
+    Unsupported,
+}
+
+impl Layout {
+    fn inspect(dbc: &Dbc, message: &Message) -> Self {
+        if dbc
+            .extended_multiplex
+            .iter()
+            .any(|m| m.message_id == message.id)
+        {
+            return Self::Unsupported;
+        }
+        let mut selector = None;
+        let mut branches = false;
+        for (index, signal) in message.signals.iter().enumerate() {
+            match signal.multiplexer_indicator {
+                Mux::Plain => {}
+                Mux::MultiplexedSignal(_) => branches = true,
+                Mux::Multiplexor
+                    if selector.is_none()
+                        && signal.value_type == can_dbc::ValueType::Unsigned
+                        && matches!(
+                            dbc.extended_value_type_for_signal(message.id, &signal.name),
+                            None | Some(can_dbc::SignalExtendedValueType::SignedOrUnsignedInteger)
+                        ) =>
+                {
+                    selector = Some(index)
+                }
+                _ => return Self::Unsupported,
+            }
+        }
+        match selector {
+            Some(i) => Self::Selector(i),
+            None if branches => Self::Unsupported,
+            None => Self::Plain,
+        }
+    }
+}
+
+/// The wire selector is evaluated before applying any physical scaling.
+/// Unrecognised values share one common-only layout, even for a wide selector.
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, Default)]
+pub enum Branch {
+    #[default]
+    Plain,
+    Selected(u64),
+    Unknown,
+    Raw(&'static str),
+}
+
+impl Branch {
+    pub fn warning(self) -> Option<&'static str> {
+        match self {
+            Self::Raw(reason) => Some(reason),
+            Self::Unknown => {
+                Some("Unknown selector. Only common signals and the selector are decoded.")
+            }
+            _ => None,
+        }
+    }
+}
+
+pub struct SignalSet<'a> {
+    pub message: &'a Message,
+    pub branch: Branch,
+}
+
+impl<'a> SignalSet<'a> {
+    pub fn active(&self, signal: &Signal) -> bool {
+        if matches!(self.branch, Branch::Raw(_)) {
+            return false;
+        }
+        match signal.multiplexer_indicator {
+            Mux::Plain | Mux::Multiplexor => true,
+            Mux::MultiplexedSignal(n) => self.branch == Branch::Selected(n),
+            Mux::MultiplexorAndMultiplexedSignal(_) => false,
+        }
+    }
+
+    // Preserve the original index. Two branches can occupy the same payload
+    // bits and appear in the same display column but are different plot series.
+    pub fn iter(&self) -> impl Iterator<Item = (usize, &'a Signal)> {
+        self.message
+            .signals
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| self.active(s))
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct CanParser {
     dbc: Option<Arc<Dbc>>,
-    index: Arc<HashMap<u32, usize>>,
+    index: Arc<HashMap<u32, (usize, Layout)>>,
+}
+
+#[derive(Default)]
+pub struct Decoding {
+    pub branch: Branch,
+    pub measurements: Option<(String, Vec<crate::recording::DecodedSignal>)>,
 }
 
 impl CanParser {
@@ -56,19 +156,45 @@ impl CanParser {
         let dbc = Dbc::try_from(text.as_str()).map_err(Error::CanDbc)?;
         let mut index = HashMap::new();
         for (i, m) in dbc.messages.iter().enumerate() {
-            index.entry(m.id.raw()).or_insert(i);
+            index
+                .entry(m.id.raw())
+                .or_insert_with(|| (i, Layout::inspect(&dbc, m)));
         }
         self.index = Arc::new(index);
         self.dbc = Some(Arc::new(dbc));
         Ok(())
     }
 
-    pub fn message(&self, frame: &CanFrame) -> Option<&Message> {
+    pub fn signals(&self, frame: &CanFrame) -> Option<SignalSet<'_>> {
         if frame.is_rtr() || frame.is_error() {
             return None;
         }
         let raw = frame.id() | if frame.is_extended() { 1 << 31 } else { 0 };
-        self.dbc()?.messages.get(*self.index.get(&raw)?)
+        let &(index, layout) = self.index.get(&raw)?;
+        let message = self.dbc()?.messages.get(index)?;
+        let branch = match layout {
+            Layout::Plain => Branch::Plain,
+            Layout::Unsupported => Branch::Raw("Unsupported multiplex layout. Showing raw data."),
+            Layout::Selector(_) if (frame.data().len() as u64) < message.size => {
+                Branch::Raw("Short multiplexed frame. Showing raw data.")
+            }
+            Layout::Selector(i) => {
+                let s = &message.signals[i];
+                match raw_bits(frame.data(), s.start_bit, s.size, s.byte_order) {
+                    None => Branch::Raw("Invalid selector layout. Showing raw data."),
+                    Some(n)
+                        if message
+                            .signals
+                            .iter()
+                            .any(|s| s.multiplexer_indicator == Mux::MultiplexedSignal(n)) =>
+                    {
+                        Branch::Selected(n)
+                    }
+                    Some(_) => Branch::Unknown,
+                }
+            }
+        };
+        Some(SignalSet { message, branch })
     }
 
     pub fn value(&self, message: &Message, signal: &Signal, data: &[u8]) -> Option<f64> {
@@ -106,13 +232,27 @@ impl CanParser {
         text
     }
 
-    pub fn decode_for_recording(
+    pub fn decode_for_recording(&self, frame: &CanFrame) -> Decoding {
+        let Some(active) = self.signals(frame) else {
+            return Decoding::default();
+        };
+        Decoding {
+            branch: active.branch,
+            measurements: self.measurements(&active, frame),
+        }
+    }
+
+    fn measurements(
         &self,
+        active: &SignalSet<'_>,
         frame: &CanFrame,
     ) -> Option<(String, Vec<crate::recording::DecodedSignal>)> {
-        let message = self.message(frame)?;
+        if matches!(active.branch, Branch::Raw(_)) {
+            return None;
+        }
+        let message = active.message;
         let mut signals = Vec::with_capacity(message.signals.len());
-        for signal in &message.signals {
+        for (_, signal) in active.iter() {
             let value = self.value(message, signal, frame.data())?;
             signals.push(crate::recording::DecodedSignal {
                 name: signal.name.clone(),
@@ -150,6 +290,18 @@ fn raw_bits(data: &[u8], start: u64, width: u64, order: ByteOrder) -> Option<u64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiplex_selector_uses_wire_bits_before_scaling() {
+        let mut parser = CanParser::new();
+        parser.open_dbc("tests/multiplex.dbc".into()).unwrap();
+        let frame = CanFrame::new(0x124, &[1, 99, 0, 0, 0, 0, 0, 0]).unwrap();
+        let decoded = parser.decode_for_recording(&frame);
+        assert_eq!(decoded.branch, Branch::Selected(1));
+        let (_, signals) = decoded.measurements.unwrap();
+        let values: Vec<_> = signals.iter().map(|s| (s.name.as_str(), s.value)).collect();
+        assert_eq!(values, [("Bank", 12.), ("Second", 99.)]);
+    }
 
     #[test]
     fn decoder_agrees_with_the_signal_bit_walk_for_every_classic_layout() {

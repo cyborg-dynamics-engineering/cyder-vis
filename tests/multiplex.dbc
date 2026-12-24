@@ -1,0 +1,15 @@
+VERSION ""
+NS_ :
+BS_:
+BU_: ECU
+
+BO_ 291 Mux: 8 ECU
+ SG_ Mode M : 0|8@1+ (1,0) [0|255] "" ECU
+ SG_ A m0 : 8|8@1+ (1,0) [0|255] "" ECU
+ SG_ B m1 : 8|8@1+ (1,0) [0|255] "" ECU
+ SG_ Common : 16|8@1+ (1,0) [0|255] "" ECU
+
+BO_ 292 Scaled: 8 ECU
+ SG_ Bank M : 7|8@0+ (2,10) [10|520] "" ECU
+ SG_ First m0 : 8|8@1+ (1,0) [0|255] "" ECU
+ SG_ Second m1 : 8|8@1+ (1,0) [0|255] "" ECU

@@ -219,6 +219,49 @@ fn tool_tabs_touch_the_divider_with_square_bottom_corners() {
 }
 
 #[test]
+fn multiplex_receive_and_trace_switch_branches_and_retain_the_payload() {
+    let mut d = Desktop::new();
+    d.size.x = 1600.;
+    d.app
+        .engine
+        .load_dbc(Some("tests/multiplex.dbc".into()))
+        .unwrap();
+    for (mode, value, active, hidden) in [(0, 42, "A", "B"), (1, 99, "B", "A")] {
+        let engine = &mut d.app.engine;
+        let frame = CanFrame::new(0x123, &[mode, value, 7, 0, 0, 0, 0, 0]).unwrap();
+        engine.rows = vec![Sample {
+            frame: frame.clone(),
+            hz: 1.,
+        }];
+        engine.received += 1;
+        engine.history = [frame].into();
+        d.app.trace.update_text(engine);
+        assert!(d.app.trace.text.contains(&format!("{active} → {value}")));
+        assert!(!d.app.trace.text.contains(&format!("{hidden} →")));
+        d.locate(active);
+        d.locate("Mode");
+        d.locate("Common");
+        d.locate(&format!("0x{value:02X}"));
+        assert!(
+            !d.frame(vec![])
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, Shape::Text(t) if t.galley.text() == hidden))
+        );
+    }
+    d.app
+        .engine
+        .load_dbc(Some("tests/multiplex-extended.dbc".into()))
+        .unwrap();
+    d.app.engine.rows.push(Sample {
+        frame: CanFrame::new(0x123, &[1, 99, 0, 0, 0, 0, 0, 0]).unwrap(),
+        hz: 1.,
+    });
+    d.locate("Unsupported multiplex layout. Showing raw data.");
+    d.locate("0x63");
+}
+
+#[test]
 fn live_table_toggles_a_signal_and_clears_just_that_id() {
     let mut d = Desktop::new();
     d.decoded();

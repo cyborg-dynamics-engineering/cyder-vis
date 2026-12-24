@@ -475,8 +475,12 @@ impl Trace {
         for frame in &engine.history {
             if engine.trace_filter.matches(frame, engine.interface()) {
                 let _ = writeln!(self.text, "{}", crate::format_can_frame(frame, origin));
-                if let Some(m) = engine.parser.message(frame) {
-                    for signal in &m.signals {
+                if let Some(active) = engine.parser.signals(frame) {
+                    if let Some(warning) = active.branch.warning() {
+                        let _ = writeln!(self.text, "  {warning}");
+                    }
+                    let m = active.message;
+                    for (_, signal) in active.iter() {
                         let _ = writeln!(
                             self.text,
                             "  {} → {} {}",

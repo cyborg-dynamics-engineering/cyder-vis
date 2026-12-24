@@ -58,9 +58,13 @@ impl DbcFilter {
         if self.selection.messages.is_none() && self.selection.non_decoded {
             return true;
         }
-        let Some(message) = self.parser.message(frame) else {
+        let Some(active) = self.parser.signals(frame) else {
             return self.selection.non_decoded;
         };
+        if matches!(active.branch, crate::can_parser::Branch::Raw(_)) {
+            return self.selection.non_decoded;
+        }
+        let message = active.message;
         let selected = self
             .selection
             .messages
@@ -69,10 +73,9 @@ impl DbcFilter {
         // A truncated or non-finite frame counts as raw. Decode only when
         // that distinction could affect the decision, without allocating rows.
         if selected == self.selection.non_decoded
-            || message
-                .signals
+            || active
                 .iter()
-                .all(|signal| self.parser.value(message, signal, frame.data()).is_some())
+                .all(|(_, signal)| self.parser.value(message, signal, frame.data()).is_some())
         {
             selected
         } else {
@@ -84,6 +87,39 @@ impl DbcFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn multiplex_selection_uses_active_signals_and_rejects_unsafe_layouts() {
+        let mut parser = CanParser::new();
+        let mut filter = DbcFilter::default();
+        let decoded = Selection {
+            messages: None,
+            non_decoded: false,
+        };
+        for (path, supported) in [
+            ("tests/multiplex.dbc", true),
+            ("tests/multiplex-extended.dbc", false),
+        ] {
+            parser.open_dbc(path.into()).unwrap();
+            filter.update_parser(&parser);
+            filter.set_selection(decoded.clone()).unwrap();
+            for mode in [0, 1, 9] {
+                let frame = CanFrame::new(0x123, &[mode, 42, 3, 0, 0, 0, 0, 0]).unwrap();
+                assert_eq!(filter.matches(&frame), supported);
+                let active = parser.signals(&frame).unwrap();
+                assert_eq!(active.branch.warning().is_some(), !supported || mode == 9);
+                if !supported {
+                    assert_eq!(active.iter().count(), 0);
+                }
+            }
+            assert!(!filter.matches(&CanFrame::new(0x123, &[0, 42]).unwrap()));
+            assert!(
+                crate::dbc_transmit::encode(parser.dbc().unwrap(), 0x123, false, &[])
+                    .unwrap_err()
+                    .contains("Multiplexed")
+            );
+        }
+    }
+
     #[test]
     fn selects_decodable_messages_and_raw_frames_and_keeps_selection_on_reconnect() {
         let mut parser = CanParser::new();
