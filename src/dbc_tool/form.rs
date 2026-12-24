@@ -182,6 +182,16 @@ impl Form {
                     ui.end_row();
                     changed |= input(ui, "Transmitter", &mut draft.transmitter);
                 });
+                if draft.size > 8 {
+                    if let Some(dlc) = crate::frame::CanFrame::LENGTHS
+                        .iter()
+                        .position(|&len| len as u64 == draft.size)
+                    {
+                        ui.label(format!("CAN FD · DLC {dlc}"));
+                    } else {
+                        ui.colored_label(ui.visuals().warn_fg_color,"No exact CAN FD DLC. Use 12, 16, 20, 24, 32, 48 or 64 wire bytes for transmission.");
+                    }
+                }
                 ui.weak("Enter the CAN ID in decimal or hexadecimal (0x…). The extended flag is stored separately.");
                 changed |= comment(ui, &mut draft.comment);
             }

@@ -93,6 +93,7 @@ impl Status {
 
 #[derive(Debug, Clone, Default)]
 pub struct Stats {
+    pub fd_count: u64,
     pub rule: Option<Rule>,
     pub count: u64,
     pub last: Option<u64>,
@@ -354,6 +355,7 @@ impl Timing {
         self.view.now = now;
         let stats = self.view.rows.entry(id).or_default();
         let deadline = stats.check(now);
+        stats.fd_count += u64::from(frame.fd_flags.is_some());
         let recovered = stats.observe(now, frame.timestamp().unwrap_or(now));
         stats.gap = self.bus_down;
         if let Some(at) = deadline {

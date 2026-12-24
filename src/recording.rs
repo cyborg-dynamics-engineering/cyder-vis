@@ -1,5 +1,7 @@
 mod candump;
 pub(crate) mod compare;
+#[cfg(test)]
+mod fd_tests;
 mod mf4;
 mod offline;
 #[cfg(test)]
@@ -77,6 +79,8 @@ impl DecodedSignal {
 }
 
 struct Record<'a> {
+    fd_flags: Option<u8>,
+    rates: Option<crate::fd::Rates>,
     meta: crate::provenance::Metadata,
     timestamp_us: u64,
     interface: &'a str,
@@ -248,6 +252,8 @@ impl Recorder {
         };
         let (message, signals) = decoding.measurements.unwrap_or_default();
         let record = Record {
+            fd_flags: frame.fd_flags,
+            rates: frame.rates,
             meta: frame.meta,
             timestamp_us: frame.timestamp().unwrap_or_default(),
             interface,
@@ -270,7 +276,7 @@ impl Recorder {
                 record.error,
                 record.dlc,
                 record.data,
-                None,
+                record.fd_flags,
             );
             let meta = frame.meta;
             csv_row(

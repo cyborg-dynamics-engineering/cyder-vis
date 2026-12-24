@@ -281,7 +281,12 @@ impl Panel {
         ui.add_space(4.0);
         let busy = self.manager.busy();
         let mut stop = None;
-        let width = (ui.available_width() - 462.).max(145.);
+        let bitrate_width = if self.services.iter().any(|s| s.fd.is_some()) {
+            224.
+        } else {
+            155.
+        };
+        let width = (ui.available_width() - 347. - bitrate_width).max(145.);
         egui::ScrollArea::both()
             .id_salt("interfaces-table")
             .auto_shrink([false, false])
@@ -293,7 +298,7 @@ impl Panel {
                     .show(ui, |ui| {
                         for (label, w) in [
                             ("Interface", width),
-                            ("Bitrate", 115.),
+                            ("Bitrate", bitrate_width),
                             ("Bus load", 80.),
                             ("Connection", 100.),
                             ("Actions", 70.),
@@ -313,6 +318,12 @@ impl Panel {
                 if active == 0 {
                     ui.add_space(8.);
                     ui.weak("Use Add interface… to start a CAN interface.");
+                }
+                for s in self.services.iter().filter(|s| s.state == "unavailable") {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        format!("{} unavailable · {}", s.name, s.error),
+                    );
                 }
             });
         if let Some(name) = stop
@@ -367,11 +378,32 @@ fn service_row(
     );
     ui.add_sized([width, 26.], Label::new(name).halign(Align::Min).truncate())
         .on_hover_text(description.trim());
-    ui.label(if service.bitrate == 0 {
-        "—".into()
+    if let Some(rates) = service.fd {
+        let label = if rates.known() {
+            format!("FD {} / {} bit/s", rates.nominal, rates.data)
+        } else {
+            "FD · rates unknown".into()
+        };
+        let mode = if service.fd_tx {
+            label
+        } else {
+            format!("{label} · RX only")
+        };
+        ui.label(mode).on_hover_text(
+            "Mixed classic and FD. TX requires FD mode, verified nominal/data bitrates and a writable controller."
+        );
     } else {
-        format!("{} bit/s", service.bitrate)
-    });
+        let rate = if service.bitrate == 0 {
+            "—".into()
+        } else {
+            format!("{} bit/s", service.bitrate)
+        };
+        ui.label(format!("Classic · {rate}")).on_hover_text(if cfg!(windows){
+            "Windows service protocol v1 does not carry CAN FD."
+        }else{
+            "Configure FD mode and both bitrates on a supported SocketCAN interface before connecting."
+        });
+    }
     let load = service
         .bus_load
         .map_or_else(|| "—".into(), |load| format!("{load:.2}%"));
@@ -495,6 +527,18 @@ mod tests {
         let mut panel = Panel::default();
         panel.update(vec![
             service("Powertrain", "up"),
+            RunningInterface {
+                fd: Some(crate::fd::Rates {
+                    nominal: 500_000,
+                    data: 2_000_000,
+                }),
+                fd_tx: true,
+                ..service("Mixed", "up")
+            },
+            RunningInterface {
+                fd: Some(Default::default()),
+                ..service("Virtual", "up")
+            },
             service("Stopped", "down"),
             service("Failed", "faulted"),
             service("Removed", "disconnected"),
@@ -527,7 +571,9 @@ mod tests {
             .collect::<Vec<_>>();
         for text in [
             "Powertrain",
-            "500000 bit/s",
+            "Classic · 500000 bit/s",
+            "FD 500000 / 2000000 bit/s",
+            "FD · rates unknown · RX only",
             "12.50%",
             "Connect",
             "Stop",
@@ -538,6 +584,6 @@ mod tests {
         for text in ["Stopped", "Failed", "Removed"] {
             assert!(!labels.contains(&text));
         }
-        assert_eq!(panel.services.len(), 4);
+        assert_eq!(panel.services.len(), 6);
     }
 }

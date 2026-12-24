@@ -10,7 +10,7 @@ pub const DEFAULT_LIMIT: usize = 8192;
 pub const MAX_LIMIT: usize = 100_000;
 
 #[derive(Hash, PartialEq, Eq, Clone)]
-struct Key(Arc<str>, Id, bool, bool, crate::provenance::Event);
+struct Key(Arc<str>, Id, bool, bool, bool, crate::provenance::Event);
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -27,6 +27,7 @@ impl Entry {
             Id::of(self),
             self.is_rtr(),
             self.is_error(),
+            self.fd_flags.is_some(),
             self.meta.event,
         )
     }

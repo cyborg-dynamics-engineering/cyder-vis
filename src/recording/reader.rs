@@ -1010,7 +1010,11 @@ impl Group {
                 },
             )? as usize
         };
-        if count > payload.len() || count > 64 || dlc > 15 {
+        if count > payload.len()
+            || count > 64
+            || dlc > 15
+            || (fd && (remote || error || CanFrame::LENGTHS[dlc as usize] != count))
+        {
             return Err("Invalid CAN payload length in MF4.".into());
         }
         let payload = &payload[..count];
@@ -1042,7 +1046,9 @@ impl Group {
             CanFrame::fd(
                 id,
                 extended,
-                u8::from(number("BRS", 0)? != 0) | (u8::from(number("ESI", 0)? != 0) << 1),
+                u8::from(number("BRS", 0)? != 0)
+                    | (u8::from(number("ESI", 0)? != 0) << 1)
+                    | (u8::from(number("CyderFDF", 0)? != 0) << 2),
                 payload,
             )
         } else if extended {
@@ -1051,6 +1057,17 @@ impl Group {
             CanFrame::new(id, payload)
         }?;
         frame.meta = meta;
+        if fd && field("CyderNominalBitrate").is_some() {
+            let rates = crate::fd::Rates {
+                nominal: u32::try_from(number("CyderNominalBitrate", 0)?)
+                    .map_err(|_| "Invalid nominal bitrate")?,
+                data: u32::try_from(number("CyderDataBitrate", 0)?)
+                    .map_err(|_| "Invalid data bitrate")?,
+            };
+            if rates != Default::default() {
+                frame.rates = Some(rates);
+            }
+        }
         Ok(CaptureRow::can(
             time,
             self.interface.clone(),
@@ -1105,7 +1122,7 @@ impl CaptureRow {
             }
             flags
         };
-        let result = if meta.event.attempt() || fd_flags.is_some() {
+        let result = if meta.event.attempt() {
             Default::default()
         } else {
             parser

@@ -2,11 +2,12 @@
 //! SocketCAN library directly for the active socket to keep the original packet
 //! and the socket-local overflow counter together.
 use crate::{
-    frame,
+    fd::Rates,
+    frame::CanFrame,
     health::{Metrics, Monitor},
     provenance::{Change, Event, Metadata, Source},
 };
-use crosscan::{CanInterface, can::CanFrame};
+
 use socketcan::{
     CanSocket, Socket, SocketOptions,
     nl::{self, CanState},
@@ -18,10 +19,10 @@ pub struct LinuxCan {
     socket: AsyncFd<CanSocket>,
     name: String,
     monitor: Monitor,
-    error_data: [u8; 8],
-    error_len: usize,
+    pub fd: Option<Rates>,
+    pub fd_tx: bool,
+    pub bitrate: u32,
     drops: Option<u64>,
-    meta: Metadata,
 }
 
 fn metrics(name: &str) -> Metrics {
@@ -48,7 +49,8 @@ fn metrics(name: &str) -> Metrics {
 }
 
 struct Packet {
-    bytes: [u8; 16],
+    bytes: [u8; 72],
+    fd: bool,
     overflow: Option<u32>,
     stamp: Option<u64>,
     local: bool,
@@ -70,7 +72,7 @@ impl Packet {
 }
 
 fn receive(socket: &impl AsRawFd) -> io::Result<Packet> {
-    let mut bytes = [0u8; 16];
+    let mut bytes = [0u8; 72];
     let mut control = [0usize; 16];
     let mut payload = libc::iovec {
         iov_base: bytes.as_mut_ptr().cast(),
@@ -89,10 +91,10 @@ fn receive(socket: &impl AsRawFd) -> io::Result<Packet> {
     if received < 0 {
         return Err(io::Error::last_os_error());
     }
-    if received as usize != bytes.len() || header.msg_flags & libc::MSG_TRUNC != 0 {
+    if !matches!(received, 16 | 72) || header.msg_flags & libc::MSG_TRUNC != 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Invalid classic CAN packet length",
+            "Invalid or truncated CAN packet length",
         ));
     }
     let mut overflow = None;
@@ -126,13 +128,14 @@ fn receive(socket: &impl AsRawFd) -> io::Result<Packet> {
     }
     Ok(Packet {
         bytes,
+        fd: received == 72,
         overflow,
         stamp,
         local: header.msg_flags & (libc::MSG_DONTROUTE | libc::MSG_CONFIRM) != 0,
     })
 }
 
-fn parse(bytes: &[u8; 16]) -> io::Result<CanFrame> {
+fn parse(bytes: &[u8]) -> io::Result<CanFrame> {
     let raw = u32::from_ne_bytes(bytes[..4].try_into().unwrap());
     let length = usize::from(bytes[4]);
     let invalid = |e| io::Error::new(io::ErrorKind::InvalidData, e);
@@ -141,8 +144,13 @@ fn parse(bytes: &[u8; 16]) -> io::Result<CanFrame> {
         .ok_or_else(|| invalid("Invalid CAN payload length"))?;
     let id = raw & libc::CAN_EFF_MASK;
     let extended = raw & libc::CAN_EFF_FLAG != 0;
-    if raw & libc::CAN_ERR_FLAG != 0 {
-        CanFrame::new_error(id)
+    if bytes.len() == 72 {
+        if raw & (libc::CAN_ERR_FLAG | libc::CAN_RTR_FLAG) != 0 {
+            return Err(invalid("Invalid flags for CAN FD"));
+        }
+        CanFrame::fd(id, extended, bytes[5], data)
+    } else if raw & libc::CAN_ERR_FLAG != 0 {
+        CanFrame::error(id, data)
     } else if raw & libc::CAN_RTR_FLAG != 0 {
         CanFrame::new_remote(id, length, extended)
     } else if extended {
@@ -161,23 +169,19 @@ impl LinuxCan {
         }
     }
 
-    pub fn received(&self, frame: CanFrame) -> frame::CanFrame {
-        let mut frame: frame::CanFrame = if frame.is_error() {
-            let mut error = frame::CanFrame::error(frame.id(), &self.error_data[..self.error_len])
-                .expect("validated classic error");
-            error.set_timestamp(frame.timestamp());
-            error
-        } else {
-            frame.into()
-        };
-        frame.meta = self.meta;
-        frame
-    }
-}
-
-impl CanInterface for LinuxCan {
-    async fn open(name: &str) -> io::Result<Self> {
+    pub async fn open(name: &str) -> io::Result<Self> {
+        let (bitrate, fd, fd_tx) = configuration(name)?;
         let socket = CanSocket::open(name)?;
+        if fd.is_some() {
+            socket
+                .set_socket_option(libc::SOL_CAN_RAW, libc::CAN_RAW_FD_FRAMES, &1_i32)
+                .map_err(|e| {
+                    io::Error::new(
+                        e.kind(),
+                        format!("Cannot enable mixed classic and FD reception: {e}"),
+                    )
+                })?;
+        }
         socket.set_error_filter_accept_all()?;
         socket.set_nonblocking(true)?;
         // An unavailable socket clock is represented on each event.
@@ -200,18 +204,16 @@ impl CanInterface for LinuxCan {
             socket: AsyncFd::new(socket)?,
             name,
             monitor,
-            error_data: [0; 8],
-            error_len: 0,
+            fd,
+            fd_tx,
+            bitrate,
             drops,
-            meta: Metadata::default(),
         })
     }
-    async fn get_bitrate(&mut self) -> io::Result<Option<u32>> {
-        nl::CanInterface::open(&self.name)?
-            .bit_rate()
-            .map_err(|e| io::Error::other(e.to_string()))
+    pub async fn get_bitrate(&mut self) -> io::Result<Option<u32>> {
+        Ok(Some(self.bitrate))
     }
-    async fn read_frame(&mut self) -> io::Result<CanFrame> {
+    pub async fn read_frame(&mut self) -> io::Result<CanFrame> {
         let packet = self
             .socket
             .async_io(tokio::io::Interest::READABLE, receive)
@@ -221,23 +223,211 @@ impl CanInterface for LinuxCan {
         {
             *previous += u64::from(n.wrapping_sub(*previous as u32));
         }
-        let mut frame = parse(&packet.bytes)?;
-        self.meta = packet.metadata();
-        frame.set_timestamp(packet.stamp);
-        if frame.is_error() {
-            self.error_len = packet.bytes[4] as usize;
-            self.error_data.copy_from_slice(&packet.bytes[8..]);
+        packet.frame(self.fd)
+    }
+}
+
+impl Packet {
+    fn frame(&self, rates: Option<Rates>) -> io::Result<CanFrame> {
+        if self.fd && rates.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "FD packet on a classic-only connection",
+            ));
         }
+        let mut frame = parse(&self.bytes[..if self.fd { 72 } else { 16 }])?;
+        if self.fd {
+            frame.rates = rates;
+        }
+        frame.meta = self.metadata();
+        frame.set_timestamp(self.stamp);
         Ok(frame)
     }
-    async fn write_frame(&mut self, frame: CanFrame) -> io::Result<()> {
-        let frame: socketcan::CanFrame = frame.into();
+}
+
+fn configuration(name: &str) -> io::Result<(u32, Option<Rates>, bool)> {
+    let details = nl::CanInterface::open(name)?
+        .details()
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    capabilities(details)
+}
+
+fn capabilities(details: nl::InterfaceDetails) -> io::Result<(u32, Option<Rates>, bool)> {
+    if !details.is_up {
+        return Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            "Interface is down",
+        ));
+    }
+    let can = details.can;
+    let nominal = can.bit_timing.map_or(0, |t| t.bitrate);
+    match details.mtu {
+        Some(nl::Mtu::Standard) => Ok((nominal, None, false)),
+        Some(nl::Mtu::Fd) => {
+            let rates = Rates {
+                nominal,
+                data: can.data_bit_timing.map_or(0, |t| t.bitrate),
+            };
+            let writable = rates.known()
+                && can.ctrl_mode.is_some_and(|m| {
+                    m.has_mode(nl::CanCtrlMode::Fd) && !m.has_mode(nl::CanCtrlMode::ListenOnly)
+                })
+                && !matches!(
+                    can.state,
+                    Some(CanState::BusOff | CanState::Sleeping | CanState::Stopped)
+                );
+            Ok((nominal, Some(rates), writable))
+        }
+        None => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Cannot determine CAN MTU. Check the adapter configuration.",
+        )),
+    }
+}
+
+fn encode_fd(frame: &CanFrame, active: Option<Rates>) -> io::Result<[u8; 72]> {
+    let rates = frame
+        .rates
+        .ok_or_else(|| io::Error::other("Missing FD bitrates"))?;
+    rates
+        .validate(active, frame)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+    let mut packet = [0; 72];
+    let raw = frame.id()
+        | if frame.is_extended() {
+            libc::CAN_EFF_FLAG
+        } else {
+            0
+        };
+    packet[..4].copy_from_slice(&raw.to_ne_bytes());
+    packet[4] = frame.data().len() as u8;
+    packet[5] = frame.fd_flags.unwrap();
+    packet[8..8 + frame.data().len()].copy_from_slice(frame.data());
+    Ok(packet)
+}
+
+impl crate::can_io::Transport for LinuxCan {
+    async fn read_bus(&mut self) -> io::Result<CanFrame> {
+        self.read_frame().await
+    }
+    async fn write_bus(&mut self, frame: &CanFrame) -> io::Result<()> {
+        if frame.fd_flags.is_some() {
+            // Re-read before a one-shot write in case the link was reconfigured.
+            let (_, current, writable) = configuration(&self.name)?;
+            if !self.fd_tx || !writable || current != self.fd {
+                return Err(io::Error::other(
+                    "FD configuration changed or TX unavailable. Reconnect and verify both rates.",
+                ));
+            }
+            let packet = encode_fd(frame, current)?;
+            return tokio::time::timeout(
+                std::time::Duration::from_millis(100),
+                self.socket
+                    .async_io(tokio::io::Interest::WRITABLE, |socket| {
+                        // SAFETY: the borrowed socket and the entire initialized frame
+                        // remain valid for the nonblocking datagram send.
+                        let n = unsafe {
+                            libc::send(
+                                socket.as_raw_fd(),
+                                packet.as_ptr().cast(),
+                                packet.len(),
+                                libc::MSG_DONTWAIT,
+                            )
+                        };
+                        if n < 0 {
+                            Err(io::Error::last_os_error())
+                        } else if n as usize != packet.len() {
+                            Err(io::Error::other("Incomplete FD write"))
+                        } else {
+                            Ok(())
+                        }
+                    }),
+            )
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "FD write timed out"))?;
+        }
+        let classic: socketcan::CanFrame = (**frame).clone().into();
         self.socket
             .async_io(tokio::io::Interest::WRITABLE, |socket| {
-                socket.write_frame(&frame)
+                socket.write_frame(&classic)
             })
             .await
     }
+}
+
+#[test]
+fn fd_requires_the_reported_mtu_mode_and_both_rates_for_transmit() {
+    use nl::{CanBitTiming, CanCtrlMode, CanCtrlModes, InterfaceDetails, Mtu};
+    let mut link = InterfaceDetails::new(1);
+    assert!(capabilities(link.clone()).is_err());
+    link.is_up = true;
+    assert!(capabilities(link.clone()).is_err());
+    link.mtu = Some(Mtu::Standard);
+    link.can.bit_timing = Some(CanBitTiming {
+        bitrate: 500000,
+        ..Default::default()
+    });
+    assert_eq!(capabilities(link.clone()).unwrap(), (500000, None, false));
+    link.mtu = Some(Mtu::Fd);
+    assert!(!capabilities(link.clone()).unwrap().2);
+    link.can.data_bit_timing = Some(CanBitTiming {
+        bitrate: 2000000,
+        ..Default::default()
+    });
+    assert!(!capabilities(link.clone()).unwrap().2);
+    link.can.ctrl_mode = Some(CanCtrlModes::from_mode(CanCtrlMode::Fd, true));
+    assert!(capabilities(link.clone()).unwrap().2);
+    link.can.state = Some(CanState::BusOff);
+    assert!(!capabilities(link.clone()).unwrap().2);
+    link.can.state = Some(CanState::ErrorActive);
+    link.can
+        .ctrl_mode
+        .as_mut()
+        .unwrap()
+        .add(CanCtrlMode::ListenOnly, true);
+    assert!(!capabilities(link).unwrap().2);
+}
+
+#[test]
+fn fd_datagrams_distinguish_short_frames_classic_and_malformed_lengths() {
+    use std::os::unix::net::UnixDatagram;
+    let (tx, rx) = UnixDatagram::pair().unwrap();
+    let rates = Rates {
+        nominal: 500000,
+        data: 2000000,
+    };
+    for (dlc, &len) in CanFrame::LENGTHS.iter().enumerate() {
+        let mut f = CanFrame::fd(0x123, dlc % 2 == 1, 1, &vec![0xaa; len]).unwrap();
+        f.rates = Some(rates);
+        assert!(encode_fd(&f, None).is_err());
+        let mut packet = encode_fd(&f, Some(rates)).unwrap();
+        packet[5] |= 2;
+        tx.send(&packet).unwrap();
+        let raw = receive(&rx).unwrap();
+        assert!(raw.frame(None).is_err());
+        let got = raw.frame(Some(rates)).unwrap();
+        assert_eq!(
+            (got.fd_flags, got.dlc(), got.data(), got.is_extended()),
+            (Some(3), dlc, f.data(), f.is_extended())
+        );
+    }
+    let mut classic = [0; 16];
+    classic[5] = 7;
+    tx.send(&classic).unwrap();
+    assert!(
+        receive(&rx)
+            .unwrap()
+            .frame(Some(rates))
+            .unwrap()
+            .fd_flags
+            .is_none()
+    );
+    let mut invalid = [0; 72];
+    invalid[4] = 9;
+    tx.send(&invalid).unwrap();
+    assert!(receive(&rx).unwrap().frame(Some(rates)).is_err());
+    tx.send(&[0; 73]).unwrap();
+    assert!(receive(&rx).is_err());
 }
 
 #[test]
@@ -284,8 +474,8 @@ fn socketcan_ancillary_timestamp_survives_delayed_delivery_and_missing_clock() {
     assert_eq!(packet.metadata().event, Event::Local);
     assert_eq!(rxmeta.event, Event::Rx);
     assert_eq!(
-        parse(&packet.bytes).unwrap(),
-        parse(&fallback.bytes).unwrap()
+        parse(&packet.bytes[..16]).unwrap(),
+        parse(&fallback.bytes[..16]).unwrap()
     );
 }
 

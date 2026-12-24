@@ -526,6 +526,14 @@ mod tests {
     const SOURCE: &str = include_str!("../tests/transmit.dbc");
 
     #[test]
+    fn fd_layout_round_trips_to_last_byte() {
+        let original = include_str!("../tests/fd.dbc");
+        let doc = parse(original).unwrap();
+        validate(&doc).unwrap();
+        assert!(generate(&doc, original).unwrap().contains("496|16@1+"));
+    }
+
+    #[test]
     fn unedited_dbc_round_trips_exactly_and_float_types_are_readable() {
         let document = parse(SOURCE).unwrap();
         assert_eq!(document.messages[0].id, 0x10302);

@@ -150,7 +150,11 @@ impl Panel {
                                 ui.weak("—");
                             }
                         }
-                        ui.monospace(s.count.to_string());
+                        ui.monospace(s.count.to_string()).on_hover_text(format!(
+                            "{} classic · {} FD",
+                            s.count - s.fd_count,
+                            s.fd_count
+                        ));
                         for value in [s.min as f64, s.mean, s.max as f64] {
                             if s.intervals > 0 {
                                 ui.monospace(format!("{:.3}", value / 1000.));

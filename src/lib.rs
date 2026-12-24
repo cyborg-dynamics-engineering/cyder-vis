@@ -6,6 +6,7 @@ mod dbc_filter;
 mod dbc_tool;
 mod dbc_transmit;
 mod deadline_timer;
+mod fd;
 mod frame;
 mod frequency;
 mod health;
@@ -67,6 +68,10 @@ fn format_can_frame(frame: &frame::CanFrame, origin: timestamps::Origin) -> Stri
     }
 
     frame_string.push_str(&format!("[{:?}]  ", frame.dlc()));
+    if let Some(label) = frame.fd_label() {
+        frame_string.push_str(&label);
+        frame_string.push(' ');
+    }
     if frame.is_rtr() {
         frame_string.push_str("RTR");
     }

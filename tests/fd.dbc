@@ -1,0 +1,11 @@
+VERSION ""
+NS_ :
+BS_:
+BU_: ECU
+
+BO_ 291 Long: 64 ECU
+ SG_ End : 496|16@1+ (0.5,0) [0|32767.5] "V" ECU
+ SG_ Motor : 71|16@0+ (1,0) [0|65535] "rpm" ECU
+
+BO_ 2147483939 Medium: 12 ECU
+ SG_ End : 80|16@1+ (1,0) [0|65535] "A" ECU

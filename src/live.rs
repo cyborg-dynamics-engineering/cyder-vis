@@ -483,6 +483,9 @@ impl Live {
                         RichText::new(&label).monospace().color(COLORS[2]),
                     );
                     cell(ui, WIDTHS[3], RichText::new(name)).on_hover_text(name);
+                    if let Some(label) = f.fd_label() {
+                        ui.monospace(label);
+                    }
                     if let Some(active) = &active {
                         if let Some(warning) = active.branch.warning() {
                             ui.colored_label(ui.visuals().warn_fg_color, warning);
@@ -512,9 +515,10 @@ impl Live {
                             ui.add_space(8.);
                         }
                     }
-                    if active
-                        .as_ref()
-                        .is_none_or(|s| s.branch != crate::can_parser::Branch::Plain)
+                    if f.fd_flags.is_some()
+                        || active
+                            .as_ref()
+                            .is_none_or(|s| s.branch != crate::can_parser::Branch::Plain)
                     {
                         for byte in f.data() {
                             ui.monospace(if self.decimal_data {
@@ -613,6 +617,21 @@ impl Live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fd_live_plot_uses_bytes_sixty_two_and_sixty_three() {
+        let mut engine = Engine::new().unwrap();
+        engine.load_dbc(Some("tests/fd.dbc".into())).unwrap();
+        let mut live = Live::default();
+        live.update(&mut engine);
+        live.toggle(&mut engine, Id(291, false), 0, "End".into());
+        let mut f =
+            crate::frame::CanFrame::fd(291, false, 1, &(0..64).collect::<Vec<_>>()).unwrap();
+        f.set_timestamp(Some(450));
+        engine.plot_frames.push_back(f);
+        live.update(&mut engine);
+        let p = live.series[0].lane().points[0];
+        assert_eq!(p.value, 8095.);
+    }
     #[test]
     fn live_timeline_maps_retained_extrema_to_raw_events() {
         let mut engine = Engine::new().unwrap();

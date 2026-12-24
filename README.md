@@ -1,6 +1,6 @@
 # CyderVis
 
-CyderVis is a Rust desktop application for inspecting CAN buses on Windows and Linux. It receives and transmits classic CAN frames, decodes DBC signals, plots data, and records CSV or MF4. The DBC editor and MF4 viewer work offline.
+CyderVis is a Rust desktop application for inspecting CAN buses on Windows and Linux. It receives and transmits classic CAN frames, decodes DBC signals, plots data, and records CSV or MF4. Linux SocketCAN also supports mixed CAN FD reception and armed one-shot FD transmission on compatible links. The DBC editor and MF4 viewer work offline on both platforms. See the [CAN FD capability matrix and bench procedure](docs/src/cydervis_user_guide.md#can-fd).
 
 ![CyderVis plotting simulated IMU data](docs/src/images/cydervis_plotting.png)
 

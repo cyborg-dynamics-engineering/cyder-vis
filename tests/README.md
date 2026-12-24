@@ -14,6 +14,10 @@ The desktop tests drive egui with pointer and keyboard input without opening an 
 
 The native window tests invoke deferred viewport callbacks while the parent receives no redraws. They check independent input, worker replies, closing one of several tools and canceling a prompt with unsaved changes. The compositor and system clipboard still need a desktop check.
 
+## CAN FD checks
+
+Run `cargo test --locked --lib fd_` with `CYDERVIS_MF4_VERIFY_PYTHON` set to the Python executable with python-can and asammdf installed. The test invokes `verify_fd.py` on the original capture, exported interval and decoded file. Linux also checks the SocketCAN packet layout, malformed datagrams and simulated controller settings. These tests require no adapters. Follow the [isolated two-adapter procedure](../docs/src/cydervis_user_guide.md#isolated-fd-bench-check) to validate a specific controller and driver.
+
 ## Wayland window check
 
 1. In a Wayland session, copy `0.001` from another application before opening **Transmit → Float32 calculator**.
