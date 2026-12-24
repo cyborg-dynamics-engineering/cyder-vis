@@ -316,6 +316,17 @@ impl Engine {
     pub fn runtime(&self) -> &Runtime {
         &self.runtime
     }
+    pub fn replace_offline(&mut self, mut ready: Self) {
+        debug_assert!(self.connection.is_none() && ready.connection.is_none());
+        // Interface discovery belongs to the desktop runtime, not the project.
+        std::mem::swap(&mut self.runtime, &mut ready.runtime);
+        ready.start = self.start;
+        let epoch = ready.timeline.epoch;
+        ready.timeline = self.timeline;
+        ready.timeline.epoch = epoch;
+        ready.timeline.start_recording(0);
+        *self = ready;
+    }
     pub fn error(&mut self, msg: impl Into<String>) {
         let msg = msg.into();
         if !msg.is_empty() && !self.errors.contains(&msg) {
@@ -523,6 +534,31 @@ impl Engine {
     }
     pub fn set_plotted(&mut self, ids: HashSet<Id>) {
         self.capture.lock().unwrap().plotted = ids;
+    }
+    pub fn expectations(&self) -> Vec<(Id, Option<Rule>)> {
+        let state = self.capture.lock().unwrap();
+        let timing = &state.timing;
+        timing
+            .overrides
+            .get(&self.interface)
+            .unwrap_or(&timing.project)
+            .iter()
+            .map(|(&id, &rule)| (id, rule))
+            .collect()
+    }
+    pub fn load_expectations(&mut self, items: Vec<(Id, Option<Rule>)>) -> Result<(), String> {
+        let mut rules = std::collections::BTreeMap::new();
+        for (id, rule) in items {
+            if id.0 > if id.1 { 0x1fff_ffff } else { 0x7ff }
+                || rules
+                    .insert(id, rule.map(Rule::validate).transpose()?)
+                    .is_some()
+            {
+                return Err("Invalid or duplicate heartbeat ID in project.".into());
+            }
+        }
+        self.capture.lock().unwrap().timing.project = rules;
+        Ok(())
     }
     pub fn set_timing(&mut self, id: Id, rule: Option<Option<Rule>>) -> Result<(), String> {
         let mut state = self.capture.lock().unwrap();

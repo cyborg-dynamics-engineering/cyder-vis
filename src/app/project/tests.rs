@@ -1,0 +1,182 @@
+use super::*;
+use crate::engine::MOCK_IO;
+
+fn bench(ctx: &Context, base: &Path) -> App {
+    let mut app = App::new(ctx).unwrap();
+    let dbc = base.join("devices/power.dbc");
+    fs::create_dir_all(dbc.parent().unwrap()).unwrap();
+    fs::copy("tests/timeline.dbc", &dbc).unwrap();
+    fs::write(base.join("unrelated.txt"), b"private").unwrap();
+    app.engine.load_dbc(Some(dbc)).unwrap();
+    let id = Id(291, false);
+    let selection = Selection {
+        messages: Some(["Power".into()].into()),
+        non_decoded: false,
+    };
+    app.engine.select_messages(selection.clone()).unwrap();
+    app.project.watches.insert("Battery".into(), selection);
+    app.project.panel = 323.;
+    app.live = Live::restore(
+        &mut app.engine,
+        Layout {
+            plots: vec![(id, "Voltage".into())],
+            span_us: 120000,
+            decimal_id: true,
+            ..Default::default()
+        },
+        false,
+    )
+    .unwrap();
+    app.engine
+        .load_expectations(vec![(
+            id,
+            Some(Rule {
+                period_ms: 10,
+                timeout_ms: 25,
+                grace_ms: 80,
+            }),
+        )])
+        .unwrap();
+    app.trace.applied = "localSerial7,123:7FF".into();
+    app.engine.filter_trace(&app.trace.applied).unwrap();
+    app.engine.resize_history(1234);
+    app.engine.recording_scope = Scope::FollowFilters;
+    app.engine.set_epoch(Epoch::Recording);
+    app.trace.triggers.heartbeat = Some(id);
+    app.trace.triggers.pre_ms = 3456;
+    app.trace.directory = base.join("private-folder").display().to_string();
+    app.tx = Transmit::restore(
+        &mut app.engine,
+        vec![Template {
+            id: "123".into(),
+            extended: false,
+            data: String::new(),
+            period: "10".into(),
+            message: Some("Power".into()),
+            fields: vec!["48".into(), "6000".into()],
+            obsolete: false,
+        }],
+        false,
+    )
+    .unwrap();
+    app.tab = Tab::Plot;
+    app
+}
+
+#[test]
+fn project_relocates_across_path_conventions_without_local_identity_or_io() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let app = bench(&ctx, dir.path());
+    let original = dir.path().join("source.cydervis");
+    app.save_project(&ctx, &original, None).unwrap();
+    let text = fs::read_to_string(&original).unwrap();
+    assert!(text.contains("devices/power.dbc"));
+    for local in [
+        "localSerial7",
+        "private-folder",
+        "unrelated.txt",
+        "scheduled",
+    ] {
+        assert!(!text.contains(local));
+    }
+    let templates = app.tx.templates();
+    drop(app);
+    let dest = tempfile::tempdir().unwrap();
+    let path = dest.path().join("moved.cydervis");
+    let linked = dest.path().join("devices/power.dbc");
+    fs::create_dir_all(linked.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        text.replace("devices/power.dbc", r"devices\\power.dbc"),
+    )
+    .unwrap();
+    let source = fs::read_to_string("tests/timeline.dbc")
+        .unwrap()
+        .replace("\r\n", "\n");
+    fs::write(&linked, source.replace('\n', "\r\n")).unwrap();
+    let mut app = App::new(&ctx).unwrap();
+    MOCK_IO.set(Some((0, 0)));
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    assert!(app.project.warning.is_none());
+    assert!(app.tab == Tab::Plot && app.live.layout().decimal_id);
+    assert_eq!(
+        app.live.layout().plots,
+        [(Id(291, false), "Voltage".into())]
+    );
+    assert_eq!(app.trace.applied, "123:7FF");
+    assert_eq!(app.engine.recording_scope, Scope::FollowFilters);
+    assert!(app.engine.timeline.epoch == Epoch::Recording);
+    assert_eq!(app.project.resize, Some(323.));
+    assert_eq!(app.project.watches.len(), 1);
+    assert_eq!(app.engine.history_limit, 1234);
+    assert_eq!(app.trace.triggers.pre_ms, 3456);
+    assert_eq!(app.engine.expectations()[0].1.unwrap().timeout_ms, 25);
+    assert_eq!(app.tx.templates(), templates);
+    assert!(
+        !app.engine.incident.armed && !app.engine.recording && app.engine.connected().is_none()
+    );
+    assert_eq!(app.tx.active_count(), 0);
+    fs::write(&linked, source.replace("0.001", "0.002")).unwrap();
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    assert!(app.project.warning.as_ref().unwrap().contains("Changed"));
+    assert!(app.tx.templates()[0].obsolete);
+    assert!(app.live.layout().plots.is_empty());
+    app.open_project(&ctx, path, Some(dir.path().join("devices/power.dbc")))
+        .unwrap();
+    assert!(app.project.warning.is_none() && !app.tx.templates()[0].obsolete);
+    assert_eq!(app.engine.interface(), "");
+    assert_eq!(MOCK_IO.replace(None), Some((0, 0)));
+}
+
+#[test]
+fn project_portable_export_includes_only_chosen_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let app = bench(&ctx, dir.path());
+    for include in [true, false] {
+        let target = tempfile::tempdir().unwrap();
+        let path = target.path().join("bench.cydervis");
+        app.save_project(&ctx, &path, Some(include)).unwrap();
+        assert_eq!(
+            target.path().read_dir().unwrap().count(),
+            if include { 2 } else { 1 }
+        );
+        assert_eq!(target.path().join("power.dbc").exists(), include);
+        let mut copy = App::new(&ctx).unwrap();
+        copy.open_project(&ctx, path.clone(), None).unwrap();
+        assert_eq!(copy.project.warning.is_some(), !include);
+        assert_eq!(copy.tx.templates()[0].obsolete, !include);
+        assert!(app.save_project(&ctx, &path, Some(include)).is_err());
+    }
+}
+
+#[test]
+fn project_invalid_open_and_failed_save_preserve_existing_settings_and_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = Context::default();
+    let mut app = bench(&ctx, dir.path());
+    let path = dir.path().join("original.cydervis");
+    app.save_project(&ctx, &path, None).unwrap();
+    let original = fs::read(&path).unwrap();
+    let before = app.tx.templates();
+    let temp = dir.path().join("invalid.cydervis");
+    for (key, value) in [
+        ("version", serde_json::json!(99)),
+        ("capacity", serde_json::json!(0)),
+        ("trace", serde_json::json!("???")),
+        ("templates", serde_json::json!([{"scheduled":true}])),
+    ] {
+        let mut json: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        json[key] = value;
+        fs::write(&temp, serde_json::to_vec(&json).unwrap()).unwrap();
+        assert!(app.open_project(&ctx, temp.clone(), None).is_err());
+        assert!(app.tab == Tab::Plot);
+        assert_eq!(app.tx.templates(), before);
+    }
+    app.trace.triggers.capacity = 0;
+    assert!(app.save_project(&ctx, &path, None).is_err());
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert!(resolve(dir.path(), "C:\\devices\\power.dbc").is_err());
+    assert!(resolve(dir.path(), "/other/power.dbc").is_err());
+}

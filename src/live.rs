@@ -94,6 +94,17 @@ impl Series {
     }
 }
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    pub plots: Vec<(Id, String)>,
+    pub span_us: i64,
+    pub decimal_id: bool,
+    pub decimal_data: bool,
+    pub period: bool,
+    pub timing: bool,
+}
+
 #[derive(Default)]
 pub struct Live {
     view: View,
@@ -140,6 +151,45 @@ fn cell(ui: &mut Ui, width: f32, text: RichText) -> egui::Response {
 }
 
 impl Live {
+    pub fn layout(&self) -> Layout {
+        Layout {
+            plots: self.series.iter().map(|s| (s.id, s.name.clone())).collect(),
+            span_us: self.view.span,
+            decimal_id: self.decimal_id,
+            decimal_data: self.decimal_data,
+            period: self.period,
+            timing: self.timing.open,
+        }
+    }
+    pub fn restore(engine: &mut Engine, layout: Layout, changed: bool) -> Result<Self, String> {
+        if !(0..=30_000_000).contains(&layout.span_us) || layout.plots.len() > 1024 {
+            return Err("Invalid plot span or too many plot lanes.".into());
+        }
+        let mut live = Self {
+            decimal_id: layout.decimal_id,
+            decimal_data: layout.decimal_data,
+            period: layout.period,
+            ..Default::default()
+        };
+        live.timing.open = layout.timing;
+        live.update(engine);
+        live.view.span = layout.span_us;
+        if !changed {
+            for (id, name) in layout.plots {
+                let raw = id.0 | if id.1 { 1 << 31 } else { 0 };
+                let signal = engine
+                    .parser
+                    .dbc()
+                    .and_then(|d| d.messages.iter().find(|m| m.id.raw() == raw))
+                    .and_then(|m| m.signals.iter().position(|s| s.name == name))
+                    .ok_or_else(|| {
+                        format!("Plot signal {name} is missing. Check the linked DBC.")
+                    })?;
+                live.toggle(engine, id, signal, name);
+            }
+        }
+        Ok(live)
+    }
     pub fn update(&mut self, engine: &mut Engine) {
         if engine.dbc_generation != self.dbc_generation {
             self.series.clear();
@@ -150,7 +200,9 @@ impl Live {
         }
         if engine.interface() != self.interface {
             self.interface = engine.interface().to_owned();
+            let span = self.view.span;
             self.view = View::default();
+            self.view.span = span;
             self.source = None;
             for s in &mut self.series {
                 s.points.clear();

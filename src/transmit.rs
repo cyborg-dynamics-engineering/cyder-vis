@@ -140,6 +140,98 @@ impl Row {
     }
 }
 
+// Saved drafts intentionally have no scheduler key or active state.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Template {
+    pub id: String,
+    pub extended: bool,
+    pub period: String,
+    pub data: String,
+    pub message: Option<String>,
+    pub fields: Vec<String>,
+    pub obsolete: bool,
+}
+
+impl Transmit {
+    pub fn templates(&self) -> Vec<Template> {
+        self.rows
+            .iter()
+            .map(|r| Template {
+                id: r.id.clone(),
+                extended: r.ext,
+                period: r.period.clone(),
+                data: r.data.clone(),
+                message: r.definition.as_ref().map(|d| d.name.clone()),
+                fields: r.fields.clone(),
+                obsolete: r.obsolete,
+            })
+            .collect()
+    }
+    pub fn restore(
+        engine: &mut Engine,
+        drafts: Vec<Template>,
+        changed: bool,
+    ) -> Result<Self, String> {
+        if drafts.len() > 4096 {
+            return Err("At most 4096 transmit templates can be opened.".into());
+        }
+        let mut tx = Self::default();
+        tx.tick(engine);
+        for draft in drafts {
+            let obsolete = draft.obsolete || changed && draft.message.is_some();
+            let definition = if let Some(name) = draft.message {
+                let id = u32::from_str_radix(draft.id.trim().trim_start_matches("0x"), 16)
+                    .map_err(|_| format!("Invalid TX identifier for {name}."))?;
+                if obsolete {
+                    Some(MessageDefinition {
+                        id,
+                        extended: draft.extended,
+                        name,
+                        signals: Vec::new(),
+                        error: "Definition changed".into(),
+                    })
+                } else {
+                    Some(
+                        tx.definitions
+                            .iter()
+                            .find(|d| {
+                                d.name == name
+                                    && d.id == id
+                                    && d.extended == draft.extended
+                                    && d.signals.len() == draft.fields.len()
+                            })
+                            .ok_or_else(|| {
+                                format!(
+                                    "No matching TX definition for {name}. Check the linked DBC."
+                                )
+                            })?
+                            .clone(),
+                    )
+                }
+            } else {
+                if !draft.fields.is_empty() {
+                    return Err("Raw templates cannot contain DBC fields.".into());
+                }
+                None
+            };
+            tx.next += 1;
+            tx.rows.push(Row {
+                key: tx.next,
+                id: draft.id,
+                ext: draft.extended,
+                period: draft.period,
+                data: draft.data,
+                definition,
+                fields: draft.fields,
+                obsolete,
+                scheduled: None,
+            });
+        }
+        Ok(tx)
+    }
+}
+
 #[derive(Default)]
 pub struct Transmit {
     rows: Vec<Row>,
@@ -486,6 +578,28 @@ fn field_id(row: u64, col: usize) -> Id {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn project_round_trip_cannot_restore_scheduled_state() {
+        let mut engine = Engine::new().unwrap();
+        engine.load_dbc(Some("tests/transmit.dbc".into())).unwrap();
+        let mut tx = Transmit::default();
+        tx.tick(&mut engine);
+        tx.add(Some(tx.definitions[0].clone()));
+        tx.rows[0].scheduled = Some(9);
+        tx.rows[0].fields = vec!["0.001".into(), "11".into(), "1".into()];
+        tx.rows[0].period = "100".into();
+        tx.add(None);
+        tx.rows[1].data = "01 FF".into();
+        let data = serde_json::to_string(&tx.templates()).unwrap();
+        assert!(!data.contains("scheduled"));
+        let restored =
+            Transmit::restore(&mut engine, serde_json::from_str(&data).unwrap(), false).unwrap();
+        assert_eq!(restored.templates(), tx.templates());
+        assert_eq!(restored.active_count(), 0);
+        let stale = Transmit::restore(&mut engine, tx.templates(), true).unwrap();
+        assert!(stale.rows[0].encode(&engine.parser).is_err());
+        assert!(stale.rows[1].encode(&engine.parser).is_ok());
+    }
     #[test]
     fn raw_ids_payloads_and_cycles() {
         let parser = CanParser::new();

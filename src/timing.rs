@@ -4,7 +4,7 @@ use crate::{can_parser::CanParser, engine::Id, frame::CanFrame, health::Health};
 use can_dbc::AttributeValue;
 use std::collections::{BTreeMap, VecDeque};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Rule {
     pub period_ms: u64,
     pub timeout_ms: u64,
@@ -223,6 +223,7 @@ impl Snapshot {
 
 #[derive(Default)]
 pub struct Timing {
+    pub project: BTreeMap<Id, Option<Rule>>,
     pub view: Snapshot,
     pub overrides: BTreeMap<String, BTreeMap<Id, Option<Rule>>>,
     interface: String,
@@ -251,6 +252,11 @@ impl Timing {
                     ..Default::default()
                 },
             );
+        }
+        if !self.project.is_empty() {
+            self.overrides
+                .entry(interface.to_owned())
+                .or_insert_with(|| self.project.clone());
         }
         if let Some(custom) = self.overrides.get(interface) {
             for (&id, &rule) in custom {

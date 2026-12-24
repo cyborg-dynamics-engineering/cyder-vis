@@ -55,7 +55,7 @@ impl Default for Config {
 }
 
 impl Config {
-    pub fn validate(&self, parser: &CanParser, timing: &Snapshot) -> Result<(), String> {
+    pub fn validate_bounds(&self) -> Result<(), String> {
         if self.pre_ms > 3_600_000
             || !(1..=3_600_000).contains(&self.post_ms)
             || !(1..=2_000_000).contains(&self.capacity)
@@ -63,15 +63,29 @@ impl Config {
         {
             return Err("Choose up to one hour per interval, 1–2,000,000 history frames and 1–1,000 retained clips.".into());
         }
+        if self
+            .heartbeat
+            .into_iter()
+            .chain(self.level.as_ref().map(|l| l.id))
+            .any(|id| id.0 > if id.1 { 0x1fff_ffff } else { 0x7ff })
+        {
+            return Err("Trigger ID exceeds its frame format.".into());
+        }
+        if let Some(level) = &self.level
+            && (!level.limit.is_finite() || !level.hysteresis.is_finite() || level.hysteresis <= 0.)
+        {
+            return Err("Enter a finite threshold and positive hysteresis.".into());
+        }
+        Ok(())
+    }
+    pub fn validate(&self, parser: &CanParser, timing: &Snapshot) -> Result<(), String> {
+        self.validate_bounds()?;
         if let Some(id) = self.heartbeat
             && timing.rows.get(&id).and_then(|s| s.rule).is_none()
         {
             return Err("Set an expected period for the heartbeat ID in Timing first.".into());
         }
         if let Some(level) = &self.level {
-            if !level.limit.is_finite() || !level.hysteresis.is_finite() || level.hysteresis <= 0. {
-                return Err("Enter a finite threshold and positive hysteresis.".into());
-            }
             let raw = level.id.0 | if level.id.1 { 1 << 31 } else { 0 };
             if !parser.dbc().is_some_and(|dbc| {
                 dbc.messages

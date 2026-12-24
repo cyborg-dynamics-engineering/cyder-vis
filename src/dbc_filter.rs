@@ -3,7 +3,7 @@ use crate::can_parser::CanParser;
 use crosscan::can::CanFrame;
 use std::collections::HashSet;
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Selection {
     pub messages: Option<HashSet<String>>,
     pub non_decoded: bool,

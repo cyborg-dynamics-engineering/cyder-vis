@@ -1,4 +1,5 @@
 mod about;
+mod project;
 mod titlebar;
 mod trace;
 mod triggers;
@@ -85,7 +86,7 @@ fn theme(ctx: &Context) {
     });
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Tab {
     Interface,
     Plot,
@@ -129,6 +130,7 @@ fn tab_button(ui: &mut Ui, label: &str, selected: bool, width: f32) -> bool {
 }
 
 struct App {
+    project: project::State,
     engine: Engine,
     about: about::About,
     updates: Updates,
@@ -164,6 +166,7 @@ impl App {
         );
         Ok(Self {
             engine: Engine::new()?,
+            project: Default::default(),
             about: about::About::default(),
             updates: Updates::default(),
             interfaces: Interfaces::default(),
@@ -245,6 +248,7 @@ impl App {
             .id_salt("dbc settings")
             .show(ui, |ui| {
                 ui.heading("Live decoding");
+                self.project_panel(ui);
                 ui.horizontal_wrapped(|ui| self.dbc_actions(ui));
                 let engine = &self.engine;
                 if let (Some(path), Some(dbc)) = (&engine.dbc_path, engine.parser.dbc()) {
@@ -280,9 +284,11 @@ impl App {
     fn panels(&mut self, ctx: &Context) {
         self.header(ctx);
         let height = ctx.available_rect().height();
-        egui::TopBottomPanel::bottom("tools")
+        let max = (height - 165.).max(170.);
+        let min = self.project.resize.take().map(|v| v.clamp(170., max));
+        let panel = egui::TopBottomPanel::bottom("tools")
             .resizable(true)
-            .height_range(170.0..=(height - 165.).max(170.))
+            .height_range(min.unwrap_or(170.)..=min.unwrap_or(max))
             .default_height((height * 0.43).max(240.))
             .frame(
                 Frame::new()
@@ -322,6 +328,7 @@ impl App {
                     Tab::Trace => self.trace.ui(ui, &mut self.engine),
                 }
             });
+        self.project.panel = panel.response.rect.height();
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
@@ -363,6 +370,7 @@ impl App {
     }
 
     fn dialogs(&mut self, ctx: &Context) {
+        self.project_dialog(ctx);
         self.about.show(ctx);
         if self.updates.is_open()
             && let Some(exe) = self.updates.show(ctx, self.restart_blocker())
