@@ -112,7 +112,11 @@ The plot retains the last 30 seconds. It preserves the high and low values in ea
 > 💡 **Notes:**
 > 1. A **Cycle** of `0` designates a *one-shot* message — it sends once each time you click the **Send** checkbox.
 > 2. Messages cannot be edited while sending. Uncheck **Send** to stop a cyclic row.
-> 3. Disconnecting pauses cyclic rows. Reconnecting to the same interface resumes them. Connecting to a different interface disarms them.
+> 3. Disconnecting, stopping the interface or losing the connection disarms every row. The settings remain editable. Even if the next adapter uses the same interface name, check the target and click **Send** on each row you want to rearm.
+
+The tab bar shows how many cyclic rows are active. Click **Stop All TX** from any tab to disarm all rows and discard queued sends, including pending one-shots. During **Stopping TX…** CyderVis blocks new sends while a write already in progress finishes. When the count returns to **0 cyclic**, you can deliberately send again. Receive, plots and recording continue throughout.
+
+This application TX lock only affects CyderVis. It cannot recall a frame already handed to the adapter, stop another client or put the CAN controller into [listen-only mode](https://canlogger.csselectronics.com/canmod-intro/install/secondary-can-troubleshooting/). The controller may still acknowledge bus traffic. Configure silent mode on the controller if your setup requires passive monitoring.
 
 Use **Enter** and **Shift+Enter** to move down and up through editable fields in the same column. **Float32 calculator** converts a number into little-endian or big-endian bytes and copies the result as hex.
 

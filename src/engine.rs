@@ -19,7 +19,7 @@ use std::{
 };
 use tokio::{
     runtime::{Builder, Runtime},
-    sync::mpsc,
+    sync::{mpsc, oneshot},
     task::JoinHandle,
 };
 
@@ -113,6 +113,8 @@ impl Capture {
 struct Connection {
     task: JoinHandle<Result<(), String>>,
     commands: mpsc::UnboundedSender<Command>,
+    stops: mpsc::UnboundedSender<oneshot::Sender<()>>,
+    stopping: Option<oneshot::Receiver<()>>,
 }
 
 pub struct Engine {
@@ -206,21 +208,29 @@ impl Engine {
             self.interface = name.to_owned();
         }
         let (commands, receiver) = mpsc::unbounded_channel();
+        let (stops, control) = mpsc::unbounded_channel();
         self.last_meter = Instant::now();
         let task = self.runtime.spawn(run_bus(
             name.to_owned(),
             self.start,
             self.capture.clone(),
             receiver,
+            control,
         ));
-        self.connection = Some(Connection { task, commands });
+        self.connection = Some(Connection {
+            task,
+            commands,
+            stops,
+            stopping: None,
+        });
         self.generation += 1;
         Ok(())
     }
 
     pub fn disconnect(&mut self) {
         if let Some(mut connection) = self.connection.take() {
-            let _ = connection.commands.send(Command::Close);
+            // Closing the priority channel bypasses any queued sends.
+            drop(connection.stops);
             let result = self.runtime.block_on(async {
                 match tokio::time::timeout(Duration::from_secs(2), &mut connection.task).await {
                     Ok(r) => r.map_err(|e| e.to_string())?,
@@ -249,15 +259,39 @@ impl Engine {
         }
     }
     pub fn tick(&mut self) {
-        if let Some(c) = &self.connection {
+        if let Some(c) = &mut self.connection {
             if c.task.is_finished() {
                 self.disconnect();
             } else {
+                if let Some(ack) = &mut c.stopping
+                    && ack.try_recv().is_ok()
+                {
+                    c.stopping = None;
+                }
                 self.collect();
             }
         }
     }
+    pub fn stop_all_tx(&mut self) {
+        if let Some(c) = &mut self.connection
+            && c.stopping.is_none()
+        {
+            let (ack, stopped) = oneshot::channel();
+            // A closed control channel means the bus task is exiting. Stay
+            // locked until tick observes its result and disconnects.
+            c.stopping = Some(stopped);
+            let _ = c.stops.send(ack);
+        }
+    }
+    pub fn tx_stopping(&self) -> bool {
+        self.connection
+            .as_ref()
+            .is_some_and(|c| c.stopping.is_some())
+    }
     pub fn send(&self, cmd: Command) -> Result<(), String> {
+        if self.tx_stopping() {
+            return Err("Wait for Stop All TX to finish.".into());
+        }
         self.connection
             .as_ref()
             .ok_or("Connect to a CAN interface first.")?
@@ -416,6 +450,7 @@ async fn run_bus(
     start: Instant,
     capture: Arc<Mutex<Capture>>,
     commands: mpsc::UnboundedReceiver<Command>,
+    stops: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
 ) -> Result<(), String> {
     #[cfg(windows)]
     use crate::service_can::ServiceCan as Socket;
@@ -438,7 +473,7 @@ async fn run_bus(
             state.hardware = socket.hardware_timestamp_status();
         }
     }
-    let mut io = CanIo::new(commands);
+    let mut io = CanIo::new(commands, stops);
     let mut clock = Clock::default();
     loop {
         let event = io.next(&mut socket).await;

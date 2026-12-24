@@ -39,7 +39,7 @@ The viewer fixtures in `tests/mf4` can be regenerated with `python tests/make_mf
 
 ## Transport and timing
 
-Windows tests use private protocol-v1 named pipes. They exercise interface control, actual egui transmit fields, one-shot and cyclic sends, cancellation and reconnect. The mock service injects hardware ticks with different host timestamps and checks trace, MF4, CSV, frequency and capability reporting. No test needs a physical CAN interface.
+Windows tests use private protocol-v1 named pipes. They exercise interface control, actual egui transmit fields, one-shot and cyclic sends, cancellation, same-name adapter replacement and explicit rearming. A service observer checks for sends after the cancellation marker. The scheduler tests also queue sends with overdue timers under a controlled clock. The mock service injects hardware ticks with different host timestamps and checks trace, MF4, CSV, frequency and capability reporting. No test needs a physical CAN interface.
 
 ```sh
 cargo test --locked --lib engine::service_tests -- --nocapture

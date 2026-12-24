@@ -175,6 +175,20 @@ fn about_and_updates_open_as_separate_windows_from_the_title_bar() {
 }
 
 #[test]
+fn stop_all_and_cyclic_count_are_visible_on_every_tab_at_minimum_width() {
+    let mut d = Desktop::new();
+    d.size = vec2(760., 560.);
+    for tab in ["Interface", "Plot", "Transmit", "DBC", "Trace"] {
+        d.click(tab);
+        let trace = d.locate("Trace");
+        let count = d.locate("0 cyclic");
+        let stop = d.locate("Stop All TX");
+        assert!(trace.right() < count.left() && count.right() < stop.left());
+        assert!(stop.right() < d.size.x && stop.y_range().intersects(trace.y_range()));
+    }
+}
+
+#[test]
 fn tool_tabs_touch_the_divider_with_square_bottom_corners() {
     let mut d = Desktop::new();
     let pos = d.locate("Plot").center();

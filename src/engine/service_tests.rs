@@ -346,6 +346,7 @@ fn live_filters_affect_the_expected_views_and_csv_is_finalized_on_disconnect() {
 struct Table {
     tx: Transmit,
     ctx: egui::Context,
+    added: u64,
 }
 
 impl Table {
@@ -360,7 +361,10 @@ impl Table {
             ..Default::default()
         };
         self.ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| self.tx.ui(ui, engine));
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.horizontal(|ui| self.tx.controls(ui, engine));
+                self.tx.ui(ui, engine);
+            });
         })
     }
 
@@ -385,6 +389,7 @@ impl Table {
             output
                 .shapes
                 .iter()
+                .rev()
                 .find_map(|shape| match &shape.shape {
                     egui::Shape::Text(text) if text.galley.text() == name => {
                         Some(text.visual_bounding_rect())
@@ -395,12 +400,13 @@ impl Table {
         };
         let frame = self.draw(engine, vec![]);
         self.click(engine, label(&frame, "+ Add new").center());
+        self.added += 1;
         self.draw(engine, vec![]);
         for (column, value) in [period.to_string(), format!("{id:X}"), "01 02 03".to_owned()]
             .into_iter()
             .enumerate()
         {
-            let field = egui::Id::new(("tx", 1_u64, column));
+            let field = egui::Id::new(("tx", self.added, column));
             self.ctx.memory_mut(|mem| mem.request_focus(field));
             self.draw(engine, vec![]);
             self.draw(engine, vec![egui::Event::Text(value)]);
@@ -494,26 +500,56 @@ fn transmit_table_cyclic_timing_one_shot_and_reconnect() {
         shot.click(&mut engine, send);
         wait_for(&mut engine, |_| count(0x200) >= expected);
     }
-    let mut paused = Table::default();
-    let send = paused.prepare(&mut engine, 0x300, 5);
-    paused.click(&mut engine, send);
-    wait_for(&mut engine, |_| count(0x300) >= 6);
+    let mut table = Table::default();
+    let first = table.prepare(&mut engine, 0x300, 5);
+    let second = table.prepare(&mut engine, 0x301, 7);
+    table.click(&mut engine, first);
+    table.click(&mut engine, second);
+    wait_for(&mut engine, |_| count(0x300) >= 6 && count(0x301) >= 6);
+    assert_eq!(table.tx.active_count(), 2);
     disconnect(&mut engine, peer);
-    paused.tx.tick(&mut engine);
-    let before = count(0x300);
-    std::thread::sleep(Duration::from_millis(160));
+    // Replace the adapter without giving the UI a disconnected frame.
+    let before = (count(0x300), count(0x301));
     let peer = observe(&mut engine, &name, events.clone());
-    paused.tx.tick(&mut engine);
-    wait_for(&mut engine, |_| count(0x300) >= before + 6);
+    table.tx.tick(&mut engine);
+    assert_eq!(table.tx.active_count(), 0);
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(before, (count(0x300), count(0x301)));
+
+    table.click(&mut engine, first);
+    wait_for(&mut engine, |_| count(0x300) >= before.0 + 3);
+    assert_eq!(count(0x301), before.1);
+    table.click(&mut engine, second);
+    wait_for(&mut engine, |_| count(0x301) >= before.1 + 3);
+    let frame = table.draw(&mut engine, vec![]);
+    crate::popup::testing::button_pos(&frame, "2 cyclic");
+    table.click(
+        &mut engine,
+        crate::popup::testing::button_pos(&frame, "Stop All TX"),
+    );
+    assert_eq!(table.tx.active_count(), 0);
+    assert!(engine.tx_stopping());
+    assert!(
+        engine
+            .send(Command::Send(CanFrame::new(MARKER, &[1, 2, 3]).unwrap()))
+            .is_err()
+    );
+    wait_for(&mut engine, |e| !e.tx_stopping());
+    let stopped = (count(0x300), count(0x301));
+    engine
+        .send(Command::Send(CanFrame::new(MARKER, &[1, 2, 3]).unwrap()))
+        .unwrap();
+    wait_for(&mut engine, |_| count(MARKER) == 5);
+    std::thread::sleep(Duration::from_millis(80));
+    assert_eq!(stopped, (count(0x300), count(0x301)));
+    table.click(&mut engine, second);
+    wait_for(&mut engine, |_| count(0x301) >= stopped.1 + 3);
     disconnect(&mut engine, peer);
+    table.tx.tick(&mut engine);
+    assert_eq!(table.tx.active_count(), 0);
+    assert_eq!(count(0x300), stopped.0);
     assert_eq!(count(0x200), 2);
     let events = events.lock().unwrap();
-    let resumed: Vec<_> = events
-        .iter()
-        .filter(|(id, _)| *id == 0x300)
-        .map(|(_, time)| *time)
-        .collect();
-    assert!(resumed[before] - resumed[before - 1] >= Duration::from_millis(150));
     for (period, marker) in [1, 5, 10, 20]
         .into_iter()
         .zip(events.iter().filter(|(id, _)| *id == MARKER))
@@ -525,4 +561,61 @@ fn transmit_table_cyclic_timing_one_shot_and_reconnect() {
             "Cyclic frame still active after cancel"
         );
     }
+}
+
+#[test]
+fn stop_all_preserves_capture_and_transport_failure_disarms_rows() {
+    let mut engine = Engine::new().unwrap();
+    let name = format!("cyder_stop_{}", std::process::id());
+    let mut pipe = connect(&mut engine, &name, "virtual", None, false);
+    let mut table = Table::default();
+    let send = table.prepare(&mut engine, 0x300, 5);
+    let dir = tempfile::tempdir().unwrap();
+    let paths = engine.start_recording(dir.path(), 0, "csv").unwrap();
+    engine.set_plotted([Id(0x456, false)].into_iter().collect());
+    table.click(&mut engine, send);
+    let request: Request = engine.runtime().block_on(async {
+        tokio::time::timeout(TIMEOUT, read_message(&mut pipe))
+            .await
+            .unwrap()
+            .unwrap()
+    });
+    // The scheduler must not acknowledge a stop before the last write has returned.
+    table.tx.stop_all(&mut engine);
+    engine.tick();
+    assert!(engine.tx_stopping());
+    engine
+        .runtime()
+        .block_on(respond(&mut pipe, request.id, Reply::Ok));
+    wait_for(&mut engine, |e| !e.tx_stopping());
+    deliver(
+        &engine,
+        &mut pipe,
+        1,
+        CanFrame::new(0x456, &[42]).unwrap(),
+        10,
+        None,
+    );
+    wait_for(&mut engine, |e| e.received == 1);
+    assert!(engine.recording);
+    assert_eq!(engine.plot_frames.len(), 1);
+    engine.stop_recording().unwrap();
+    assert!(
+        std::fs::read_to_string(&paths[0])
+            .unwrap()
+            .contains("456#2A")
+    );
+
+    table.click(&mut engine, send);
+    assert_eq!(table.tx.active_count(), 1);
+    drop(pipe);
+    let start = Instant::now();
+    while engine.connected().is_some() {
+        engine.tick();
+        assert!(start.elapsed() < TIMEOUT);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(!engine.errors.is_empty());
+    table.tx.tick(&mut engine);
+    assert_eq!(table.tx.active_count(), 0);
 }
