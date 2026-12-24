@@ -102,6 +102,9 @@ fn resolve(base: &Path, name: &str) -> Result<PathBuf, String> {
 }
 
 fn read_project(path: &Path) -> Result<Project, String> {
+    read_settings(path, false)
+}
+fn read_settings(path: &Path, record_only: bool) -> Result<Project, String> {
     let mut data = Vec::new();
     fs::File::open(path)
         .and_then(|f| f.take(MAX_SIZE + 1).read_to_end(&mut data))
@@ -109,10 +112,14 @@ fn read_project(path: &Path) -> Result<Project, String> {
     if data.len() as u64 > MAX_SIZE {
         return Err("The project exceeds 4 MiB.".into());
     }
-    let value: serde_json::Value =
+    let mut value: serde_json::Value =
         serde_json::from_slice(&data).map_err(|e| format!("Malformed project: {e}"))?;
     if value.get("version").and_then(|v| v.as_u64()) != Some(u64::from(VERSION)) {
         return Err("Unsupported project version. Open a CyderVis version 1 project.".into());
+    }
+    if record_only {
+        value["templates"] = serde_json::json!([]);
+        value["imu"] = serde_json::Value::Null;
     }
     let p: Project =
         serde_json::from_value(value).map_err(|e| format!("Invalid project settings: {e}"))?;
@@ -514,4 +521,60 @@ impl App {
             });
         }
     }
+}
+
+pub(crate) struct RecordingProfile {
+    pub parser: crate::can_parser::CanParser,
+    pub trace: String,
+    pub selection: Selection,
+    pub triggers: Config,
+    pub scope: Scope,
+    pub epoch: Epoch,
+    pub mode: i32,
+    pub format: &'static str,
+    pub expectations: Vec<(Id, Option<Rule>)>,
+}
+pub(crate) fn recording_profile(path: &Path) -> Result<RecordingProfile, String> {
+    let p = read_settings(path, true)?;
+    let mut draft = crate::databases::Draft {
+        active: p.bus,
+        choices: p.resolutions.iter().copied().collect(),
+        ..Default::default()
+    };
+    let links = p.dbc.iter().chain(&p.additional);
+    for link in links.clone() {
+        draft.files.push((
+            link.bus,
+            resolve(path.parent().unwrap_or(Path::new(".")), &link.path)?,
+        ));
+    }
+    let map = draft.stage()?.finish()?;
+    if map.draft.choices.len() != p.resolutions.len() {
+        return Err("Invalid saved conflict choices.".into());
+    }
+    for (link, parser) in links.zip(&map.files) {
+        if parser.digest != link.sha256 {
+            return Err(format!(
+                "Changed DBC {}. Update the project first.",
+                link.path
+            ));
+        }
+    }
+    let parser = map.parser();
+    if parser.dbc().is_none()
+        && (p.mode != 0 || p.selection.messages.is_some() || !p.selection.non_decoded)
+    {
+        return Err("A database is required for these recording rules.".into());
+    }
+    Ok(RecordingProfile {
+        parser,
+        trace: p.trace,
+        selection: p.selection,
+        triggers: p.triggers,
+        scope: p.scope,
+        epoch: p.epoch,
+        mode: p.mode,
+        format: if p.mf4 { "mf4" } else { "csv" },
+        expectations: p.expectations,
+    })
 }

@@ -112,3 +112,9 @@ Use `cargo test --lib probe_` for a 12-bit signed and unsigned field, Intel and 
 ### Firmware comparison
 
 Run `cargo test --lib --test compare compare_`. The viewer worker and CLI share shifted, regressed and incomplete fixtures and must produce identical JSON and evidence markers. The process test launches the compiled application, checks pass, findings, inconclusive and invalid statuses, and verifies the three-second alignment offset.
+
+
+
+### Headless recorder
+
+Run `cargo test --lib --test headless headless_`. A local virtual CAN feed drives the actual process without a display. The tests exercise filtering, trigger parity, quota rotation, protected storage, writer failure, drops, disconnect, forced interruption, restart and Linux SIGTERM. The Windows interoperability environment runs `verify_headless.py` on completed MF4 segments and incidents. A kernel vcan or physical SocketCAN deployment is a separate check.

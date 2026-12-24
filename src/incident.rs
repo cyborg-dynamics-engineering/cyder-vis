@@ -195,6 +195,7 @@ pub struct Arm {
 }
 
 struct Armed {
+    protected: bool,
     setup: Arm,
     since: u64,
     ring: VecDeque<(u64, CanFrame)>,
@@ -207,6 +208,11 @@ struct Armed {
 }
 
 impl Incidents {
+    pub fn protect(&mut self) {
+        if let Some(active) = &mut self.active {
+            active.protected = true;
+        }
+    }
     pub fn heartbeat(&self) -> Option<Id> {
         self.active.as_ref()?.setup.config.heartbeat
     }
@@ -225,6 +231,7 @@ impl Incidents {
             return Err("Choose an existing recording folder.".into());
         }
         let mut active = Armed {
+            protected: false,
             setup,
             since: now,
             ring: VecDeque::new(),
@@ -327,7 +334,9 @@ impl Armed {
             clip.info.note(marker, false);
             return Ok(());
         }
-        self.rotate()?;
+        if !self.protected {
+            self.rotate()?;
+        }
         let config = &self.setup.config;
         let pre = config.pre_ms * 1000;
         let from = at.saturating_sub(pre);
@@ -389,7 +398,9 @@ impl Armed {
             .info
             .reduced_history
             .then(|| "Reduced pre-trigger history".to_owned());
-        self.files.push_back(path);
+        if !self.protected {
+            self.files.push_back(path);
+        }
         self.clip = Some(clip);
         Ok(())
     }

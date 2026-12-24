@@ -438,6 +438,26 @@ the same Time, Name, Value layout as the table by default. Row counts refer to i
 signals, so a decoded frame may produce several CSV rows. Close the viewer to cancel an operation. A partial conversion does
 not replace an existing CSV.
 
+## Recording on Linux without a display
+
+Save a project on the desktop with the recording scope, output format, DBC references, timing rules and optional triggers. Copy the project and matching databases to the device. Configure and bring up the intended SocketCAN interface locally. Use a dedicated output directory. Run the following as the recording user.
+
+```sh
+cydervis record --interface can0 --project bench.cydervis --triggers --check
+cydervis record --interface can0 --project bench.cydervis --output ./field --triggers --rotate-seconds 60 --rotate-frames 100000 --quota-bytes 4000000000
+```
+
+**Check** validates the selected project and trigger rules without opening a device or creating output. The command requires an explicit local interface. It starts no desktop, network listener, IMU requests or transmit scheduler. It skips saved TX templates. The terminal reports the interface, recording scope, rotation, drops, disconnects and errors. Capture summaries record loss and completion. Redirect standard error to the service journal for long deployments.
+
+Continuous recording uses the saved filters when **Follow filters** is selected. Add `--triggers` to keep raw incident windows as well. Rotation starts a new segment after the first of the frame or time limits. These examples show the defaults. Each segment is counted in received frames before filtering. The byte quota covers both recording directories. CyderVis checks it at rotation, when a trigger opens or closes, and periodically during writes. Buffered data and the final MF4 index can briefly exceed the quota. Leave disk headroom for the largest active segment and incident.
+
+- **cydervis-continuous** holds unique segment folders. Only completed recorder-owned segments are eligible for oldest-first deletion. Move a segment elsewhere to preserve it.
+- **cydervis-protected** keeps every incident and its trigger JSON. Headless mode overrides desktop incident-count rotation. When protected or unfinished data fills the quota, recording exits with a storage error. Archive those files before restarting.
+
+Use Ctrl+C, SIGTERM or `--duration-seconds 600` for a normal stop. Wait for finalization. A nonzero exit indicates an error. After an interruption, restart with the same command. The recorder reports and preserves unfinished `.writing` segments and incomplete incidents. Keep them separately for investigation. Use `.complete` segments with a final capture summary for analysis and check the recorded loss flags.
+
+For a local rehearsal, append `--simulate input.log` to feed an ordered candump log through a virtual interface matching `--interface`. No bus is opened. Add `--realtime` to pace the feed at the original timestamps. Simulation works on Windows and Linux.
+
 ## Comparing firmware runs
 
 Open the new raw capture in the file viewer. Expand **Compare complete captures** and choose a reference MF4 or candump log. The comparison reads both complete files, up to two million CAN data or remote events per file. Clear display filters to navigate every finding. Keep the adjacent capture summary and trigger metadata with each source. Recorded loss, incomplete metadata, an ambiguous or missing anchor, and zero-duration overlap make the result **inconclusive**. A file with no sidecars has no independent loss accounting.

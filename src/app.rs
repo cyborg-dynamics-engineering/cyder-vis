@@ -2,6 +2,7 @@ mod about;
 mod databases;
 mod imu;
 mod project;
+pub(crate) use project::{RecordingProfile, recording_profile};
 mod titlebar;
 mod trace;
 mod triggers;

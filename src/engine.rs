@@ -20,6 +20,7 @@ use crate::{
     trace_filter::TraceFilter,
 };
 use crosscan::CanInterface;
+pub mod headless;
 #[cfg(test)]
 thread_local! {
     // Per-thread mock for read-only UI and file-worker tests. Unrelated
@@ -70,6 +71,7 @@ struct Intervals {
 
 #[derive(Default)]
 struct Capture {
+    headless: bool,
     imu: Option<crate::imu::Inspector>,
     intervals: HashMap<Id, Intervals>,
     updates: HashMap<Id, Sample>,
@@ -201,7 +203,7 @@ impl Capture {
         {
             self.fail("write_failure", e);
         }
-        if !visible {
+        if self.headless || !visible {
             return;
         }
         if self.trace_filter.matches(&frame, interface) {

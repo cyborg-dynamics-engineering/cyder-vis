@@ -397,6 +397,19 @@ impl Capture {
     pub(super) fn time_origin(&self) -> i128 {
         self.log.as_ref().map_or(0, |log| log.epoch)
     }
+    pub(crate) fn simulated(&mut self, index: u64) -> Result<(u64, String, CanFrame)> {
+        if self.log.is_none() {
+            return Err("Simulation requires a candump log.".into());
+        }
+        let row = self.row(0, index, &CanParser::default())?;
+        let stamp =
+            super::candump::nanos(&row.signal_rows[0][0]).ok_or("Invalid log timestamp.")?;
+        let us = u64::try_from((stamp - self.time_origin()) / 1000)
+            .map_err(|_| "Simulation must start at the earliest frame.")?;
+        let mut frame = row.frame.ok_or("Simulation requires raw events.")?;
+        frame.set_timestamp(Some(us));
+        Ok((us, row.interface, frame))
+    }
     pub(crate) fn row(
         &mut self,
         group: usize,
