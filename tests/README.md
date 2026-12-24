@@ -94,3 +94,9 @@ Run `cargo test --lib candump` with the MF4 verification environment enabled. Th
 ### Database assignments
 
 Run `cargo test --lib -- map_ project_database`. The tests use the example IMU and a generated battery file, conflicting definitions, per-bus choices, project relocation and a numbered stream across an acknowledged TX stop. With the independent MF4 checks enabled, `verify_map.py` compares all raw sequence numbers and the measurements on both sides of the reload. Physical CAN hardware is outside this test.
+
+
+
+### IMU profile
+
+Run `cargo test --lib imu_` for the offline workspace, allowlisted commands and injected device-02 traffic. The simulator fixture exercises a matching ACK and complete product and configuration reads. Tests inject NACK, wrong command, unrelated traffic, dropped replies, late frames, disconnect and stop. Compare the format and timing with a physical IMU separately.

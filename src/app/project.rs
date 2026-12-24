@@ -17,6 +17,7 @@ mod tests;
 
 #[derive(Default)]
 pub(super) struct State {
+    pub imu: Option<crate::imu::Profile>,
     path: Option<PathBuf>,
     warning: Option<String>,
     watches: BTreeMap<String, Selection>,
@@ -45,6 +46,8 @@ fn first_bus() -> u8 {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    imu: Option<crate::imu::Profile>,
     #[serde(default = "first_bus")]
     bus: u8,
     #[serde(default)]
@@ -179,6 +182,7 @@ impl App {
             trace = rest.to_owned();
         }
         Ok(Project {
+            imu: self.project.imu.clone(),
             version: VERSION,
             dbc: links.next(),
             additional: links.collect(),
@@ -348,6 +352,9 @@ impl App {
         engine.set_epoch(p.epoch);
         engine.recording_scope = p.scope;
         engine.load_expectations(p.expectations)?;
+        if p.imu.is_some() && !changed {
+            engine.enable_imu();
+        }
         let mut trace = Trace::new();
         trace.directory.clone_from(&self.trace.directory);
         trace.filter.clone_from(&p.trace);
@@ -361,12 +368,14 @@ impl App {
         let live = Live::restore(&mut engine, p.layout, changed)?;
         let tx = Transmit::restore(&mut engine, p.templates, changed)?;
         self.engine.replace_offline(engine);
+        self.imu_armed = None;
         self.mapping = mapping;
         self.tx = tx;
         self.trace = trace;
         self.live = live;
         self.tab = if changed { Tab::Dbc } else { p.tab };
         self.project = State {
+            imu: p.imu,
             path: Some(path),
             resize: Some(p.panel),
             panel: p.panel,
