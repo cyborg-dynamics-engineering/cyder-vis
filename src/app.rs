@@ -501,6 +501,12 @@ impl Trace {
             .id_salt("trace settings")
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                if engine.connected().is_some() {
+                    ui.label(engine.health.description());
+                }
+                if let Some(warning) = &engine.incomplete {
+                    ui.colored_label(ui.visuals().error_fg_color, warning);
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Time origin");
                     let mut epoch = engine.timeline.epoch;

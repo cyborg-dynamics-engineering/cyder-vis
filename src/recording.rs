@@ -4,12 +4,12 @@ pub(crate) mod reader;
 pub(crate) mod session;
 pub(crate) mod viewer;
 
+use crate::frame::CanFrame;
 use crate::{
     can_parser::{Branch, CanParser},
     timestamps::Origin,
     trace_filter::TraceFilter,
 };
-use crosscan::can::CanFrame;
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -36,7 +36,7 @@ struct Record<'a> {
 }
 
 pub struct Recorder {
-    raw: Option<BufWriter<File>>,
+    raw: Option<BufWriter<Box<dyn Write + Send>>>,
     decoded: Option<BufWriter<File>>,
     mf4: Option<mf4::Mf4Writer>,
     parser: CanParser,
@@ -88,7 +88,7 @@ impl Recorder {
             if mode != 1 {
                 let (_, file) = reserve("raw")?;
                 if format == "csv" {
-                    raw = Some(BufWriter::new(file));
+                    raw = Some(BufWriter::new(Box::new(file) as Box<dyn Write + Send>));
                 } else {
                     raw_mf4 = Some(file);
                 }
@@ -212,6 +212,23 @@ impl Recorder {
         }
         self.flush_if_due()?;
         Ok(true)
+    }
+
+    #[cfg(test)]
+    pub fn simulate_full_disk(&mut self) {
+        struct Full;
+        impl Write for Full {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::StorageFull,
+                    "disk full",
+                ))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        self.raw = Some(BufWriter::with_capacity(1, Box::new(Full)));
     }
 
     pub fn flush_if_due(&mut self) -> Result<(), String> {

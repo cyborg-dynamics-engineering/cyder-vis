@@ -45,14 +45,8 @@ async fn respond(pipe: &mut NamedPipeServer, id: u64, reply: Reply) {
     .unwrap();
 }
 
-fn connect(
-    engine: &mut Engine,
-    name: &str,
-    driver: &str,
-    capability: Option<bool>,
-    enabled: bool,
-) -> NamedPipeServer {
-    let status = Status {
+fn mock_status(name: &str, driver: &str, capability: Option<bool>, enabled: bool) -> Status {
+    Status {
         name: name.into(),
         driver: driver.into(),
         device: "cydervis-test".into(),
@@ -71,7 +65,17 @@ fn connect(
         last_rx_timestamp_us: None,
         hardware_rx_error_counter: None,
         hardware_tx_error_counter: None,
-    };
+    }
+}
+
+fn connect(
+    engine: &mut Engine,
+    name: &str,
+    driver: &str,
+    capability: Option<bool>,
+    enabled: bool,
+) -> NamedPipeServer {
+    let status = mock_status(name, driver, capability, enabled);
     let mut pipe = {
         let _guard = engine.runtime().enter();
         ServerOptions::new()
@@ -89,6 +93,7 @@ fn connect(
                 let reply = match request.command {
                     protocol::Command::Hello { subscription } => {
                         assert!(subscription.receive);
+                        assert_eq!(subscription.error_mask, 0x1fff_ffff);
                         Reply::Hello {
                             client_id: 1,
                             status: status.clone(),
@@ -294,6 +299,79 @@ fn trace_and_recordings_follow_hardware_timestamps_and_epoch() {
 }
 
 #[test]
+fn active_subscription_reports_bus_off_and_only_its_own_drops() {
+    let mut engine = Engine::new().unwrap();
+    let name = format!("cyder_health_{}", std::process::id());
+    let mut pipe = connect(&mut engine, &name, "virtual", None, false);
+    let folder = tempfile::tempdir().unwrap();
+    engine.filter_trace("0~0,#40").unwrap();
+    engine.recording_scope = super::Scope::FollowFilters;
+    let paths = engine.start_recording(folder.path(), 0, "csv").unwrap();
+    deliver(
+        &engine,
+        &mut pipe,
+        1,
+        CanFrame::new_error(0x40).unwrap(),
+        0,
+        None,
+    );
+    wait_for(&mut engine, |e| e.received == 1);
+    assert!(
+        engine
+            .trace_filter
+            .matches(engine.history.back().unwrap(), &name)
+    );
+    let mut status = mock_status(&name, "virtual", None, false);
+    status.bus_state = BusState::BusOff;
+    status.hardware_tx_error_counter = Some(255);
+    status.counters.client_drops = 91;
+    let stats = |client_id, dropped| ClientStats {
+        client_id,
+        queue_capacity: 1024,
+        queued: 0,
+        delivered: 1,
+        dropped,
+        filtered: 32,
+    };
+    engine.runtime().block_on(async {
+        for _ in 0..2 {
+            let request: Request = tokio::time::timeout(TIMEOUT, read_message(&mut pipe))
+                .await
+                .unwrap()
+                .unwrap();
+            let reply = match request.command {
+                protocol::Command::Status => Reply::Status {
+                    status: status.clone(),
+                },
+                protocol::Command::Clients => Reply::Clients {
+                    clients: vec![stats(9, 90), stats(1, 1)],
+                },
+                _ => panic!("unexpected request"),
+            };
+            respond(&mut pipe, request.id, reply).await;
+        }
+    });
+    wait_for(&mut engine, |e| e.health.latest.bus == Some("bus-off"));
+    assert!(engine.connected().is_some());
+    assert_eq!(engine.health.latest.tx_errors, Some(255));
+    assert_eq!(engine.health.latest.rx_errors, None);
+    assert_eq!(engine.health.service_lost, 1);
+    assert_eq!(engine.health.local_lost, 0);
+    assert!(engine.incomplete.is_some());
+    engine.disconnect();
+    assert!(
+        std::fs::read_to_string(&paths[0])
+            .unwrap()
+            .contains("20000040#")
+    );
+    drop(pipe);
+    let _replacement = connect(&mut engine, &name, "virtual", None, false);
+    assert_eq!(engine.health.lost(), 0);
+    assert_eq!(engine.health.latest.bus, Some("error-active"));
+    engine.disconnect();
+}
+
+#[test]
 fn normal_shutdown_finalizes_recording_while_paused() {
     let dir = tempfile::tempdir().unwrap();
     let mut engine = Engine::new().unwrap();
@@ -458,14 +536,24 @@ type Observations = Arc<Mutex<Vec<(u32, Instant)>>>;
 
 fn observe(engine: &mut Engine, name: &str, events: Observations) -> tokio::task::JoinHandle<()> {
     let mut pipe = connect(engine, name, "virtual", None, false);
+    let status = mock_status(name, "virtual", None, false);
     engine.runtime().spawn(async move {
         while let Ok(request) = read_message::<_, Request>(&mut pipe).await {
-            let protocol::Command::Send { frame } = request.command else {
-                panic!("Expected a Send command")
+            let reply = match request.command {
+                protocol::Command::Send { frame } => {
+                    assert_eq!(frame.data, [1, 2, 3]);
+                    events.lock().unwrap().push((frame.id, Instant::now()));
+                    Reply::Ok
+                }
+                protocol::Command::Clients => Reply::Clients {
+                    clients: Vec::new(),
+                },
+                protocol::Command::Status => Reply::Status {
+                    status: status.clone(),
+                },
+                _ => panic!("Unexpected command"),
             };
-            assert_eq!(frame.data, [1, 2, 3]);
-            events.lock().unwrap().push((frame.id, Instant::now()));
-            respond(&mut pipe, request.id, Reply::Ok).await;
+            respond(&mut pipe, request.id, reply).await;
         }
     })
 }

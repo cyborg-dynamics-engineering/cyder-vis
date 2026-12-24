@@ -38,6 +38,149 @@ fn metadata(file: &Path) -> Vec<serde_json::Value> {
 }
 
 #[test]
+fn health_reconciles_drops_separately_from_filtering_and_display_eviction() {
+    let mut engine = Engine::new().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let paths = begin(&mut engine, folder.path(), "csv", 0, Scope::FollowFilters);
+    engine.set_plotted([Id(0x123, false)].into_iter().collect());
+    engine.filter_trace("123:7FF").unwrap();
+    engine.display_paused = true;
+    let mut expected = Vec::new();
+    {
+        let mut capture = engine.capture.lock().unwrap();
+        for n in 0..66_000u32 {
+            // One missing before service delivery and one at local enqueue.
+            if n == 65_900 || n == 65_901 {
+                if n == 65_900 {
+                    assert_eq!(capture.history.len(), 100);
+                    assert_eq!(capture.pending.len(), 65_536);
+                    assert!(capture.incomplete.is_none());
+                }
+                capture.update_health(Metrics {
+                    service_drops: Some(1),
+                    local_drops: Some(u64::from(n == 65_901)),
+                    ..Default::default()
+                });
+                continue;
+            }
+            let id = if n % 1000 == 0 { 0x456 } else { 0x123 };
+            if id == 0x123 {
+                expected.push(n);
+            }
+            capture.receive(
+                "can0",
+                stamp(CanFrame::new(id, &n.to_be_bytes()).unwrap(), u64::from(n)),
+            );
+        }
+    }
+    engine.collect();
+    assert_eq!(engine.health.lost(), 2);
+    assert!(
+        engine
+            .incomplete
+            .as_ref()
+            .unwrap()
+            .contains("1 service drops · 1 local drops")
+    );
+    engine.stop_recording().unwrap();
+    let log = metadata(&paths[0]);
+    let end = log.last().unwrap();
+    assert_eq!(end["incomplete"], true);
+    assert_eq!(end["local_loss"], 1);
+    assert_eq!(end["service_loss"], 1);
+    assert_eq!(end["filtered"], 66);
+    assert_eq!(end["written"], expected.len());
+    assert_eq!(end["delivered"], 65_998);
+    let numbers: Vec<u32> = std::fs::read_to_string(&paths[0])
+        .unwrap()
+        .lines()
+        .skip(1)
+        .map(|line| {
+            u32::from_str_radix(line.split_once('#').unwrap().1.trim_end_matches('"'), 16).unwrap()
+        })
+        .collect();
+    assert_eq!(numbers, expected);
+    let next = begin(&mut engine, folder.path(), "csv", 0, Scope::All);
+    engine.stop_recording().unwrap();
+    assert_eq!(metadata(&next[0]).last().unwrap()["incomplete"], false);
+}
+
+#[test]
+fn capture_summary_identifies_full_disk_and_premature_end() {
+    let dir = tempfile::tempdir().unwrap();
+    for cause in ["write_failure", "premature_end"] {
+        let mut engine = Engine::new().unwrap();
+        let mut recorder = Recorder::start(
+            dir.path(),
+            0,
+            "csv",
+            engine.parser.clone(),
+            engine.timeline.origin(),
+        )
+        .unwrap();
+        let file = recorder.paths[0].clone();
+        if cause == "write_failure" {
+            recorder.simulate_full_disk();
+        }
+        {
+            let mut state = engine.capture.lock().unwrap();
+            state.start(recorder, Scope::All, "can0").unwrap();
+            state.receive("can0", CanFrame::new(1, &[1]).unwrap());
+            if cause == "premature_end" {
+                state.fail(cause, "adapter removed".into());
+            }
+        }
+        engine.collect();
+        assert!(!engine.recording);
+        assert_eq!(engine.received, 1);
+        let warning = engine.incomplete.as_deref().unwrap();
+        assert!(warning.contains(if cause == "write_failure" {
+            "disk full"
+        } else {
+            "adapter removed"
+        }));
+        let log = metadata(&file);
+        assert_eq!(log.last().unwrap()["event"], cause);
+        assert_eq!(log.last().unwrap()["incomplete"], true);
+    }
+}
+
+#[test]
+fn error_mask_preserves_the_error_payload_in_trace_csv_and_mf4() {
+    let folder = tempfile::tempdir().unwrap();
+    for format in ["csv", "mf4"] {
+        let mut engine = Engine::new().unwrap();
+        engine.filter_trace("0~0,#40").unwrap();
+        let paths = begin(&mut engine, folder.path(), format, 0, Scope::FollowFilters);
+        let data = [0x80, 2, 3, 4, 5, 6, 7, 8];
+        for id in [4, 0x40] {
+            engine
+                .capture
+                .lock()
+                .unwrap()
+                .receive("can0", CanFrame::error(id, &data).unwrap());
+        }
+        engine.collect();
+        assert_eq!(engine.health.errors, 2);
+        let text =
+            crate::format_can_frame(engine.history.back().unwrap(), engine.timeline.origin());
+        assert!(text.contains("ERR 00000040") && text.contains("80 02 03 04 05 06 07 08"));
+        engine.stop_recording().unwrap();
+        if format == "csv" {
+            let text = std::fs::read_to_string(&paths[0]).unwrap();
+            assert!(text.contains("20000040#8002030405060708"));
+            assert_eq!(text.lines().count(), 2);
+        } else {
+            let mut file = reader::Capture::open(&paths[0], &AtomicBool::new(false)).unwrap();
+            assert_eq!(file.info().groups[0].records, 1);
+            let saved = file.row(0, 0, &engine.parser).unwrap().frame.unwrap();
+            assert_eq!(saved.id(), 0x40);
+            assert_eq!(saved.data(), data);
+        }
+    }
+}
+
+#[test]
 fn recording_scope_covers_10000_frames_in_both_formats_with_live_changes() {
     let dir = tempfile::tempdir().unwrap();
     let mut outputs = Vec::new();

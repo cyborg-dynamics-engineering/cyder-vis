@@ -177,6 +177,29 @@ impl Live {
         ui.horizontal(|ui| {
             ui.strong("Receive");
             ui.weak(format!("{} IDs", engine.rows.len()));
+            if engine.connected().is_some() {
+                let bus = engine.health.latest.bus.unwrap_or("unknown");
+                let color = if matches!(
+                    bus,
+                    "bus-off" | "stopped" | "error-passive" | "error-warning"
+                ) {
+                    ui.visuals().error_fg_color
+                } else {
+                    ui.visuals().weak_text_color()
+                };
+                ui.colored_label(color, format!("Bus {bus}"))
+                    .on_hover_text(engine.health.description());
+            }
+            if let Some(warning) = &engine.incomplete {
+                ui.colored_label(ui.visuals().error_fg_color, "Incomplete recording")
+                    .on_hover_text(warning);
+            } else if engine.health.lost() > 0 {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!("{} dropped", engine.health.lost()),
+                )
+                .on_hover_text(engine.health.description());
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add_enabled(!engine.rows.is_empty(), egui::Button::new("Clear all"))
@@ -508,7 +531,7 @@ mod tests {
         }
         for (t, mode, value) in [(0, 0, 42), (1, 1, 99), (2, 9, 77), (3, 0, 43)] {
             let mut frame =
-                crosscan::can::CanFrame::new(0x123, &[mode, value, 7, 0, 0, 0, 0, 0]).unwrap();
+                crate::frame::CanFrame::new(0x123, &[mode, value, 7, 0, 0, 0, 0, 0]).unwrap();
             frame.set_timestamp(Some(t * 10_000));
             engine.plot_frames.push_back(frame);
         }

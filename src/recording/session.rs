@@ -1,8 +1,9 @@
 //! Per-capture input accounting. Policy changes and frames are serialized by
 //! the same capture lock, so a filter boundary is exact even for reordered stamps.
 use super::Recorder;
+use crate::frame::CanFrame;
+use crate::health::Health;
 use crate::{dbc_filter::Selection, trace_filter::TraceFilter};
-use crosscan::can::CanFrame;
 use serde_json::{Value, json};
 use std::{
     fs::File,
@@ -35,6 +36,9 @@ pub struct Session {
     delivered: u64,
     filtered: u64,
     written: u64,
+    baseline: Health,
+    latest: Health,
+    finalized: bool,
 }
 
 pub fn log_path(first_file: &Path) -> PathBuf {
@@ -48,6 +52,7 @@ impl Session {
         interface: &str,
         selection: &Selection,
         trace: &str,
+        baseline: Health,
     ) -> Result<Self, String> {
         let log = File::create_new(log_path(&recorder.paths[0]))
             .map_err(|e| format!("Cannot create capture summary: {e}"))?;
@@ -59,6 +64,9 @@ impl Session {
             delivered: 0,
             filtered: 0,
             written: 0,
+            baseline,
+            latest: baseline,
+            finalized: false,
         };
         let files: Vec<_> = session
             .recorder
@@ -79,6 +87,17 @@ impl Session {
         event["delivered"] = json!(self.delivered);
         event["written"] = json!(self.written);
         event["filtered"] = json!(self.filtered);
+        event["health"] = json!(self.latest.latest);
+        event["service_loss"] = json!(self.latest.service_lost - self.baseline.service_lost);
+        event["local_loss"] = json!(self.latest.local_lost - self.baseline.local_lost);
+        event["error_frames"] = json!(self.latest.errors - self.baseline.errors);
+        event["incomplete"] = json!(
+            self.latest.lost() > self.baseline.lost()
+                || matches!(
+                    event["event"].as_str(),
+                    Some("write_failure" | "premature_end")
+                )
+        );
         writeln!(self.log, "{event}")
             .and_then(|_| self.log.flush())
             .map_err(|e| format!("Capture summary write failed: {e}"))
@@ -123,8 +142,53 @@ impl Session {
         self.recorder.flush_if_due()
     }
 
-    pub fn finish(mut self) -> Result<(), String> {
-        self.recorder.finish()?;
+    pub fn health(&mut self, health: Health) -> Result<Option<String>, String> {
+        let loss = health.lost() > self.latest.lost();
+        self.latest = health;
+        self.log(json!({"event":if loss {"loss"} else {"health"}}))?;
+        Ok(loss.then(|| {
+            format!(
+                "Incomplete recording · {} service drops · {} local drops",
+                health.service_lost - self.baseline.service_lost,
+                health.local_lost - self.baseline.local_lost
+            )
+        }))
+    }
+
+    pub fn interrupt(mut self, kind: &str, cause: String) -> String {
+        let mut reason = cause;
+        if let Err(e) = self.recorder.finish() {
+            reason.push_str(&format!(" (finalization failed: {e})"));
+        }
+        if let Err(e) = self.log(json!({"event":kind,"reason":reason})) {
+            reason.push_str(&format!(" ({e})"));
+        }
+        self.finalized = true;
+        let label = if kind == "write_failure" {
+            "write failure"
+        } else {
+            "premature end"
+        };
+        format!("Incomplete recording · {label} · {reason}")
+    }
+
+    pub fn finish(mut self, health: Health) -> Result<(), String> {
+        self.latest = health;
+        if let Err(e) = self.recorder.finish() {
+            return Err(self.interrupt("write_failure", e));
+        }
+        self.finalized = true;
         self.log(json!({"event":"finish"}))
+            .map_err(|e| format!("Incomplete recording summary · {e}"))
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if !self.finalized {
+            let _ = self.log(
+                json!({"event":"premature_end","reason":"Recorder dropped without finalization"}),
+            );
+        }
     }
 }

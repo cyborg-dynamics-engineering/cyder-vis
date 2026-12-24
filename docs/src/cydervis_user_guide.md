@@ -227,6 +227,21 @@ preferences. Opening the window refreshes discovery. External service starts
 and stops also refresh it while open. Busy adapters show their reason in a
 tooltip and become available again after the other interface releases them.
 
+## Bus health and capture integrity
+
+**Receive** shows the controller state. An open service can still report **bus-off**. Hover over the bus status or open **Trace** for the controller's RX and TX error counters, received error frames and the active receiver's drop counters. **Unknown** means the driver or service has not supplied a reading. Health updates continue when the display is paused.
+
+| Source | What CyderVis can observe |
+| --- | --- |
+| Windows CAN service | The active subscription requests all supported error classes. Status reports the bus state and available hardware counters. Service drops count only this client. Local drops count the Rust client's receive queue. The pinned v1 protocol carries an error mask only. Receiving the controller's diagnostic bytes would require a protocol and backend change. |
+| Linux SocketCAN | The active receiver requests [error frames](https://docs.kernel.org/networking/can.html) and retains the mask and any supplied bytes. Netlink provides available state and error counters. Local drops come from [SO_RXQ_OVFL](https://man7.org/linux/man-pages/man7/socket.7.html) on this socket. There is no service queue. |
+
+Use `0~0,#40` to isolate delivered bus-off errors in Trace. With **Follow filters** the same mask applies to the recorder. Keep **Non-Decoded Frames** selected in the DBC filter. **Record all** keeps delivered error events regardless of the display selection.
+
+**Incomplete recording** indicates observed receiver loss, a failed write or an unexpected end. The warning stays visible after recording stops. Read the companion `.capture.jsonl` file for the event, reason and separate counts. A normal finish after observed loss still has `incomplete` set. If the final entry is missing, treat the capture as unfinished. A full disk may also prevent writing the summary.
+
+Counters restart on reconnect. Each recording uses its own starting counts. Intentional filtering, evicted trace rows, plot reduction and other clients' losses do not count as receiver loss. Status is sampled about once per second. Socket overflow is reported with a later received packet. A drop after the last reading or a frame lost upstream may be undetectable.
+
 ## Recording CSV or MF4
 
 On the Trace tab, choose a recording folder, **Raw frames**, **Decoded signals**

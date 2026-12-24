@@ -53,6 +53,8 @@ Test builds use Tokio timers for virtual-clock tests. Observed service timings a
 
 ## Desktop and hardware checks
 
+The active-receiver tests use mock service health replies, known queue-counter changes, a failing writer and a numbered stream that exceeds the plot buffer. They check loss accounting, a bus-off controller on an up service, error masks and payloads, interruption and reconnect. The Linux tests validate SocketCAN packet parsing. On a dedicated bench compare displayed error state, counters and captured error bytes with the adapter's diagnostics and a second receiver. Verify driver support before interpreting an absent error event.
+
 1. Run `cargo run --release --locked`. Inspect the receive table, resize the divider and verify the tabs at minimum window size.
 2. Open `tests/mf4/raw.mf4` with **MF4 viewer** and load `tests/transmit.dbc`. Check paging, message filtering and CSV export. Check that a cancelled export preserves the destination.
 3. In **DBC**, open the editor, modify a signal, validate, save to a new file and reopen it. Check that closing with unsaved edits prompts first.
