@@ -30,6 +30,7 @@ impl Default for FilterSpec {
 
 #[derive(Default)]
 pub(super) struct Selection {
+    pub markers: Vec<crate::incident::Marker>,
     pub structured: bool,
     pub range: Option<(i64, i64)>,
     // Original record index and cumulative displayed rows. One frame can expand

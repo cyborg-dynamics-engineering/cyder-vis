@@ -38,6 +38,7 @@ mod updates;
 
 pub use app::run;
 use crosscan::can::CanFrame;
+pub use recording::compare::cli as compare;
 
 /// Returns the estimated size in bits of a given CanFrame when it is on the CAN bus
 fn can_frame_bits(frame: &CanFrame) -> usize {

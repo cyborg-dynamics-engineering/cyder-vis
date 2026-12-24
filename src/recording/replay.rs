@@ -208,6 +208,8 @@ impl Selection {
         info.start_us = range.0.into();
         info.end_us = range.1.into();
         info.frames = 0;
+        info.markers.extend_from_slice(&self.markers);
+        info.markers.sort_by_key(|m| m.time_us);
         for notes in [&mut info.markers, &mut info.gaps] {
             notes.retain(|m| (info.start_us..=info.end_us).contains(&m.time_us));
         }

@@ -438,6 +438,23 @@ the same Time, Name, Value layout as the table by default. Row counts refer to i
 signals, so a decoded frame may produce several CSV rows. Close the viewer to cancel an operation. A partial conversion does
 not replace an existing CSV.
 
+## Comparing firmware runs
+
+Open the new raw capture in the file viewer. Expand **Compare complete captures** and choose a reference MF4 or candump log. The comparison reads both complete files, up to two million CAN data or remote events per file. Clear display filters to navigate every finding. Keep the adjacent capture summary and trigger metadata with each source. Recorded loss, incomplete metadata, an ambiguous or missing anchor, and zero-duration overlap make the result **inconclusive**. A file with no sidecars has no independent loss accounting.
+
+Use `can0/123` for a standard ID, `can0/00000123` for an extended ID, or `can0:1/123` to specify an MF4 bus number. With a DBC loaded, optionally set a qualified signal and rising threshold. **Compare** aligns the first matching frame or first crossing from below and shows candidate minus reference time including the file epochs. The overlap is relative to the anchor. Each excluded pair gives the time omitted before and after that overlap.
+
+Results distinguish interface, bus, ID, format and remote frames. Missing and new IDs, longer mean cycles or worst gaps beyond the tolerance, and late starts or early stops are flagged. A nonzero maximum gap adds an absolute ceiling. Select a candidate time to inspect the next event on its timeline. For a missing ID that time is where the reference predicted the frame. **Save marked MF4…** includes the alignment event and findings with 50 ms context inside the overlap. Keep its trigger JSON alongside it. **Save JSON…** includes source group and record numbers, measurements, thresholds and times.
+
+The same comparison runs without opening the desktop. Use new file names for outputs.
+
+```sh
+cydervis compare reference.log candidate.log --align can0/123 --tolerance-us 1000 --max-gap-us 30000 --json report.json --excerpt evidence.mf4
+cydervis compare before.mf4 after.mf4 --align can0:1/123 --dbc power.dbc --signal Power.Voltage --rising 12 --json edge.json
+```
+
+Exit 0 means pass, 1 means findings, 2 means inconclusive and 3 indicates invalid input or an output error. No evidence file is produced for an inconclusive comparison. The JSON uses microseconds except for the measured offset in nanoseconds. On Windows use the JSON file and wait for the process exit code when scripting the desktop executable.
+
 ## Investigating a raw field
 
 Select a data frame in **Trace**, or open the file viewer timeline and step to an event. Choose **Inspect bits…** to open a separate preview. No DBC is required. The grid shows the selected payload with DBC bit indices. Choose Intel or Motorola, then click both endpoints. For a 12-bit Intel example click bit 4 and bit 15. For a Motorola field beginning at bit 7, click bit 7 and bit 12. The sequence crosses from bit 0 to bit 15. You can also enter the start and width directly.

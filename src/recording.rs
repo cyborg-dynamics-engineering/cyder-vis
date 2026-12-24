@@ -1,4 +1,5 @@
 mod candump;
+pub(crate) mod compare;
 mod mf4;
 mod offline;
 pub(crate) mod reader;

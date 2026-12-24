@@ -106,3 +106,9 @@ Run `cargo test --lib imu_` for the offline workspace, allowlisted commands and 
 ### Raw field preview
 
 Use `cargo test --lib probe_` for a 12-bit signed and unsigned field, Intel and Motorola endpoint numbering, non-unit scaling, invalid widths, short samples, masking, bus isolation and editor cancellation. With the cantools test environment enabled, `verify_probe.py` independently decodes the generated file against the original candump log.
+
+
+
+### Firmware comparison
+
+Run `cargo test --lib --test compare compare_`. The viewer worker and CLI share shifted, regressed and incomplete fixtures and must produce identical JSON and evidence markers. The process test launches the compiled application, checks pass, findings, inconclusive and invalid statuses, and verifies the three-second alignment offset.

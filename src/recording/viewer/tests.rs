@@ -23,6 +23,155 @@ fn probe_offline_plot_input_is_scoped_to_channel_format_and_filter() {
     assert_eq!(page(&browser).rows[0][2], "123#ABC0");
 }
 
+#[test]
+fn compare_viewer_cli_and_marked_evidence_match() {
+    use crate::recording::compare::Options;
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.log");
+    let b = dir.path().join("b.log");
+    let fixture = |offset: u32, regressed: bool| {
+        let mut data = String::new();
+        for n in 0..=10 {
+            let stamp = format!("({offset}.{:03})", 10 * n);
+            for (channel, id) in [
+                ("can0", "123"),
+                ("can0", "00000123"),
+                ("can1", "123"),
+                ("can0", "321"),
+            ] {
+                if regressed && (id == "321" || id == "123" && channel == "can1" && n == 5) {
+                    continue;
+                }
+                let payload = if n < 2 {
+                    "0000000000000000"
+                } else {
+                    "D007000000000000"
+                };
+                data.push_str(&format!("{stamp} {channel} {id}#{payload}\n"));
+            }
+        }
+        data
+    };
+    fs::write(&a, fixture(0, false)).unwrap();
+    let opts = Options {
+        signal: "Power.Voltage".into(),
+        rising: 1.,
+        ..Default::default()
+    };
+    for (name, offset, regressed, loss, code) in [
+        ("same", 0, false, false, 0),
+        ("shifted", 3, false, false, 0),
+        ("lag", 3, true, false, 1),
+        ("drop", 3, true, true, 2),
+    ] {
+        fs::write(&b, fixture(offset, regressed)).unwrap();
+        if loss {
+            fs::write(
+                b.with_extension("capture.jsonl"),
+                "{\"event\":\"finish\",\"incomplete\":true}",
+            )
+            .unwrap();
+        }
+        let mut viewer = open(b.to_str().unwrap());
+        request(&mut viewer, Command::Dbc(Some("tests/timeline.dbc".into())));
+        request(&mut viewer, Command::Compare(a.clone(), opts.clone()));
+        let report = viewer.comparison.report.clone().unwrap();
+        assert_eq!(report.exit(), code);
+        assert_eq!(report.offset_ns, Some(i128::from(offset) * 1_000_000_000));
+        assert_eq!(report.overlap_us, Some([-20000, 80000]));
+        assert_eq!(report.alignment[0].unwrap().us, 20000);
+        let export = dir.path().join(format!("{name}.json"));
+        let clip = dir.path().join(format!("{name}.mf4"));
+        let mut args = vec![a.as_os_str().to_owned(), b.as_os_str().to_owned()];
+        args.extend(
+            [
+                "--align",
+                "can0/123",
+                "--dbc",
+                "tests/timeline.dbc",
+                "--signal",
+                "Power.Voltage",
+                "--rising",
+                "1",
+                "--json",
+            ]
+            .into_iter()
+            .map(std::ffi::OsString::from),
+        );
+        args.push(export.clone().into_os_string());
+        args.push("--excerpt".into());
+        args.push(clip.clone().into_os_string());
+        assert_eq!(crate::compare(args).unwrap(), code);
+        assert_eq!(fs::read_to_string(export).unwrap(), report.json().unwrap());
+        if code == 1 {
+            let failures: Vec<_> = report
+                .metrics
+                .iter()
+                .filter(|m| !m.violations.is_empty())
+                .collect();
+            assert_eq!(failures.len(), 2);
+            assert_eq!(failures[0].label, "can0/321");
+            assert_eq!(failures[1].label, "can1/123");
+            assert_eq!(failures[1].candidate.max_us, Some(20_000));
+            assert_eq!(failures[1].limit_us, Some(11_000));
+            assert_eq!(failures[1].evidence_us, 60000);
+            let saved = dir.path().join("viewer.mf4");
+            request(
+                &mut viewer,
+                Command::Evidence(saved.clone(), report.clone()),
+            );
+            for path in [&saved, &clip] {
+                let info = crate::incident::Info::read(path).unwrap();
+                assert_eq!(
+                    serde_json::to_value(info.markers).unwrap(),
+                    serde_json::to_value(&report.markers).unwrap()
+                );
+                assert_eq!(info.frames, 32);
+                let mut evidence = open(path.to_str().unwrap());
+                request(&mut evidence, Command::Replay);
+                let data = &evidence.playback.as_ref().unwrap().data;
+                assert_eq!(data.events[data.seek(60000)].us, 60000);
+            }
+        }
+        if loss {
+            assert!(!clip.exists());
+        }
+    }
+}
+
+#[test]
+fn compare_nonoverlap_exclusions_and_explicit_gap_threshold() {
+    use crate::recording::compare::Options;
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.log");
+    let b = dir.path().join("b.log");
+    std::fs::write(&a, "(0) can0 123#\n(1) can0 123#\n(2) can0 123#").unwrap();
+    std::fs::write(&b, "(0) can0 010#\n(1) can0 123#").unwrap();
+    let mut viewer = open(b.to_str().unwrap());
+    request(&mut viewer, Command::Compare(a.clone(), Options::default()));
+    assert_eq!(
+        viewer.comparison.report.as_ref().unwrap().result,
+        "inconclusive"
+    );
+    std::fs::write(&b, "(0) can0 123#\n(1) can0 123#").unwrap();
+    let mut viewer = open(b.to_str().unwrap());
+    request(
+        &mut viewer,
+        Command::Compare(
+            a,
+            Options {
+                max_gap_us: 500_000,
+                ..Default::default()
+            },
+        ),
+    );
+    let report = viewer.comparison.report.as_ref().unwrap();
+    assert_eq!(report.result, "fail");
+    assert_eq!(report.excluded_us, Some([[0, 1000000], [0, 0]]));
+    assert_eq!(report.metrics[0].violations, ["gap exceeded limit"]);
+}
+
 fn wait(viewer: &mut Browser) {
     let start = Instant::now();
     while viewer.busy.is_some() {

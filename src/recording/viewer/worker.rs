@@ -1,6 +1,7 @@
 //! Disk access, decoding and CSV conversion run on a private worker. Opening a
 //! new file, changing the DBC and filtering only replace the index on success.
 use super::super::{
+    compare,
     offline::{ExportSize, FilterSpec, Selection},
     reader::{Capture, CaptureInfo, Page},
 };
@@ -16,6 +17,8 @@ use std::{
 };
 
 pub(super) enum Command {
+    Compare(PathBuf, compare::Options),
+    Evidence(PathBuf, Arc<compare::Report>),
     Probe(super::super::replay::Position),
     Map(CanParser, String),
     Replay,
@@ -35,6 +38,8 @@ pub(super) enum Command {
 impl Command {
     pub fn status(&self) -> &'static str {
         match self {
+            Self::Compare(..) => "Comparing complete captures…",
+            Self::Evidence(..) => "Writing marked excerpt…",
             Self::Probe(_) => "Reading matching payloads…",
             Self::Replay => "Building read-only timeline…",
             Self::Slice(..) => "Saving selected time range…",
@@ -60,6 +65,7 @@ pub(super) struct Index {
 }
 
 pub(super) enum Reply {
+    Comparison(Arc<compare::Report>),
     Probe(crate::probe::Input),
     Replay(super::super::replay::Replay),
     Slice(PathBuf),
@@ -131,6 +137,25 @@ impl Session {
         let new_file = matches!(command, Command::Open(_));
         let no_file = "Open an MF4 or candump file first.";
         match command {
+            Command::Compare(reference, options) => {
+                let result = compare::compare(
+                    &reference,
+                    self.source.as_deref().ok_or(no_file)?,
+                    options,
+                    &self.parser,
+                    cancelled,
+                )?;
+                return Ok(Reply::Comparison(Arc::new(result)));
+            }
+            Command::Evidence(path, report) => {
+                compare::excerpt(
+                    self.source.as_deref().ok_or(no_file)?,
+                    &path,
+                    &report,
+                    cancelled,
+                )?;
+                return Ok(Reply::Slice(path));
+            }
             Command::Probe(pos) => {
                 return self
                     .selected
