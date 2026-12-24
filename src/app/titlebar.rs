@@ -167,6 +167,8 @@ impl App {
                 ui.close();
             }
             ui.separator();
+            self.project_menu(ui);
+            ui.separator();
             if ui.button("Check for updates…").clicked() {
                 self.updates.open(ui.ctx(), true);
                 ui.close();

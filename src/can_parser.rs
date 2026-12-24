@@ -132,6 +132,7 @@ impl<'a> SignalSet<'a> {
 
 #[derive(Clone, Default)]
 pub struct CanParser {
+    pub digest: String,
     dbc: Option<Arc<Dbc>>,
     index: Arc<HashMap<u32, (usize, Layout)>>,
 }
@@ -154,6 +155,12 @@ impl CanParser {
     pub fn open_dbc(&mut self, file_path: String) -> Result<(), Error> {
         let text = read_dbc(Path::new(&file_path))?;
         let dbc = Dbc::try_from(text.as_str()).map_err(Error::CanDbc)?;
+        use sha2::{Digest, Sha256};
+        use std::fmt::Write;
+        self.digest.clear();
+        for byte in Sha256::digest(text.replace("\r\n", "\n").as_bytes()) {
+            write!(self.digest, "{byte:02x}").unwrap();
+        }
         let mut index = HashMap::new();
         for (i, m) in dbc.messages.iter().enumerate() {
             index

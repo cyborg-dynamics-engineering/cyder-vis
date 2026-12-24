@@ -5,6 +5,29 @@ use std::sync::atomic::AtomicBool;
 
 mod incidents;
 
+#[test]
+fn project_after_local_adapter_remap_keeps_timing_portable_and_never_selects_the_old_name() {
+    let mut previous = Engine::new().unwrap();
+    previous.interface = "renamed-bench".into();
+    let mut ready = Engine::new().unwrap();
+    let id = Id(0x123, false);
+    let rule = Rule {
+        period_ms: 10,
+        timeout_ms: 30,
+        grace_ms: 40,
+    };
+    ready.load_expectations(vec![(id, Some(rule))]).unwrap();
+    MOCK_IO.set(Some((0, 0)));
+    previous.replace_offline(ready);
+    assert!(previous.interface().is_empty() && previous.connected().is_none());
+    let mut capture = previous.capture.lock().unwrap();
+    // A user later chooses a different local name. Only the logical rule travels.
+    capture.timing.connect("local-can3", &previous.parser, 0);
+    assert_eq!(capture.timing.view.rows[&id].rule, Some(rule));
+    assert!(!capture.timing.overrides.contains_key("renamed-bench"));
+    assert_eq!(MOCK_IO.replace(None), Some((0, 0)));
+}
+
 fn stamp(mut frame: CanFrame, us: u64) -> CanFrame {
     frame.set_timestamp(Some(us));
     frame

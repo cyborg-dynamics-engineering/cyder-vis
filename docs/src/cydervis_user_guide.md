@@ -35,6 +35,15 @@ Source builds without a release key and managed installations support manual
 checks. Administrators can set `CYDERVIS_MANAGED=1` before launch to disable
 background checks and in-app installation.
 
+## Sharing a bench project
+
+1. Load a DBC and set up the view, plots and recording options. Under **DBC → Message watchlists**, save the current message filter under a name. Add the raw or DBC transmit rows a colleague will need, including signal values and cycle times.
+2. Choose **Save project as…** in the main menu. The version 1 `.cydervis` file stores relative DBC paths, version and a content fingerprint, watchlists and current selection, plot order and zoom span, display formats, tab, window size and divider, recording scope and filters, heartbeat expectations, trigger settings and transmit templates.
+3. For another workstation choose **Export portable copy**. Tick each DBC you want to share and choose a new folder. Send the project and the selected files together. An unchecked DBC remains a reference by file name. The export copies no captures or unrelated files. Local adapter identities, nicknames, interface prefixes and the recording folder stay on your machine. Candump rules apply to the interface explicitly chosen on the destination.
+4. Disconnect, choose **Open project…** and confirm replacing the current offline view and drafts. Opening never selects or connects an adapter. Recording, triggers and every send start inactive. Inspect the restored settings and deliberately choose an interface on this computer, even if a local adapter has the same nickname.
+
+If a linked file is missing, invalid or changed, CyderVis opens the DBC tab with a warning. It disables the saved DBC transmit rows and skips dependent plots, signal thresholds and watchlists. Choose **Relink DBC and reopen…** for the original definitions. To use revised definitions, review them and recreate the affected rows. Changing Windows and Linux line endings alone leaves the fingerprint unchanged. Malformed or unsupported projects leave the current session intact.
+
 ## Working with separate windows
 
 The DBC editor, MF4 viewer, interface setup, message filters, DBC message

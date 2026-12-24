@@ -15,7 +15,7 @@ impl Origin {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Epoch {
     System = 0,
     #[default]
