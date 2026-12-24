@@ -39,6 +39,9 @@ impl DbcFilter {
     pub fn selection(&self) -> &Selection {
         &self.selection
     }
+    pub fn parser(&self) -> &CanParser {
+        &self.parser
+    }
     pub fn set_selection(&mut self, selection: Selection) -> Result<(), String> {
         let dbc = self
             .parser

@@ -1,5 +1,6 @@
 //! Virtualized monitor and fixed-duration signal plots.
 use crate::engine::{Engine, Id};
+mod timing;
 use egui::{Align2, Color32, FontId, Label, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::VecDeque;
 
@@ -64,6 +65,7 @@ impl Series {
 
 #[derive(Default)]
 pub struct Live {
+    timing: timing::Panel,
     decimal_id: bool,
     decimal_data: bool,
     period: bool,
@@ -175,8 +177,31 @@ impl Live {
     pub fn table(&mut self, ui: &mut Ui, engine: &mut Engine) {
         let mut action = None;
         ui.horizontal(|ui| {
-            ui.strong("Receive");
-            ui.weak(format!("{} IDs", engine.rows.len()));
+            ui.selectable_value(
+                &mut self.timing.open,
+                false,
+                RichText::new("Receive").strong(),
+            );
+            let missing = engine
+                .timing
+                .rows
+                .keys()
+                .filter(|&&id| {
+                    matches!(
+                        engine.timing.status(id),
+                        Some(crate::timing::Status::Never | crate::timing::Status::Missing)
+                    )
+                })
+                .count();
+            let label = if missing == 0 {
+                RichText::new("Timing")
+            } else {
+                RichText::new(format!("Timing ({missing})")).color(ui.visuals().error_fg_color)
+            };
+            ui.selectable_value(&mut self.timing.open, true, label);
+            if ui.available_width() > 630. {
+                ui.weak(format!("{} IDs", engine.rows.len()));
+            }
             if engine.connected().is_some() {
                 let bus = engine.health.latest.bus.unwrap_or("unknown");
                 let color = if matches!(
@@ -219,12 +244,17 @@ impl Live {
                 {
                     engine.display_paused = !engine.display_paused;
                 }
-                if engine.display_paused {
+                if engine.display_paused && ui.available_width() > 95. {
                     ui.colored_label(ui.visuals().warn_fg_color, "View paused");
                 }
             });
         });
         ui.add_space(5.);
+
+        if self.timing.open {
+            self.timing.ui(ui, engine);
+            return;
+        }
 
         let heading = |ui: &mut Ui, this: &mut Self| {
             ui.horizontal(|ui| {
@@ -339,11 +369,20 @@ impl Live {
                         ))
                         .monospace(),
                     );
-                    cell(
-                        ui,
-                        WIDTHS[1],
-                        RichText::new(rate(sample.hz, self.period)).monospace(),
-                    );
+                    if let Some(status) = engine.timing.status(id).filter(|status| status.stale()) {
+                        cell(
+                            ui,
+                            WIDTHS[1],
+                            RichText::new(status.label()).color(ui.visuals().warn_fg_color),
+                        )
+                        .on_hover_text("Stale value. See Timing for age and last measurements.");
+                    } else {
+                        cell(
+                            ui,
+                            WIDTHS[1],
+                            RichText::new(rate(sample.hz, self.period)).monospace(),
+                        );
+                    }
                     cell(
                         ui,
                         WIDTHS[2],
