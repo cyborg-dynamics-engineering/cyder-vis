@@ -134,6 +134,7 @@ impl<'a> SignalSet<'a> {
 
 #[derive(Clone, Default)]
 pub struct CanParser {
+    routed: Option<Arc<[CanParser; 2]>>,
     pub digest: String,
     dbc: Option<Arc<Dbc>>,
     index: Arc<HashMap<u32, (usize, Layout)>>,
@@ -146,6 +147,25 @@ pub struct Decoding {
 }
 
 impl CanParser {
+    pub fn paired(first: &Self, second: &Self) -> Self {
+        let mut parser = if first.dbc.is_some() {
+            first.clone()
+        } else {
+            second.clone()
+        };
+        parser.routed = Some(Arc::new([first.clone(), second.clone()]));
+        parser
+    }
+    pub fn for_bus(&self, bus: Option<u64>) -> Option<&Self> {
+        match &self.routed {
+            None => Some(self),
+            Some(pair) => match bus {
+                Some(1) => Some(&pair[0]),
+                Some(2) => Some(&pair[1]),
+                _ => None,
+            },
+        }
+    }
     pub fn new() -> Self {
         Self::default()
     }
@@ -182,6 +202,7 @@ impl CanParser {
         Ok(Self {
             digest,
             index: Arc::new(index),
+            routed: None,
             dbc: Some(Arc::new(dbc)),
         })
     }

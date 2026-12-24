@@ -4,6 +4,21 @@ use crate::frame::CanFrame;
 use crate::popup::testing::{button_pos, child_frame, pointer_input, press};
 use egui::{Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape};
 
+#[test]
+fn pair_switch_keeps_per_bus_display_and_single_bus_default() {
+    let mut desk = Desktop::new();
+    assert!(desk.app.other.is_none());
+    desk.click("Enable two buses");
+    desk.app.trace.filter = "111".into();
+    desk.click("Bus 2 · offline · 0 RX · 0 lost · —");
+    assert_eq!(desk.app.engine.slot, Some(2));
+    assert!(desk.app.trace.filter.is_empty());
+    desk.click("Bus 1 · offline · 0 RX · 0 lost · —");
+    assert_eq!(desk.app.trace.filter, "111");
+    desk.click("Single bus");
+    assert!(desk.app.engine.slot.is_none() && desk.app.other.is_none());
+}
+
 struct Desktop {
     app: App,
     ctx: Context,

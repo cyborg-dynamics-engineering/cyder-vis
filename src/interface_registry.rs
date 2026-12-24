@@ -27,7 +27,7 @@ pub struct InterfaceRegistry {
 
 impl InterfaceRegistry {
     pub fn snapshot(&mut self, runtime: &Runtime) -> Vec<RunningInterface> {
-        if self.task.is_none() {
+        if self.task.as_ref().is_none_or(|task| task.is_finished()) {
             self.task = Some(runtime.spawn(observe(self.snapshot.clone())));
         }
         let mut interfaces: Vec<_> = self.snapshot.lock().unwrap().values().cloned().collect();

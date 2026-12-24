@@ -14,7 +14,7 @@ impl App {
             return;
         };
         let bus = self.engine.connected().unwrap_or("Disconnected").to_owned();
-        let allowed = self.engine.connected().is_some()
+        let allowed = self.engine.tx_enabled()
             && !self.engine.tx_stopping()
             && !view.busy
             && !view.uncertain

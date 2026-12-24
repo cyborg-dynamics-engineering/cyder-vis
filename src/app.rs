@@ -1,5 +1,6 @@
 mod about;
 mod databases;
+mod dual;
 mod imu;
 mod project;
 pub(crate) use project::{RecordingProfile, recording_profile};
@@ -134,6 +135,8 @@ fn tab_button(ui: &mut Ui, label: &str, selected: bool, width: f32) -> bool {
 }
 
 struct App {
+    other: Option<Box<dual::Other>>,
+    joined: Option<PathBuf>,
     probe: crate::probe::Probe,
     imu_armed: Option<u64>,
     mapping: databases::Editor,
@@ -172,6 +175,8 @@ impl App {
             egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)),
         );
         Ok(Self {
+            other: None,
+            joined: None,
             engine: Engine::new()?,
             project: Default::default(),
             probe: Default::default(),
@@ -217,8 +222,7 @@ impl App {
                 .pick_file()
             {
                 if engine.connected().is_some() || engine.databases.files.len() > 1 {
-                    self.mapping
-                        .edit(crate::databases::Draft::single(Some(path)));
+                    self.mapping.edit(engine.single_map(Some(path)));
                     self.tab = Tab::Dbc;
                 } else if let Err(e) = engine.load_dbc(Some(path)) {
                     engine.error(e);
@@ -236,7 +240,7 @@ impl App {
             .clicked()
         {
             if engine.connected().is_some() || engine.databases.files.len() > 1 {
-                self.mapping.edit(crate::databases::Draft::single(None));
+                self.mapping.edit(engine.single_map(None));
                 self.tab = Tab::Dbc;
             } else if let Err(e) = engine.load_dbc(None) {
                 engine.error(e);
@@ -303,6 +307,7 @@ impl App {
 
     fn panels(&mut self, ctx: &Context) {
         self.header(ctx);
+        self.pair_bar(ctx);
         let height = ctx.available_rect().height();
         let max = (height - 165.).max(170.);
         let min = self.project.resize.take().map(|v| v.clamp(170., max));
@@ -341,7 +346,19 @@ impl App {
                 ui.add_space(4.);
                 match self.tab {
                     Tab::Imu => self.imu_panel(ui),
-                    Tab::Interface => self.interfaces.ui(ui, &mut self.engine),
+                    Tab::Interface => {
+                        if self.other.is_none()
+                            && ui
+                                .add_enabled(
+                                    self.picker.is_none() && !self.engine.tx_stopping(),
+                                    Button::new("Enable two buses"),
+                                )
+                                .clicked()
+                        {
+                            self.enable_pair();
+                        }
+                        self.interfaces.ui(ui, &mut self.engine);
+                    }
                     Tab::Plot => {
                         self.live.plot(ui, &mut self.engine);
                         if let Some(n) = self.live.locate.take() {
@@ -380,7 +397,14 @@ impl App {
     }
 
     fn restart_blocker(&self) -> Option<&'static str> {
-        if self.engine.recording || self.engine.connected().is_some() {
+        if self.joined.is_some()
+            || self
+                .other
+                .as_ref()
+                .is_some_and(|peer| peer.engine.connected().is_some())
+            || self.engine.recording
+            || self.engine.connected().is_some()
+        {
             Some("Stop recording and disconnect from CAN before restarting.")
         } else if self.editor.is_dirty() || self.confirm_exit.is_some() {
             Some("Save or discard your DBC edits before restarting.")
@@ -493,6 +517,7 @@ impl eframe::App for App {
         }
         self.interfaces
             .tick(ctx, &mut self.engine, self.tab == Tab::Interface);
+        self.tick_peer(ctx);
         self.tx.tick(&mut self.engine);
         self.live.update(&mut self.engine);
         self.panels(ctx);
@@ -503,6 +528,12 @@ impl eframe::App for App {
         }
     }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let Some(other) = &mut self.other {
+            if let Err(e) = self.engine.stop_pair(&other.engine) {
+                eprintln!("{e}");
+            }
+            other.engine.disconnect();
+        }
         self.engine.disconnect();
     }
 }

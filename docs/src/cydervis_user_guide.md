@@ -59,9 +59,19 @@ discarding unsaved changes, including when you close CyderVis.
 
 1. Open the **Interface** tab to see running CAN interfaces, their configured bitrate and estimated bus loading.
 2. If your device is not running, choose **Add interface…**, select its adapter and bitrate, then click **Start** in the new window.
-3. Click **Connect** on its row to begin receiving frames. Only one interface can be connected at a time. Use **Disconnect** before selecting another.
+3. Click **Connect** on its row to begin receiving frames. By default, use **Disconnect** before selecting another interface.
 
 If other devices are active on the bus, incoming CAN frames will begin streaming into CyderVis and appear in the viewing table.
+
+### Following a gateway across two CAN buses
+
+Choose **Interface → Enable two buses**. Select either bus button and connect a different adapter on each. You can assign both DBCs in a project first, or load each DBC while its slot is selected. Later DBC edits affect only the focused slot. The receive table, history, filters, timing, plots, triggers and recording controls follow that slot. Both receivers keep running. Hover a bus for health counters. To return to **Single bus**, stop any joint recording, disconnect the unwanted adapter and select the slot to keep. The other slot's session is discarded.
+
+**Record both…** creates one raw MF4 with stable channels 1 and 2, including frames hidden by filters. It can run alongside per-interface recordings. Disconnecting a device leaves the other receiver running. Reconnect the same adapter to resume its channel. Keep the adjacent `.trigger.json` for drop and reconnect markers. The first event after reconnect also carries a clock restart flag. Choose **Stop joint recording**, then **View both maps** and open the raw file. This uses the current DBC snapshots by numbered channel. Check the assignments against the capture before decoding. Use structured CSV to retain the interface, channel and ID format on every row.
+
+Each clock's first sample is aligned independently to its arrival on the host. Later samples preserve source intervals. The signed µs values show the difference between aligned timestamps and host arrival, including queue delay and drift. **Cross-bus timing is uncalibrated.** Verify gateway latency with a shared hardware clock.
+
+Entering two-bus mode or switching focus stops all sends. Choose **Select bus … for TX**, check the adapter name, then explicitly start sends on that bus. Stop All TX, loss of the target and reconnection clear the selection. CyderVis never forwards frames between the two interfaces.
 
 Disconnecting freezes the last received values. Drag the divider along the top edge of the tabs to resize the receive table. The screenshots in this guide use simulated IMU frames.
 

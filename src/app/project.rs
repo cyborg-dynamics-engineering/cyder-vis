@@ -297,6 +297,9 @@ impl App {
         path: PathBuf,
         relink: Option<PathBuf>,
     ) -> Result<(), String> {
+        if self.other.is_some() {
+            return Err("Return to single bus mode before opening a project.".into());
+        }
         if self.engine.connected().is_some() || self.engine.recording || self.picker.is_some() {
             return Err("Finish filtering and disconnect before opening a project.".into());
         }

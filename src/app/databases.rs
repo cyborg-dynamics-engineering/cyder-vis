@@ -93,10 +93,14 @@ impl App {
         let mut dirty = false;
         ui.horizontal_wrapped(|ui| {
             ui.label("Decode this interface as");
-            for bus in 1..=2 {
-                dirty |= ui
-                    .selectable_value(&mut draft.active, bus, format!("Bus {bus}"))
-                    .changed();
+            if let Some(n) = self.engine.slot {
+                ui.label(format!("Bus {n} · changes apply to this slot only"));
+            } else {
+                for bus in 1..=2 {
+                    dirty |= ui
+                        .selectable_value(&mut draft.active, bus, format!("Bus {bus}"))
+                        .changed();
+                }
             }
             if ui.button("Add DBCs…").clicked()
                 && let Some(files) = rfd::FileDialog::new()

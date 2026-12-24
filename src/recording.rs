@@ -2,6 +2,22 @@ mod candump;
 pub(crate) mod compare;
 mod mf4;
 mod offline;
+#[cfg(test)]
+pub(crate) fn export_test_csv(
+    capture: &mut reader::Capture,
+    parser: &CanParser,
+    path: &std::path::Path,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> String {
+    let mut selection =
+        offline::Selection::build(capture, parser, &Default::default(), cancel).unwrap();
+    selection.structured = true;
+    let destination = path.with_extension("csv");
+    selection
+        .export(capture, parser, path, &destination, cancel)
+        .unwrap();
+    std::fs::read_to_string(destination).unwrap()
+}
 pub(crate) mod reader;
 mod replay;
 pub(crate) mod session;
@@ -211,6 +227,11 @@ impl Recorder {
         }
     }
 
+    pub(crate) fn bind_bus(&mut self, name: &str, slot: u8) {
+        if let Some(mf4) = &mut self.mf4 {
+            mf4.bind_bus(name, slot);
+        }
+    }
     pub fn record(
         &mut self,
         frame: &CanFrame,

@@ -59,6 +59,11 @@ pub(super) struct Mf4Writer {
 }
 
 impl Mf4Writer {
+    pub(super) fn bind_bus(&mut self, name: &str, slot: u8) {
+        if self.buses.get(name) != Some(&slot) {
+            self.buses.insert(name.into(), slot);
+        }
+    }
     pub(super) fn version_boundary(&mut self) {
         // Raw and decoded groups begin together. Never append a new signal
         // layout to an existing fixed-width group.
