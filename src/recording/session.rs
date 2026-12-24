@@ -47,6 +47,10 @@ pub fn log_path(first_file: &Path) -> PathBuf {
 }
 
 impl Session {
+    #[cfg(test)]
+    pub fn full_disk(&mut self) {
+        self.recorder.simulate_full_disk();
+    }
     pub fn new(
         recorder: Recorder,
         scope: Scope,
