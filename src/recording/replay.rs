@@ -37,6 +37,39 @@ pub(super) struct Replay {
 }
 
 impl Selection {
+    pub(super) fn probe(
+        &self,
+        capture: &mut Capture,
+        parser: &CanParser,
+        cancel: &AtomicBool,
+        position: Position,
+    ) -> Result<crate::probe::Input, String> {
+        let row = capture.row(position.group, position.index, parser)?;
+        let frame = row
+            .frame
+            .as_ref()
+            .ok_or("Choose a raw CAN event to inspect bits.")?;
+        let bus = if let Some(bus) = row.bus {
+            format!("{} · bus {bus}", row.interface)
+        } else {
+            row.interface.clone()
+        };
+        let mut input = crate::probe::Input::new(frame, bus)?;
+        self.visit(capture, parser, cancel, |pos, r| {
+            if r.interface == row.interface
+                && r.bus == row.bus
+                && let Some(f) = r.frame
+                && input.accepts(&f)
+            {
+                if input.samples.len() >= 100_000 {
+                    return Err("Filter to at most 100,000 matching frames for raw preview.".into());
+                }
+                input.samples.push_back((pos.us, f.data().to_vec()));
+            }
+            Ok(())
+        })?;
+        Ok(input)
+    }
     pub(super) fn visit(
         &self,
         capture: &mut Capture,

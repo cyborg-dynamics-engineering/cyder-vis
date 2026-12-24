@@ -313,24 +313,29 @@ impl CanParser {
 // DBC numbers bits from the LSB in each byte. Motorola layouts specify the
 // MSB of the signal first. Mirroring that bit within its byte gives the start
 // in big-endian stream order, including signals that cross byte boundaries.
-fn raw_bits(data: &[u8], start: u64, width: u64, order: ByteOrder) -> Option<u64> {
-    if data.len() > 8 || start >= 64 || !(1..=64).contains(&width) {
+pub(crate) fn raw_bits(data: &[u8], start: u64, width: u64, order: ByteOrder) -> Option<u64> {
+    if data.len() > 64 || start >= 512 || !(1..=64).contains(&width) {
         return None;
     }
-    let mut bytes = [0u8; 8];
-    bytes[..data.len()].copy_from_slice(data);
-    let shift = match order {
-        ByteOrder::LittleEndian => start,
-        ByteOrder::BigEndian => start ^ 7,
-    };
-    if shift + width > data.len() as u64 * 8 {
+    let little = order == ByteOrder::LittleEndian;
+    let first = if little { start } else { start ^ 7 };
+    let end = first + width;
+    if end > data.len() as u64 * 8 {
         return None;
     }
-    let value = match order {
-        ByteOrder::LittleEndian => u64::from_le_bytes(bytes) >> shift,
-        ByteOrder::BigEndian => u64::from_be_bytes(bytes) >> (64 - shift - width),
+    // A 64-bit field may straddle nine bytes. Read just the covered bytes
+    // and preserve the DBC bit numbering for either byte order.
+    let bytes = &data[(first / 8) as usize..end.div_ceil(8) as usize];
+    let value = if little {
+        bytes
+            .iter()
+            .rev()
+            .fold(0u128, |v, &b| (v << 8) | u128::from(b))
+            >> (first % 8)
+    } else {
+        bytes.iter().fold(0u128, |v, &b| (v << 8) | u128::from(b)) >> ((8 - end % 8) % 8)
     };
-    Some(value & (u64::MAX >> (64 - width)))
+    Some(value as u64 & (u64::MAX >> (64 - width)))
 }
 
 #[cfg(test)]

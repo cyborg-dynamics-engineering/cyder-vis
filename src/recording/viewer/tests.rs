@@ -6,6 +6,23 @@ const RAW: &str = "tests/mf4/raw.mf4";
 const DBC: &str = "tests/transmit.dbc";
 const SIGNALS: &str = "tests/mf4/signals.mf4";
 
+#[test]
+fn probe_offline_plot_input_is_scoped_to_channel_format_and_filter() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("layout.log");
+    std::fs::write(&path,"(1) can0 123#ABC0\n(2) can1 123#AABB\n(3) can0 00000123#0000\n(4) can0 123#1230\n(5) can0 123#00").unwrap();
+    let mut browser = open(path.to_str().unwrap());
+    request(&mut browser, Command::Replay);
+    let pos = browser.playback.as_ref().unwrap().data.events[0];
+    request(&mut browser, Command::Probe(pos));
+    let input = browser.probe.take().unwrap();
+    assert_eq!(input.samples.len(), 3);
+    assert_eq!(input.samples[1], (3_000_000, vec![0x12, 0x30]));
+    assert_eq!(input.samples[2], (4_000_000, vec![0]));
+    assert_eq!(input.selected, [0xab, 0xc0]);
+    assert_eq!(page(&browser).rows[0][2], "123#ABC0");
+}
+
 fn wait(viewer: &mut Browser) {
     let start = Instant::now();
     while viewer.busy.is_some() {

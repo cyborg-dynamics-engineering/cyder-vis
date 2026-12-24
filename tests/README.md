@@ -100,3 +100,9 @@ Run `cargo test --lib -- map_ project_database`. The tests use the example IMU a
 ### IMU profile
 
 Run `cargo test --lib imu_` for the offline workspace, allowlisted commands and injected device-02 traffic. The simulator fixture exercises a matching ACK and complete product and configuration reads. Tests inject NACK, wrong command, unrelated traffic, dropped replies, late frames, disconnect and stop. Compare the format and timing with a physical IMU separately.
+
+
+
+### Raw field preview
+
+Use `cargo test --lib probe_` for a 12-bit signed and unsigned field, Intel and Motorola endpoint numbering, non-unit scaling, invalid widths, short samples, masking, bus isolation and editor cancellation. With the cantools test environment enabled, `verify_probe.py` independently decodes the generated file against the original candump log.

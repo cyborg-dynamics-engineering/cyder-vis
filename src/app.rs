@@ -133,6 +133,7 @@ fn tab_button(ui: &mut Ui, label: &str, selected: bool, width: f32) -> bool {
 }
 
 struct App {
+    probe: crate::probe::Probe,
     imu_armed: Option<u64>,
     mapping: databases::Editor,
     project: project::State,
@@ -172,6 +173,7 @@ impl App {
         Ok(Self {
             engine: Engine::new()?,
             project: Default::default(),
+            probe: Default::default(),
             imu_armed: None,
             mapping: Default::default(),
             about: about::About::default(),
@@ -406,6 +408,18 @@ impl App {
         }
         self.interfaces.window(ctx, &mut self.engine);
         self.viewer.show(ctx);
+        if let Some(input) = self.viewer.take_probe() {
+            self.probe.open(ctx, input);
+        }
+        if let Some(input) = self.trace.table.probe.take() {
+            self.probe.open(ctx, input);
+        }
+        self.probe.show(
+            ctx,
+            &self.engine.history,
+            self.engine.generation,
+            &self.editor,
+        );
         self.tx.windows(ctx);
         if let Some(picker) = &mut self.picker
             && let Some(apply) = picker.show(ctx)

@@ -16,6 +16,7 @@ use std::{
 };
 
 pub(super) enum Command {
+    Probe(super::super::replay::Position),
     Map(CanParser, String),
     Replay,
     Slice(PathBuf, (i64, i64)),
@@ -34,6 +35,7 @@ pub(super) enum Command {
 impl Command {
     pub fn status(&self) -> &'static str {
         match self {
+            Self::Probe(_) => "Reading matching payloads…",
             Self::Replay => "Building read-only timeline…",
             Self::Slice(..) => "Saving selected time range…",
             Self::Open(_) => "Opening capture…",
@@ -58,6 +60,7 @@ pub(super) struct Index {
 }
 
 pub(super) enum Reply {
+    Probe(crate::probe::Input),
     Replay(super::super::replay::Replay),
     Slice(PathBuf),
     Indexed { index: Box<Index>, new_file: bool },
@@ -128,6 +131,17 @@ impl Session {
         let new_file = matches!(command, Command::Open(_));
         let no_file = "Open an MF4 or candump file first.";
         match command {
+            Command::Probe(pos) => {
+                return self
+                    .selected
+                    .probe(
+                        self.capture.as_mut().ok_or(no_file)?,
+                        &self.parser,
+                        cancelled,
+                        pos,
+                    )
+                    .map(Reply::Probe);
+            }
             Command::Replay => {
                 let info = self.source.as_deref().and_then(crate::incident::Info::read);
                 let replay = self.selected.replay(
