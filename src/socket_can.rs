@@ -4,6 +4,7 @@
 use crate::{
     frame,
     health::{Metrics, Monitor},
+    provenance::{Change, Event, Metadata, Source},
 };
 use crosscan::{CanInterface, can::CanFrame};
 use socketcan::{
@@ -20,6 +21,7 @@ pub struct LinuxCan {
     error_data: [u8; 8],
     error_len: usize,
     drops: Option<u64>,
+    meta: Metadata,
 }
 
 fn metrics(name: &str) -> Metrics {
@@ -48,9 +50,26 @@ fn metrics(name: &str) -> Metrics {
 struct Packet {
     bytes: [u8; 16],
     overflow: Option<u32>,
+    stamp: Option<u64>,
+    local: bool,
 }
 
-fn receive(socket: &CanSocket) -> io::Result<Packet> {
+impl Packet {
+    fn metadata(&self) -> Metadata {
+        let kernel = self.stamp.is_some();
+        Metadata {
+            event: if self.local { Event::Local } else { Event::Rx },
+            source: if kernel { Source::Socket } else { Source::App },
+            change: if kernel {
+                Change::Stable
+            } else {
+                Change::Fallback
+            },
+        }
+    }
+}
+
+fn receive(socket: &impl AsRawFd) -> io::Result<Packet> {
     let mut bytes = [0u8; 16];
     let mut control = [0usize; 16];
     let mut payload = libc::iovec {
@@ -77,8 +96,9 @@ fn receive(socket: &CanSocket) -> io::Result<Packet> {
         ));
     }
     let mut overflow = None;
+    let mut stamp = None;
     // SAFETY: CMSG helpers iterate the kernel-provided lengths in the same
-    // control buffer. Only read a u32 when the message has room for it.
+    // control buffer. Check the type and payload size before each read.
     unsafe {
         let mut c = libc::CMSG_FIRSTHDR(&header);
         while !c.is_null() {
@@ -88,10 +108,28 @@ fn receive(socket: &CanSocket) -> io::Result<Packet> {
             {
                 overflow = Some(libc::CMSG_DATA(c).cast::<u32>().read_unaligned());
             }
+            if (*c).cmsg_level == libc::SOL_SOCKET
+                && (*c).cmsg_type == libc::SCM_TIMESTAMPNS
+                && (*c).cmsg_len
+                    >= libc::CMSG_LEN(std::mem::size_of::<libc::timespec>() as u32) as usize
+            {
+                let ts = libc::CMSG_DATA(c).cast::<libc::timespec>().read_unaligned();
+                if (0..1_000_000_000).contains(&ts.tv_nsec) {
+                    stamp = u64::try_from(ts.tv_sec)
+                        .ok()
+                        .and_then(|s| s.checked_mul(1_000_000))
+                        .and_then(|s| s.checked_add(ts.tv_nsec as u64 / 1000));
+                }
+            }
             c = libc::CMSG_NXTHDR(&header, c);
         }
     }
-    Ok(Packet { bytes, overflow })
+    Ok(Packet {
+        bytes,
+        overflow,
+        stamp,
+        local: header.msg_flags & (libc::MSG_DONTROUTE | libc::MSG_CONFIRM) != 0,
+    })
 }
 
 fn parse(bytes: &[u8; 16]) -> io::Result<CanFrame> {
@@ -124,14 +162,16 @@ impl LinuxCan {
     }
 
     pub fn received(&self, frame: CanFrame) -> frame::CanFrame {
-        if frame.is_error() {
+        let mut frame: frame::CanFrame = if frame.is_error() {
             let mut error = frame::CanFrame::error(frame.id(), &self.error_data[..self.error_len])
                 .expect("validated classic error");
             error.set_timestamp(frame.timestamp());
             error
         } else {
             frame.into()
-        }
+        };
+        frame.meta = self.meta;
+        frame
     }
 }
 
@@ -140,6 +180,8 @@ impl CanInterface for LinuxCan {
         let socket = CanSocket::open(name)?;
         socket.set_error_filter_accept_all()?;
         socket.set_nonblocking(true)?;
+        // An unavailable socket clock is represented on each event.
+        let _ = socket.set_socket_option(libc::SOL_SOCKET, libc::SO_TIMESTAMPNS, &1_i32);
         let drops = socket
             .set_socket_option(libc::SOL_SOCKET, libc::SO_RXQ_OVFL, &1_i32)
             .ok()
@@ -161,6 +203,7 @@ impl CanInterface for LinuxCan {
             error_data: [0; 8],
             error_len: 0,
             drops,
+            meta: Metadata::default(),
         })
     }
     async fn get_bitrate(&mut self) -> io::Result<Option<u32>> {
@@ -178,7 +221,9 @@ impl CanInterface for LinuxCan {
         {
             *previous += u64::from(n.wrapping_sub(*previous as u32));
         }
-        let frame = parse(&packet.bytes)?;
+        let mut frame = parse(&packet.bytes)?;
+        self.meta = packet.metadata();
+        frame.set_timestamp(packet.stamp);
         if frame.is_error() {
             self.error_len = packet.bytes[4] as usize;
             self.error_data.copy_from_slice(&packet.bytes[8..]);
@@ -193,6 +238,55 @@ impl CanInterface for LinuxCan {
             })
             .await
     }
+}
+
+#[test]
+fn socketcan_ancillary_timestamp_survives_delayed_delivery_and_missing_clock() {
+    use std::{
+        os::unix::net::UnixDatagram,
+        time::{Duration, SystemTime, UNIX_EPOCH},
+    };
+    let (tx, rx) = UnixDatagram::pair().unwrap();
+    let mut bytes = [0; 16];
+    bytes[..4].copy_from_slice(&0x123u32.to_ne_bytes());
+    bytes[4] = 1;
+    bytes[8] = 42;
+    tx.send(&bytes).unwrap();
+    let fallback = receive(&rx).unwrap();
+    assert_eq!(fallback.metadata().change, Change::Fallback);
+    let yes = 1_i32;
+    // SAFETY: the socket and i32 stay live for this call.
+    assert_eq!(
+        unsafe {
+            libc::setsockopt(
+                rx.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_TIMESTAMPNS,
+                (&yes as *const i32).cast(),
+                std::mem::size_of_val(&yes) as _,
+            )
+        },
+        0
+    );
+    tx.send(&bytes).unwrap();
+    std::thread::sleep(Duration::from_millis(20));
+    let mut packet = receive(&rx).unwrap();
+    assert_eq!(packet.metadata().source, Source::Socket);
+    assert!(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_micros()
+            >= u128::from(packet.stamp.unwrap()) + 10_000
+    );
+    let rxmeta = packet.metadata();
+    packet.local = true;
+    assert_eq!(packet.metadata().event, Event::Local);
+    assert_eq!(rxmeta.event, Event::Rx);
+    assert_eq!(
+        parse(&packet.bytes).unwrap(),
+        parse(&fallback.bytes).unwrap()
+    );
 }
 
 #[test]

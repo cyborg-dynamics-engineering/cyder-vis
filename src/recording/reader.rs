@@ -39,6 +39,7 @@ pub struct CaptureInfo {
 
 #[derive(Serialize)]
 pub struct Page {
+    pub notes: Vec<String>,
     pub group: usize,
     pub offset: u64,
     pub total: u64,
@@ -46,6 +47,9 @@ pub struct Page {
 }
 
 pub(crate) struct CaptureRow {
+    pub bus: Option<u64>,
+    pub meta: crate::provenance::Metadata,
+    pub raw: String,
     #[cfg(test)]
     pub fields: Vec<String>,
     pub signal_rows: Vec<Vec<String>>,
@@ -248,6 +252,7 @@ impl Capture {
                     }
                 }
                 let event = [
+                    "Cyder_TxAttempt",
                     "CAN_DataFrame",
                     "CAN_RemoteFrame",
                     "CAN_ErrorFrame",
@@ -313,6 +318,7 @@ impl Capture {
                     kind: if event.is_some() { "can" } else { "signals" },
                     description: match event {
                         Some("CAN_RemoteFrame") => "Remote CAN frames",
+                        Some("Cyder_TxAttempt") => "Software transmit attempts",
                         Some("CAN_ErrorFrame") => "CAN error frames",
                         Some("CANFD_DataFrame") => "CAN FD frames",
                         Some(_) => "CAN data frames",
@@ -368,6 +374,7 @@ impl Capture {
             rows.push(self.row(group, index, parser)?.fields);
         }
         Ok(Page {
+            notes: Vec::new(),
             group,
             offset,
             total,
@@ -429,6 +436,9 @@ impl Capture {
                 })
                 .collect();
             CaptureRow {
+                meta: Default::default(),
+                bus: None,
+                raw: String::new(),
                 #[cfg(test)]
                 fields: std::iter::once(time)
                     .chain(
@@ -936,7 +946,7 @@ impl Group {
         let original_id = number("ID", 0)?;
         let id = u32::try_from(original_id & 0x1FFF_FFFF).unwrap();
         let extended = number("IDE", 0)? != 0 || original_id & 0x8000_0000 != 0;
-        let remote = event == "CAN_RemoteFrame";
+        let remote = event == "CAN_RemoteFrame" || number("CyderRTR", 0)? != 0;
         let error = event == "CAN_ErrorFrame";
         let fd = event == "CANFD_DataFrame" || number("EDL", 0)? != 0;
         let dlc = number("DLC", 0)?;
@@ -954,20 +964,37 @@ impl Group {
             return Err("Invalid CAN payload length in MF4.".into());
         }
         let payload = &payload[..count];
+        use crate::provenance::{Change, Event, Metadata, Source};
+        let bus = field("BusChannel").and_then(|v| v.unsigned().ok());
+        let kind = if let Some(code) = field("CyderEvent") {
+            Event::read(code.unsigned()?)
+        } else {
+            match field("Dir") {
+                Some(v) if v.unsigned() == Ok(0) || v.display().eq_ignore_ascii_case("rx") => {
+                    Event::Rx
+                }
+                Some(v) if v.unsigned() == Ok(1) || v.display().eq_ignore_ascii_case("tx") => {
+                    Event::Tx
+                }
+                _ => Event::Unknown,
+            }
+        };
+        let meta = Metadata {
+            event: kind,
+            source: Source::read(number("CyderClock", 0)?),
+            change: Change::read(number("CyderChange", 0)?),
+        };
         #[cfg(test)]
-        let bus = number("BusChannel", 0)?;
+        let channel = bus.map_or_else(|| "unknown".to_owned(), |b| b.to_string());
         #[cfg(test)]
         let interface = if self.interface.is_empty() {
-            format!("CAN {bus}")
+            format!("CAN {channel}")
         } else {
-            format!("{} / bus {bus}", self.interface)
+            format!("{} / bus {channel}", self.interface)
         };
         #[cfg(test)]
         let flags = {
-            let mut flags = vec![
-                if extended { "EXT" } else { "STD" },
-                if number("Dir", 0)? == 0 { "RX" } else { "TX" },
-            ];
+            let mut flags = vec![if extended { "EXT" } else { "STD" }, kind.direction()];
             if remote {
                 flags.push("RTR");
             }
@@ -994,9 +1021,13 @@ impl Group {
         } else {
             CanFrame::new(id, payload)
         };
-        let frame = frame.ok();
+        let frame = frame.ok().map(|mut f| {
+            f.meta = meta;
+            f
+        });
         let result = frame
             .as_ref()
+            .filter(|_| !kind.attempt())
             .map(|frame| parser.decode_for_recording(frame))
             .unwrap_or_default();
         let decoding = result.measurements;
@@ -1016,17 +1047,14 @@ impl Group {
                     .collect()
             })
             .unwrap_or_default();
+        let fd_flags = if fd {
+            Some(u8::from(number("BRS", 0)? != 0) | (u8::from(number("ESI", 0)? != 0) << 1))
+        } else {
+            None
+        };
+        let raw = candump_value(id, extended, remote, error, dlc as usize, payload, fd_flags);
         if signal_rows.is_empty() {
-            let fd_flags = if fd {
-                Some(u8::from(number("BRS", 0)? != 0) | (u8::from(number("ESI", 0)? != 0) << 1))
-            } else {
-                None
-            };
-            signal_rows.push(vec![
-                time.clone(),
-                "Raw Frame".into(),
-                candump_value(id, extended, remote, error, dlc as usize, payload, fd_flags),
-            ]);
+            signal_rows.push(vec![time.clone(), "Raw Frame".into(), raw.clone()]);
         }
         if let Some(reason) = result.branch.warning() {
             signal_rows.push(vec![time.clone(), "DBC warning".into(), reason.into()]);
@@ -1050,6 +1078,9 @@ impl Group {
             })
             .unwrap_or_default();
         Ok(CaptureRow {
+            bus,
+            meta,
+            raw,
             #[cfg(test)]
             fields: vec![
                 time,
@@ -1235,7 +1266,8 @@ mod tests {
         let cg = u64_at(&bytes, dg + 32).unwrap() as usize;
         let dl = u64_at(&bytes, dg + 40).unwrap() as usize;
         let dt = u64_at(&bytes, dl + 32).unwrap() as usize;
-        let record = bytes[dt + 24..dt + 49].to_vec();
+        let record_len = u32_at(&bytes, cg + 96).unwrap() as usize;
+        let record = bytes[dt + 24..dt + 24 + record_len].to_vec();
         bytes.resize(bytes.len().div_ceil(8) * 8, 0);
         let other = bytes.len();
         let cg_copy = bytes[cg..cg + 104].to_vec();
@@ -1248,7 +1280,7 @@ mod tests {
         bytes[dg + 56] = 1; // One-byte record IDs.
         let data_block = bytes.len();
         bytes.extend_from_slice(b"##DT\0\0\0\0");
-        bytes.extend_from_slice(&(24u64 + 26 * 5).to_le_bytes());
+        bytes.extend_from_slice(&(24u64 + (1 + record_len as u64) * 5).to_le_bytes());
         bytes.extend_from_slice(&0u64.to_le_bytes());
         for index in 0..5 {
             bytes.push(if index % 2 == 0 { 7 } else { 8 });

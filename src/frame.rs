@@ -3,6 +3,7 @@ use crosscan::can::CanFrame as Classic;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanFrame {
+    pub meta: crate::provenance::Metadata,
     classic: Classic,
     error_bytes: Option<Box<[u8]>>,
 }
@@ -10,6 +11,7 @@ pub struct CanFrame {
 impl From<Classic> for CanFrame {
     fn from(classic: Classic) -> Self {
         Self {
+            meta: Default::default(),
             classic,
             error_bytes: None,
         }
@@ -42,6 +44,7 @@ impl CanFrame {
             return Err("CAN error payload exceeds 8 bytes");
         }
         Ok(Self {
+            meta: Default::default(),
             classic: Classic::new_error(id)?,
             error_bytes: Some(bytes.into()),
         })

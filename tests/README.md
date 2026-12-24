@@ -39,6 +39,10 @@ The viewer fixtures in `tests/mf4` can be regenerated with `python tests/make_mf
 
 For independent multiplex testing, install `cantools` in the same Python environment and set `CYDERVIS_MUX_VERIFY_PYTHON` to its interpreter path. Run `cargo test --locked --lib multiplex`. The verifier compares every active sample and timestamp in the decoded CSV and MF4 with the original raw stream read by python-can and decoded by cantools. The fixtures include alternating branches, an unknown selector, a short payload and a guarded extended mapping.
 
+## Direction and timestamp provenance
+
+Run `cargo test --locked --lib provenance` and `cargo test --locked --lib socketcan`. Windows tests use a private broker pipe with delayed hardware messages, host fallback, a counter restart, a local echo, an identical peer reply and a rejected write. The optional Python checks inspect standard direction, bus numbers, event codes, intervals and software attempts. The reader checks support python-can 4.6 and 4.7, which expose different channel numbering. Linux tests use real kernel timestamp ancillary messages on local datagrams and synthetic SocketCAN metadata. Verify driver echo behavior and counter timing separately on hardware with a second, independent observer.
+
 ## Trace history
 
 Run `cargo test --locked --lib trace` and `cargo test --locked --lib changed_bytes`. These cover one match followed by 10,000 unrelated frames, pause while recording, wraparound, changing filters, scoped comparisons, bounded storage with many IDs and egui navigation, pinning and raw copying.

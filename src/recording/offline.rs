@@ -30,6 +30,7 @@ impl Default for FilterSpec {
 
 #[derive(Default)]
 pub(super) struct Selection {
+    pub structured: bool,
     // Original record index and cumulative displayed rows. One frame can expand
     // into many signals, including across the boundary between two pages.
     indices: Option<Vec<Vec<(u64, u64)>>>,
@@ -144,6 +145,7 @@ impl Selection {
             .records;
         let offset = offset.min(total);
         let mut rows = Vec::new();
+        let mut notes = Vec::new();
         let limit = limit.min(500);
         let (first, mut skip) = if let Some(indices) = &self.indices {
             let first = indices[group].partition_point(|(_, end)| *end <= offset);
@@ -164,6 +166,7 @@ impl Selection {
             };
             if width == 0 {
                 return Ok(Page {
+                    notes,
                     group,
                     offset,
                     total,
@@ -185,18 +188,28 @@ impl Selection {
                 .as_ref()
                 .map_or(selected, |indices| indices[group][selected as usize].0);
             let row = capture.row(group, original, parser)?;
+            let note = format!(
+                "{} · bus {} · {} · {}",
+                row.interface,
+                row.bus
+                    .map_or_else(|| "unknown".to_owned(), |n| n.to_string()),
+                row.meta.label(),
+                row.raw
+            );
             rows.extend(
                 row.signal_rows
                     .into_iter()
                     .skip(skip as usize)
                     .take(limit - rows.len()),
             );
+            notes.resize(rows.len(), note);
             skip = 0;
             if rows.len() == limit {
                 break;
             }
         }
         Ok(Page {
+            notes,
             group,
             offset,
             total,
@@ -213,7 +226,21 @@ impl Selection {
         cancelled: &AtomicBool,
     ) -> Result<u64> {
         let info = self.info(capture);
-        let columns = ["Time", "Name", "Value"].map(str::to_string).to_vec();
+        let mut columns = ["Time", "Name", "Value"].map(str::to_string).to_vec();
+        if self.structured {
+            columns.extend(
+                [
+                    "Interface",
+                    "BusChannel",
+                    "Direction",
+                    "Event",
+                    "Clock",
+                    "Change",
+                    "Frame",
+                ]
+                .map(str::to_owned),
+            );
+        }
         let write_row = |output: &mut _, fields: &[String]| {
             super::csv_row(
                 output,
@@ -237,7 +264,19 @@ impl Selection {
                     .as_ref()
                     .map_or(index, |indices| indices[group_index][index as usize].0);
                 let row = capture.row(group_index, original, parser)?;
-                for fields in row.signal_rows {
+                for mut fields in row.signal_rows {
+                    if self.structured {
+                        let m = row.meta;
+                        fields.extend([
+                            row.interface.clone(),
+                            row.bus.map_or_else(|| "unknown".into(), |b| b.to_string()),
+                            m.event.direction().into(),
+                            m.event.text().into(),
+                            m.source.text().into(),
+                            m.change.text().into(),
+                            row.raw.clone(),
+                        ]);
+                    }
                     write_row(output, &fields)?;
                     count += 1;
                 }

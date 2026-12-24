@@ -590,6 +590,9 @@ impl Trace {
                             if self.mf4 { "mf4" } else { "csv" },
                         ) {
                             Ok(mut paths) => {
+                                if !self.mf4 || self.mode == 1 {
+                                    paths.push(paths[0].with_extension("events.csv"));
+                                }
                                 paths.push(session::log_path(&paths[0]));
                                 self.files = paths;
                             }

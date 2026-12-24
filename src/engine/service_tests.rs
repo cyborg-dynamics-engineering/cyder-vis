@@ -93,6 +93,7 @@ fn connect(
                 let reply = match request.command {
                     protocol::Command::Hello { subscription } => {
                         assert!(subscription.receive);
+                        assert!(!subscription.receive_own_messages);
                         assert_eq!(subscription.error_mask, 0x1fff_ffff);
                         Reply::Hello {
                             client_id: 1,
@@ -279,6 +280,129 @@ fn timestamp_case(driver: &str, capability: Option<bool>, enabled: bool, epoch: 
     engine.disconnect();
     assert!(!engine.recording && engine.errors.is_empty());
     assert_eq!(engine.hardware, 0);
+}
+
+#[test]
+fn provenance_named_pipe_distinguishes_echo_peer_and_failed_write() {
+    use crate::provenance::{Change, Event as Kind, Source};
+    let mut engine = Engine::new().unwrap();
+    let name = format!("cyder_direction_{}", std::process::id());
+    let mut pipe = connect(&mut engine, &name, "gsusb", Some(true), true);
+    let dir = tempfile::tempdir().unwrap();
+    let paths = engine.start_recording(dir.path(), 0, "mf4").unwrap();
+    let frame = CanFrame::new(0x123, &[42]).unwrap();
+    engine.send(Command::Send(frame.clone())).unwrap();
+    let request: Request = engine.runtime().block_on(read_message(&mut pipe)).unwrap();
+    wait_for(&mut engine, |e| e.history.len() == 1);
+    assert_eq!(engine.history[0].meta.event, Kind::Submitted);
+    engine
+        .runtime()
+        .block_on(respond(&mut pipe, request.id, Reply::Ok));
+    wait_for(&mut engine, |e| e.history.len() == 2);
+    engine
+        .runtime()
+        .block_on(write_message(
+            &mut pipe,
+            &ServerMessage {
+                version: VERSION,
+                body: ServerBody::Frame {
+                    event: FrameEvent {
+                        sequence: 1,
+                        frame: Frame::from(&frame),
+                        direction: Direction::LocalTx,
+                        source_client_id: Some(2),
+                        timestamp_us: 1_710_000_000_000_000,
+                        hardware_timestamp_us: None,
+                    },
+                },
+            },
+        ))
+        .unwrap();
+    for (i, (host, clock)) in [
+        (1000, Some(9_000_000)),
+        (40_000, Some(9_001_000)),
+        (42_000, None),
+        (44_000, Some(0)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        deliver(&engine, &mut pipe, i as u64 + 2, frame.clone(), host, clock);
+    }
+    wait_for(&mut engine, |e| e.received == 4);
+    assert_eq!(engine.history.len(), 7);
+    assert_eq!(engine.history[3].meta.source, Source::Hardware);
+    assert_eq!(
+        engine.history[4].timestamp().unwrap() - engine.history[3].timestamp().unwrap(),
+        1000
+    );
+    assert_eq!(engine.history[5].meta.change, Change::Fallback);
+    assert_eq!(engine.history[6].meta.change, Change::Reset);
+    engine.send(Command::Send(frame)).unwrap();
+    let request: Request = engine.runtime().block_on(read_message(&mut pipe)).unwrap();
+    engine
+        .runtime()
+        .block_on(write_message(
+            &mut pipe,
+            &ServerMessage {
+                version: VERSION,
+                body: ServerBody::Error {
+                    id: request.id,
+                    code: "failed".into(),
+                    message: "test rejected".into(),
+                },
+            },
+        ))
+        .unwrap();
+    let start = Instant::now();
+    while engine.connected().is_some() {
+        engine.tick();
+        assert!(start.elapsed() < TIMEOUT);
+        std::thread::yield_now();
+    }
+    assert!(engine.incomplete.is_some());
+    let expected = [
+        Kind::Submitted,
+        Kind::Accepted,
+        Kind::Local,
+        Kind::Rx,
+        Kind::Rx,
+        Kind::Rx,
+        Kind::Rx,
+        Kind::Submitted,
+        Kind::Failed,
+    ];
+    assert_eq!(
+        engine
+            .history
+            .iter()
+            .map(|e| e.meta.event)
+            .collect::<Vec<_>>(),
+        expected
+    );
+    let mut file = Capture::open(&paths[0], &AtomicBool::new(false)).unwrap();
+    for (group, events) in [
+        (0, vec![Kind::Submitted, Kind::Submitted, Kind::Failed]),
+        (1, expected[1..7].to_vec()),
+    ] {
+        assert_eq!(file.info().groups[group].records, events.len() as u64);
+        for (i, kind) in events.iter().enumerate() {
+            let row = file.row(group, i as u64, &engine.parser).unwrap();
+            assert_eq!(row.meta.event, *kind);
+            assert_eq!(row.interface, name);
+            assert_eq!(row.bus, Some(1));
+        }
+    }
+    if let Some(python) = std::env::var_os("CYDERVIS_MF4_VERIFY_PYTHON") {
+        assert!(
+            std::process::Command::new(python)
+                .arg("tests/verify_provenance.py")
+                .arg(&paths[0])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
 }
 
 #[test]

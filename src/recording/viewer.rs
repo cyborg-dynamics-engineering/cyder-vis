@@ -74,6 +74,7 @@ impl Viewer {
 
 #[derive(Default)]
 struct Browser {
+    structured: bool,
     worker: Option<Worker>,
     busy: Option<&'static str>,
     status: String,
@@ -297,8 +298,10 @@ impl Browser {
                 .add_enabled(self.index.path.is_some(), Button::new("Convert to CSV…"))
                 .clicked()
             {
-                self.start(Command::Estimate);
+                self.start(Command::Estimate(self.structured));
             }
+            ui.checkbox(&mut self.structured, "Structured CSV")
+                .on_hover_text("Include interface, direction, clock and raw event fields.");
             if let Some(path) = &self.index.dbc {
                 file_label(ui, path);
             } else {
@@ -489,6 +492,9 @@ impl Browser {
         });
         if number != previous {
             self.request_page(group, number);
+        } else if let Some(note) = self.selected.and_then(|i| page.notes.get(i)) {
+            ui.add(egui::Label::new(note).truncate())
+                .on_hover_text(note);
         }
     }
 

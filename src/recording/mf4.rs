@@ -18,6 +18,7 @@ const BUS_CHANNEL: u32 = 1 << 10;
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 enum FrameKind {
+    Attempt,
     Data,
     Remote,
     Error,
@@ -26,13 +27,14 @@ enum FrameKind {
 impl FrameKind {
     fn name(self) -> &'static str {
         match self {
+            Self::Attempt => "Cyder_TxAttempt",
             Self::Data => "CAN_DataFrame",
             Self::Remote => "CAN_RemoteFrame",
             Self::Error => "CAN_ErrorFrame",
         }
     }
     fn record_size(self) -> usize {
-        if self == Self::Remote { 17 } else { 25 }
+        if self == Self::Remote { 21 } else { 29 }
     }
 }
 
@@ -107,12 +109,14 @@ impl Mf4Writer {
             let bus = if let Some(&bus) = self.buses.get(record.interface) {
                 bus
             } else {
-                let bus = u8::try_from(self.buses.len())
+                let bus = u8::try_from(self.buses.len() + 1)
                     .map_err(|_| invalid("Too many CAN interfaces in one capture."))?;
                 self.buses.insert(record.interface.into(), bus);
                 bus
             };
-            let kind = if record.remote {
+            let kind = if record.meta.event.attempt() {
+                FrameKind::Attempt
+            } else if record.remote {
                 FrameKind::Remote
             } else if record.error {
                 FrameKind::Error
@@ -127,7 +131,7 @@ impl Mf4Writer {
                 self.raw_groups.insert(key, group);
                 group
             };
-            let mut bytes = [0u8; 25];
+            let mut bytes = [0u8; 29];
             bytes[..8].copy_from_slice(&timestamp_s.to_le_bytes());
             bytes[8] = bus;
             bytes[9..13].copy_from_slice(&record.id.to_le_bytes());
@@ -137,7 +141,18 @@ impl Mf4Writer {
                 bytes[15] = record.data.len() as u8;
                 bytes[16..16 + record.data.len()].copy_from_slice(record.data);
             }
-            // Dir=0 (received). A remote frame has a requested DLC but no data.
+            let offset = kind.record_size() - 5;
+            bytes[offset..offset + 5].copy_from_slice(&[
+                match record.meta.event.direction() {
+                    "RX" => 0,
+                    "TX" => 1,
+                    _ => 2,
+                },
+                record.meta.event as u8,
+                record.meta.source as u8,
+                record.meta.change as u8,
+                u8::from(record.remote),
+            ]);
             raw.record(group, &bytes[..kind.record_size()])?;
         }
         if let Some(decoded) = &mut self.decoded {
@@ -452,12 +467,17 @@ impl<W: Write + Seek> MdfFile<W> {
         if kind != FrameKind::Remote {
             fields.push(Channel::bus(format!("{name}.DataBytes"), 16, 64, 10));
         }
-        fields.push(Channel::bus(
-            format!("{name}.Dir"),
-            (kind.record_size() - 1) as u32,
-            8,
-            0,
-        ));
+        for (i, key) in ["Dir", "CyderEvent", "CyderClock", "CyderChange", "CyderRTR"]
+            .into_iter()
+            .enumerate()
+        {
+            fields.push(Channel::bus(
+                format!("{name}.{key}"),
+                (kind.record_size() - 5 + i) as u32,
+                8,
+                0,
+            ));
+        }
         let components = self.link_channels(&fields)?;
         let source = self.source(interface)?;
         let composite = self.channel(
@@ -472,7 +492,11 @@ impl<W: Write + Seek> MdfFile<W> {
             interface,
             time,
             kind.record_size(),
-            BUS_EVENT,
+            if kind == FrameKind::Attempt {
+                0
+            } else {
+                BUS_EVENT
+            },
         )
     }
 
@@ -562,9 +586,9 @@ mod tests {
         let a = file.can_group("bench", FrameKind::Data).unwrap();
         let b = file.can_group("bench", FrameKind::Remote).unwrap();
         for index in 0..10000 {
-            file.record(a, &[0xAA; 25]).unwrap();
+            file.record(a, &[0xAA; 29]).unwrap();
             if index % 3000 == 0 {
-                file.record(b, &[0xBB; 17]).unwrap();
+                file.record(b, &[0xBB; 21]).unwrap();
                 file.flush().unwrap();
             }
             assert!(file.groups[a].pending.len() <= CHUNK_BYTES);
@@ -573,7 +597,7 @@ mod tests {
         assert_eq!(file.groups[a].cycles, 10000);
         assert_eq!(file.groups[b].cycles, 4);
         let bytes = file.output.get_ref();
-        for (group, pattern, expected) in [(a, 0xAA, 250000), (b, 0xBB, 68)] {
+        for (group, pattern, expected) in [(a, 0xAA, 290000), (b, 0xBB, 84)] {
             let mut dl = u64_at(bytes, file.groups[group].dg as usize + 40) as usize;
             let mut size = 0;
             while dl != 0 {
@@ -669,6 +693,7 @@ mod tests {
         for timestamp_us in [origin - 1000, origin + 5000, origin + 6000] {
             writer
                 .record(&Record {
+                    meta: Default::default(),
                     timestamp_us,
                     interface: "bench",
                     id: 0x123,
@@ -718,7 +743,7 @@ mod tests {
             };
             let mut file = MdfFile::new(output, 0).unwrap();
             let group = file.can_group("bench", FrameKind::Data).unwrap();
-            file.record(group, &[0; 25]).unwrap();
+            file.record(group, &[0; 29]).unwrap();
             file.output.fault = Some(fault);
             assert!(file.flush().unwrap_err().to_string().contains("injected"));
         }
