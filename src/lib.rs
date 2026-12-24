@@ -8,6 +8,7 @@ mod deadline_timer;
 mod frame;
 mod frequency;
 mod health;
+mod history;
 mod incident;
 mod interface_manager;
 mod interface_registry;
@@ -59,6 +60,9 @@ fn format_can_frame(frame: &frame::CanFrame, origin: timestamps::Origin) -> Stri
     }
 
     frame_string.push_str(&format!("[{:?}]  ", frame.dlc()));
+    if frame.is_rtr() {
+        frame_string.push_str("RTR");
+    }
 
     for byte in frame.data() {
         frame_string.push_str(&format!("{:02X} ", byte));

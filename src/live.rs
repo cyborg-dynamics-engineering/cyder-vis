@@ -136,7 +136,7 @@ impl Live {
             }
             self.now = self.now.max(us);
         }
-        if let Some(t) = engine.history.back().and_then(|f| f.timestamp()) {
+        if let Some(t) = engine.last_rx {
             self.now = self.now.max(t);
         }
         for s in &mut self.series {

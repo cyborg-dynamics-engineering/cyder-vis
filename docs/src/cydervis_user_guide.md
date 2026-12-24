@@ -413,6 +413,18 @@ files can be opened; saves use UTF-8. New, Open and closing the tool prompt befo
 discarding unsaved edits. To use the edited file for live decoding or MF4 viewing,
 save it and load it through the corresponding DBC picker.
 
+## Inspecting the live trace
+
+Selecting **Trace** shows the frame table in the upper pane and recording controls below. Switch to any other tab to return to Receive.
+
+Set **Capacity** on **Trace** to keep between 1 and 100,000 matching frames. The default is 8,192. The count and elapsed time cover the first through last retained timestamps. Only frames passing the DBC selection and applied trace filter take space. Changing either filter removes excluded rows. Widening a filter includes future matches and cannot restore discarded traffic.
+
+**Follow** selects the newest arrival. Click a row or search to inspect a fixed event. **Pause view** freezes the visible history while acquisition and recording continue. **Resume view** returns to the latest traffic. Search by hex ID, consecutive payload bytes such as `0A FF`, or both. **Next** and **Previous** wrap within the retained history.
+
+The table gives each event a number, timestamp in seconds and signed delta in microseconds from the previous displayed event. Yellow bytes differ from the previous retained frame for that bus, ID, standard or extended format and frame type. Select a row for active DBC values. **Copy raw** includes the bus, time, ID, format, length and payload.
+
+**Bookmark** saves a reference to the selected event. Keep up to 64 in the **Bookmarks** menu. An expired reference explains that the row left the history. **Pin frame** holds a separate copy of one frame, which **Copy pin** can still copy after eviction.
+
 ## Trace filters
 
 Use **Apply filter** on the Trace tab to select traffic with candump syntax. An

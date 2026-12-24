@@ -434,7 +434,7 @@ fn live_filters_affect_the_expected_views_and_csv_is_finalized_on_disconnect() {
         })
         .unwrap();
     assert_eq!(engine.rows.len(), 1);
-    assert_eq!(engine.history.len(), 1);
+    assert!(engine.history.is_empty());
     engine.filter_trace("").unwrap();
     deliver(&engine, &mut pipe, 3, unknown, 200, None);
     deliver(&engine, &mut pipe, 4, known, 300, None);
@@ -443,7 +443,7 @@ fn live_filters_affect_the_expected_views_and_csv_is_finalized_on_disconnect() {
     });
     assert_eq!(engine.received, 3);
     assert_eq!(engine.rows.len(), 1);
-    assert_eq!(engine.history.len(), 2);
+    assert_eq!(engine.history.len(), 1);
     assert_eq!(engine.plot_frames.len(), 1);
     engine.disconnect();
     assert!(engine.errors.is_empty());

@@ -39,6 +39,10 @@ The viewer fixtures in `tests/mf4` can be regenerated with `python tests/make_mf
 
 For independent multiplex testing, install `cantools` in the same Python environment and set `CYDERVIS_MUX_VERIFY_PYTHON` to its interpreter path. Run `cargo test --locked --lib multiplex`. The verifier compares every active sample and timestamp in the decoded CSV and MF4 with the original raw stream read by python-can and decoded by cantools. The fixtures include alternating branches, an unknown selector, a short payload and a guarded extended mapping.
 
+## Trace history
+
+Run `cargo test --locked --lib trace` and `cargo test --locked --lib changed_bytes`. These cover one match followed by 10,000 unrelated frames, pause while recording, wraparound, changing filters, scoped comparisons, bounded storage with many IDs and egui navigation, pinning and raw copying.
+
 ## Triggered recording
 
 Run `cargo test --locked --lib incidents` for a 100 Hz heartbeat hidden after warm-up, a 200 ms outage, background traffic and exact 10 s before and 5 s after capture. With the Python interpreter configured above, independent readers compare all 2,980 frames, timestamps and the epoch. The suite also checks idle completion, rearming, overlap, threshold hysteresis, bus transitions, loss, bounded history and rotation, early stop and an unavailable destination. On hardware, check reported controller transitions and real adapter throughput during the pre-trigger write.

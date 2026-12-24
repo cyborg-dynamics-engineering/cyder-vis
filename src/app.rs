@@ -1,5 +1,6 @@
 mod about;
 mod titlebar;
+mod trace;
 mod triggers;
 
 use crate::{
@@ -21,7 +22,7 @@ use egui::{
     Button, Color32, Context, Frame, RichText, ScrollArea, Stroke, TextEdit, Ui, ViewportCommand,
     vec2,
 };
-use std::{fmt::Write, path::PathBuf, time::Duration};
+use std::{path::PathBuf, time::Duration};
 
 const ACCENT: Color32 = Color32::from_rgb(74, 211, 190);
 const BAR: Color32 = Color32::from_rgb(27, 35, 46);
@@ -322,7 +323,11 @@ impl App {
                     .inner_margin(egui::Margin::symmetric(16, 12)),
             )
             .show(ctx, |ui| {
-                self.live.table(ui, &mut self.engine);
+                if self.tab == Tab::Trace {
+                    self.trace.table.ui(ui, &mut self.engine);
+                } else {
+                    self.live.table(ui, &mut self.engine);
+                }
             });
     }
 
@@ -367,7 +372,6 @@ impl App {
                 if let Err(e) = self.engine.select_messages(selection) {
                     self.engine.error(e);
                 }
-                self.trace.cache = None;
             }
             self.picker = None;
         }
@@ -447,8 +451,7 @@ struct Trace {
     files: Vec<PathBuf>,
     filter: String,
     applied: String,
-    text: String,
-    cache: Option<(u64, u64, u64, i128)>,
+    table: trace::Table,
 }
 
 impl Trace {
@@ -461,42 +464,7 @@ impl Trace {
             files: Vec::new(),
             filter: String::new(),
             applied: String::new(),
-            text: String::new(),
-            cache: None,
-        }
-    }
-    fn update_text(&mut self, engine: &Engine) {
-        let origin = engine.timeline.origin();
-        let key = (
-            engine.generation,
-            engine.dbc_generation,
-            engine.received,
-            origin.offset_us,
-        );
-        if self.cache == Some(key) {
-            return;
-        }
-        self.cache = Some(key);
-        self.text.clear();
-        for frame in &engine.history {
-            if engine.trace_filter.matches(frame, engine.interface()) {
-                let _ = writeln!(self.text, "{}", crate::format_can_frame(frame, origin));
-                if let Some(active) = engine.parser.signals(frame) {
-                    if let Some(warning) = active.branch.warning() {
-                        let _ = writeln!(self.text, "  {warning}");
-                    }
-                    let m = active.message;
-                    for (_, signal) in active.iter() {
-                        let _ = writeln!(
-                            self.text,
-                            "  {} → {} {}",
-                            signal.name,
-                            engine.parser.formatted(m, signal, frame.data()),
-                            signal.unit
-                        );
-                    }
-                }
-            }
+            table: trace::Table::new(),
         }
     }
     fn ui(&mut self, ui: &mut Ui, engine: &mut Engine) {
@@ -553,7 +521,6 @@ impl Trace {
                         match engine.filter_trace(&self.filter) {
                             Ok(()) => {
                                 self.applied = self.filter.clone();
-                                self.cache = None;
                             }
                             Err(e) => engine.error(e),
                         }
@@ -636,24 +603,6 @@ impl Trace {
                         .on_hover_text(path);
                 }
                 triggers::ui(ui, engine, &mut self.triggers, &self.directory);
-                self.update_text(engine);
-                ui.separator();
-                if self.text.is_empty() {
-                    ui.weak("No frames match the current trace.");
-                } else {
-                    ScrollArea::both()
-                        .id_salt("trace frames")
-                        .auto_shrink([false, false])
-                        .max_height(ui.available_height().clamp(130., 900.))
-                        .stick_to_bottom(true)
-                        .show(ui, |ui| {
-                            ui.add(
-                                egui::Label::new(RichText::new(&self.text).monospace())
-                                    .selectable(true)
-                                    .extend(),
-                            );
-                        });
-                }
             });
     }
 }
