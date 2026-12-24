@@ -1,6 +1,7 @@
 mod adapter_discovery;
 mod can_io;
 mod can_parser;
+mod databases;
 mod dbc_filter;
 mod dbc_tool;
 mod dbc_transmit;

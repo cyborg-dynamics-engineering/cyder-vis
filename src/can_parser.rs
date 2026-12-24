@@ -17,6 +17,7 @@ pub fn read_dbc(path: &Path) -> std::io::Result<String> {
 
 #[derive(Debug)]
 pub enum Error {
+    Ambiguous(String),
     Io(std::io::Error),
     CanDbc(DbcError),
 }
@@ -30,6 +31,7 @@ impl From<std::io::Error> for Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Ambiguous(e) => write!(f, "{e}"),
             Self::Io(e) => write!(f, "{e}"),
             Self::CanDbc(e) => write!(f, "Invalid DBC file: {e}"),
         }
@@ -157,19 +159,31 @@ impl CanParser {
         let dbc = Dbc::try_from(text.as_str()).map_err(Error::CanDbc)?;
         use sha2::{Digest, Sha256};
         use std::fmt::Write;
-        self.digest.clear();
+        let mut digest = String::new();
         for byte in Sha256::digest(text.replace("\r\n", "\n").as_bytes()) {
-            write!(self.digest, "{byte:02x}").unwrap();
+            write!(digest, "{byte:02x}").unwrap();
         }
+        *self = Self::from_database(dbc, digest)?;
+        Ok(())
+    }
+
+    pub fn from_database(dbc: Dbc, digest: String) -> Result<Self, Error> {
         let mut index = HashMap::new();
         for (i, m) in dbc.messages.iter().enumerate() {
-            index
-                .entry(m.id.raw())
-                .or_insert_with(|| (i, Layout::inspect(&dbc, m)));
+            if let Some((previous, _)) = index.insert(m.id.raw(), (i, Layout::inspect(&dbc, m))) {
+                return Err(Error::Ambiguous(format!(
+                    "Duplicate {} in {} and {}. Resolve this ID in the source DBC.",
+                    crate::databases::label(m.id.raw()),
+                    dbc.messages[previous].name,
+                    m.name
+                )));
+            }
         }
-        self.index = Arc::new(index);
-        self.dbc = Some(Arc::new(dbc));
-        Ok(())
+        Ok(Self {
+            digest,
+            index: Arc::new(index),
+            dbc: Some(Arc::new(dbc)),
+        })
     }
 
     pub fn signals(&self, frame: &CanFrame) -> Option<SignalSet<'_>> {

@@ -29,6 +29,21 @@ pub struct Viewer {
 }
 
 impl Viewer {
+    pub fn use_map(
+        &mut self,
+        ctx: &Context,
+        parser: crate::can_parser::CanParser,
+        label: String,
+    ) -> Result<(), String> {
+        self.open(ctx);
+        let mut guard = self.state.lock();
+        let browser = guard.as_mut().unwrap();
+        if browser.locked() {
+            return Err("Finish the current viewer operation first.".into());
+        }
+        browser.start(Command::Map(parser, label));
+        Ok(())
+    }
     pub fn busy(&self) -> bool {
         self.state.lock().as_ref().is_some_and(Browser::locked)
     }

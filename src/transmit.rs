@@ -307,6 +307,7 @@ impl Transmit {
                     row.stop(engine);
                     row.obsolete = true;
                 }
+                row.scheduled = None;
             }
         }
         // Only a deliberate Send can arm a row. Names can be reused, and a

@@ -29,6 +29,7 @@ impl Scope {
 }
 
 pub struct Session {
+    revision: u32,
     recorder: Recorder,
     log: File,
     scope: Scope,
@@ -57,6 +58,7 @@ impl Session {
         let log = File::create_new(log_path(&recorder.paths[0]))
             .map_err(|e| format!("Cannot create capture summary: {e}"))?;
         let mut session = Self {
+            revision: 0,
             recorder,
             log,
             scope,
@@ -75,7 +77,7 @@ impl Session {
             .filter_map(|p| p.file_name()?.to_str())
             .collect();
         let event = json!({"event":"start","version":1,"scope":scope.label(),"interface":interface,
-            "files":files,"epoch_ns":session.recorder.origin.epoch_ns,
+            "files":files,"map":0,"database":session.recorder.parser.digest,"epoch_ns":session.recorder.origin.epoch_ns,
             "offset_us":session.recorder.origin.offset_us});
         session.log(event)?;
         session.selection(selection, trace)?;
@@ -101,6 +103,16 @@ impl Session {
         writeln!(self.log, "{event}")
             .and_then(|_| self.log.flush())
             .map_err(|e| format!("Capture summary write failed: {e}"))
+    }
+
+    pub fn database(&mut self, parser: &crate::can_parser::CanParser) -> Result<(), String> {
+        self.log(json!({"event":"database","map":self.revision+1,"database":parser.digest,"previous":self.recorder.parser.digest}))?;
+        self.revision += 1;
+        if let Some(file) = &mut self.recorder.mf4 {
+            file.version_boundary();
+        }
+        self.recorder.parser = parser.clone();
+        Ok(())
     }
 
     pub fn selection(&mut self, selection: &Selection, trace: &str) -> Result<(), String> {
