@@ -2,7 +2,7 @@
 //! at most one bounded deflate block are decoded. See ASAM MDF 4.1 block layouts.
 use super::{candump_value, with_unit};
 use crate::can_parser::CanParser;
-use crosscan::can::CanFrame;
+use crate::frame::CanFrame;
 use flate2::read::ZlibDecoder;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -988,7 +988,7 @@ impl Group {
         let frame = if remote {
             CanFrame::new_remote(id, dlc.min(8) as usize, extended)
         } else if error {
-            CanFrame::new_error(id)
+            CanFrame::error(id, payload)
         } else if extended {
             CanFrame::new_eff(id, payload)
         } else {

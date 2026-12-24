@@ -1,5 +1,8 @@
 //! Adapter for the versioned, multi-client win-can-utils service.
-use crate::timestamps::Clock;
+use crate::{
+    health::{Metrics, Monitor},
+    timestamps::Clock,
+};
 use crosscan::{CanInterface, can::CanFrame, protocol::*, service::ServiceClient};
 use std::io;
 
@@ -7,9 +10,41 @@ pub struct ServiceCan {
     client: ServiceClient,
     hardware_clock: Clock,
     hardware_status: i32,
+    monitor: Option<Monitor>,
 }
 
 impl ServiceCan {
+    fn metrics(status: &Status) -> Metrics {
+        Metrics {
+            bus: match status.bus_state {
+                BusState::Unknown => None,
+                BusState::ErrorActive => Some("error-active"),
+                BusState::ErrorWarning => Some("error-warning"),
+                BusState::ErrorPassive => Some("error-passive"),
+                BusState::BusOff => Some("bus-off"),
+                BusState::Stopped => Some("stopped"),
+            },
+            rx_errors: status.hardware_rx_error_counter,
+            tx_errors: status.hardware_tx_error_counter,
+            ..Default::default()
+        }
+    }
+
+    pub fn metrics_snapshot(&self) -> Metrics {
+        let mut reading = self
+            .monitor
+            .as_ref()
+            .map(Monitor::latest)
+            .unwrap_or_default();
+        reading.local_drops = Some(self.client.local_drops());
+        reading
+    }
+
+    pub fn received(&self, frame: CanFrame) -> crate::frame::CanFrame {
+        // The service v1 protocol only supplies an error mask.
+        frame.into()
+    }
+
     /// 0 hidden (unsupported/unknown), 1 disabled, 2 waiting, 3 active, 4 fallback.
     pub fn hardware_timestamp_status(&self) -> i32 {
         self.hardware_status
@@ -33,9 +68,17 @@ impl ServiceCan {
 impl CanInterface for ServiceCan {
     async fn open(name: &str) -> io::Result<Self> {
         Ok(Self {
-            client: ServiceClient::connect(name, Subscription::default()).await?,
+            client: ServiceClient::connect(
+                name,
+                Subscription {
+                    error_mask: 0x1fff_ffff,
+                    ..Subscription::default()
+                },
+            )
+            .await?,
             hardware_clock: Clock::default(),
             hardware_status: 0,
+            monitor: None,
         })
     }
 
@@ -43,6 +86,28 @@ impl CanInterface for ServiceCan {
         match self.client.request(Command::Status).await? {
             Reply::Status { status } if status.state == InterfaceState::Up => {
                 self.hardware_status = Self::status_from_capability(&status);
+                let id = self.client.client_id;
+                let control = self.client.control();
+                self.monitor = Some(Monitor::start(Self::metrics(&status), move || {
+                    let control = control.clone();
+                    async move {
+                        let (status, clients) = tokio::join!(
+                            control.request(Command::Status),
+                            control.request(Command::Clients)
+                        );
+                        let mut metrics = match status {
+                            Ok(Reply::Status { status }) => Self::metrics(&status),
+                            _ => Metrics::default(),
+                        };
+                        if let Ok(Reply::Clients { clients }) = clients {
+                            metrics.service_drops = clients
+                                .iter()
+                                .find(|c| c.client_id == id)
+                                .map(|c| c.dropped);
+                        }
+                        metrics
+                    }
+                }));
                 Ok(Some(status.bitrate))
             }
             Reply::Status { status } => Err(io::Error::new(
@@ -153,6 +218,7 @@ mod tests {
                 let reply = match request.command {
                     Command::Hello { subscription } => {
                         assert!(subscription.receive);
+                        assert_eq!(subscription.error_mask, 0x1fff_ffff);
                         Reply::Hello {
                             client_id: 1,
                             status: status.clone(),

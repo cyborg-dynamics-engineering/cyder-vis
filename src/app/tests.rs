@@ -1,7 +1,7 @@
 use super::*;
 use crate::engine::Sample;
+use crate::frame::CanFrame;
 use crate::popup::testing::{button_pos, child_frame, pointer_input, press};
-use crosscan::can::CanFrame;
 use egui::{Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape};
 
 struct Desktop {

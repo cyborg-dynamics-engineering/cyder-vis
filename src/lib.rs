@@ -5,12 +5,16 @@ mod dbc_filter;
 mod dbc_tool;
 mod dbc_transmit;
 mod deadline_timer;
+mod frame;
 mod frequency;
+mod health;
 mod interface_manager;
 mod interface_registry;
 mod recording;
 #[cfg(windows)]
 mod service_can;
+#[cfg(target_os = "linux")]
+mod socket_can;
 mod system_tools;
 mod timestamps;
 mod trace_filter;
@@ -37,14 +41,16 @@ fn can_frame_bits(frame: &CanFrame) -> usize {
 }
 
 /// Converts a CanFrame into a String representation
-fn format_can_frame(frame: &CanFrame, origin: timestamps::Origin) -> String {
+fn format_can_frame(frame: &frame::CanFrame, origin: timestamps::Origin) -> String {
     let mut frame_string = String::new();
 
     let us = frame.timestamp().unwrap_or_default();
     frame_string.push_str(&timestamps::format_seconds(origin.timestamp_us(us)));
     frame_string.push_str("  ");
 
-    if frame.is_extended() {
+    if frame.is_error() {
+        frame_string.push_str(&format!("ERR {:08X}   ", frame.id()));
+    } else if frame.is_extended() {
         frame_string.push_str(&format!("{:08X}   ", frame.id()));
     } else {
         frame_string.push_str(&format!("{:03X}   ", frame.id()));

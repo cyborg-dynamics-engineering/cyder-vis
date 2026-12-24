@@ -1,5 +1,7 @@
 //! The transport owns all timing and recording. The UI takes only the latest
 //! sample per ID, a short trace, and samples for explicitly selected plots.
+use crate::frame::CanFrame;
+use crate::health::{Health, Metrics};
 use crate::{
     can_frame_bits,
     can_io::{CanIo, Command, Event},
@@ -13,7 +15,7 @@ use crate::{
     timestamps::{Clock, Epoch, Timeline},
     trace_filter::TraceFilter,
 };
-use crosscan::{CanInterface, can::CanFrame};
+use crosscan::CanInterface;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
@@ -30,7 +32,7 @@ use tokio::{
 pub struct Id(pub u32, pub bool);
 
 impl Id {
-    pub fn of(f: &CanFrame) -> Self {
+    pub fn of(f: &crosscan::can::CanFrame) -> Self {
         Self(f.id(), f.is_extended())
     }
     pub fn text(self, hex: bool) -> String {
@@ -70,6 +72,8 @@ struct Capture {
     dbc_filter: DbcFilter,
     recorder: Option<Session>,
     failure: Option<String>,
+    health: Health,
+    incomplete: Option<String>,
 }
 
 impl Capture {
@@ -80,27 +84,52 @@ impl Capture {
             interface,
             self.dbc_filter.selection(),
             &self.trace_expression,
+            self.health,
         )?);
+        self.incomplete = None;
         Ok(())
+    }
+
+    fn fail(&mut self, kind: &'static str, cause: String) {
+        if let Some(session) = self.recorder.take() {
+            let message = session.interrupt(kind, cause);
+            self.failure = Some(message.clone());
+            self.incomplete = Some(message);
+        }
+    }
+
+    fn update_health(&mut self, metrics: Metrics) {
+        if metrics == self.health.latest {
+            return;
+        }
+        self.health.update(metrics);
+        if let Some(session) = self.recorder.as_mut() {
+            match session.health(self.health) {
+                Ok(Some(warning)) => self.incomplete = Some(warning),
+                Ok(None) => {}
+                Err(e) => self.fail("write_failure", e),
+            }
+        }
     }
 
     fn selection_changed(&mut self) {
         if let Some(active) = self.recorder.as_mut()
             && let Err(e) = active.selection(self.dbc_filter.selection(), &self.trace_expression)
         {
-            self.recorder.take();
-            self.failure = Some(format!("Recording stopped: {e}"));
+            self.fail("write_failure", e);
         }
     }
 
     fn receive(&mut self, interface: &str, frame: CanFrame) {
         self.bits += can_frame_bits(&frame);
+        if frame.is_error() {
+            self.health.errors += 1;
+        }
         let visible = self.dbc_filter.matches(&frame);
         if let Some(active) = self.recorder.as_mut()
             && let Err(e) = active.receive(&frame, interface, visible, &self.trace_filter)
         {
-            self.recorder.take();
-            self.failure = Some(format!("Recording stopped: {e}"));
+            self.fail("write_failure", e);
         }
         if !visible {
             return;
@@ -162,6 +191,8 @@ pub struct Engine {
     pub load: Option<f64>,
     pub recording: bool,
     pub recording_scope: Scope,
+    pub health: Health,
+    pub incomplete: Option<String>,
     pub display_paused: bool,
     pub errors: VecDeque<String>,
     pub generation: u64,
@@ -199,6 +230,8 @@ impl Engine {
             load: None,
             recording: false,
             recording_scope: Scope::default(),
+            health: Health::default(),
+            incomplete: None,
             display_paused: false,
             errors: VecDeque::new(),
             generation: 0,
@@ -237,6 +270,8 @@ impl Engine {
             self.interface = name.to_owned();
         }
         let (commands, receiver) = mpsc::unbounded_channel();
+        self.health = Health::default();
+        self.capture.lock().unwrap().health = self.health;
         let (stops, control) = mpsc::unbounded_channel();
         self.last_meter = Instant::now();
         let task = self.runtime.spawn(run_bus(
@@ -271,6 +306,10 @@ impl Engine {
                 }
             });
             if let Err(e) = result {
+                self.capture
+                    .lock()
+                    .unwrap()
+                    .fail("premature_end", e.clone());
                 self.error(e);
             }
             if let Err(e) = self.stop_recording() {
@@ -336,6 +375,8 @@ impl Engine {
         self.hardware = state.hardware;
         self.bitrate = state.bitrate;
         self.recording = state.recorder.is_some();
+        self.health = state.health;
+        self.incomplete.clone_from(&state.incomplete);
         if let Some(e) = state.failure.take() {
             self.errors.push_back(e);
         }
@@ -472,14 +513,19 @@ impl Engine {
             .unwrap()
             .start(recorder, self.recording_scope, &self.interface)?;
         self.timeline = timeline;
+        self.incomplete = None;
         self.recording = true;
         Ok(paths)
     }
     pub fn stop_recording(&mut self) -> Result<(), String> {
         self.recording = false;
-        let recorder = self.capture.lock().unwrap().recorder.take();
-        if let Some(recorder) = recorder {
-            recorder.finish()?;
+        let mut state = self.capture.lock().unwrap();
+        if let Some(recorder) = state.recorder.take()
+            && let Err(error) = recorder.finish(state.health)
+        {
+            state.incomplete = Some(error.clone());
+            self.incomplete = Some(error.clone());
+            return Err(error);
         }
         Ok(())
     }
@@ -501,7 +547,7 @@ async fn run_bus(
     #[cfg(windows)]
     use crate::service_can::ServiceCan as Socket;
     #[cfg(target_os = "linux")]
-    use crosscan::lin_can::LinuxCan as Socket;
+    use crate::socket_can::LinuxCan as Socket;
 
     let mut socket = Socket::open(&interface)
         .await
@@ -514,6 +560,7 @@ async fn run_bus(
     {
         let mut state = capture.lock().unwrap();
         state.bitrate = bitrate;
+        state.update_health(socket.metrics_snapshot());
         #[cfg(windows)]
         {
             state.hardware = socket.hardware_timestamp_status();
@@ -524,6 +571,7 @@ async fn run_bus(
     loop {
         let event = io.next(&mut socket).await;
         let mut state = capture.lock().unwrap();
+        state.update_health(socket.metrics_snapshot());
         match event {
             Event::Closed => return Ok(()),
             Event::Sent(frame) => state.bits += can_frame_bits(&frame),
@@ -532,13 +580,12 @@ async fn run_bus(
                 if let Some(r) = state.recorder.as_mut()
                     && let Err(e) = r.flush_if_due()
                 {
-                    state.recorder.take();
-                    state.failure = Some(format!("Recording stopped: {e}"));
+                    state.fail("write_failure", e);
                 }
             }
             Event::Received(result) => {
-                let mut frame =
-                    result.map_err(|e| format!("Receive on {interface} failed: {e}"))?;
+                let mut frame = socket
+                    .received(result.map_err(|e| format!("Receive on {interface} failed: {e}"))?);
                 #[cfg(windows)]
                 {
                     state.hardware = socket.hardware_timestamp_status();
