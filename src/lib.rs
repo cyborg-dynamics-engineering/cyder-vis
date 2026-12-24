@@ -10,6 +10,7 @@ mod frame;
 mod frequency;
 mod health;
 mod history;
+mod imu;
 mod incident;
 mod interface_manager;
 mod interface_registry;

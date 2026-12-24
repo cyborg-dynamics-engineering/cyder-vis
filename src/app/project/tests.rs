@@ -2,6 +2,27 @@ use super::*;
 use crate::engine::MOCK_IO;
 
 #[test]
+fn imu_example_opens_passively_and_requires_the_known_database() {
+    let ctx = Context::default();
+    let mut app = App::new(&ctx).unwrap();
+    MOCK_IO.set(Some((0, 0)));
+    app.open_project(&ctx, "examples/imu.cydervis".into(), None)
+        .unwrap();
+    assert!(app.tab == Tab::Imu && app.project.imu.is_some());
+    assert!(app.engine.inspection().unwrap().values.is_empty());
+    assert!(
+        app.engine
+            .request_imu(crate::imu::Read::Product, 0)
+            .is_err()
+    );
+    app.engine
+        .load_dbc(Some("tests/timeline.dbc".into()))
+        .unwrap();
+    assert!(app.engine.inspection().is_none());
+    assert_eq!(MOCK_IO.replace(None), Some((0, 0)));
+}
+
+#[test]
 fn project_database_assignments_resolutions_and_changed_source() {
     use crate::databases::Draft;
     let dir = tempfile::tempdir().unwrap();

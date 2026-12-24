@@ -1,5 +1,6 @@
 mod about;
 mod databases;
+mod imu;
 mod project;
 mod titlebar;
 mod trace;
@@ -89,6 +90,7 @@ fn theme(ctx: &Context) {
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Tab {
+    Imu,
     Interface,
     Plot,
     Transmit,
@@ -131,6 +133,7 @@ fn tab_button(ui: &mut Ui, label: &str, selected: bool, width: f32) -> bool {
 }
 
 struct App {
+    imu_armed: Option<u64>,
     mapping: databases::Editor,
     project: project::State,
     engine: Engine,
@@ -169,6 +172,7 @@ impl App {
         Ok(Self {
             engine: Engine::new()?,
             project: Default::default(),
+            imu_armed: None,
             mapping: Default::default(),
             about: about::About::default(),
             updates: Updates::default(),
@@ -322,12 +326,18 @@ impl App {
                             self.tab = tab;
                         }
                     }
+                    if self.project.imu.is_some()
+                        && tab_button(ui, "IMU", self.tab == Tab::Imu, 60.)
+                    {
+                        self.tab = Tab::Imu;
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         self.tx.controls(ui, &mut self.engine);
                     });
                 });
                 ui.add_space(4.);
                 match self.tab {
+                    Tab::Imu => self.imu_panel(ui),
                     Tab::Interface => self.interfaces.ui(ui, &mut self.engine),
                     Tab::Plot => {
                         self.live.plot(ui, &mut self.engine);
@@ -459,6 +469,13 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.updates.tick(ctx);
         self.engine.tick();
+        if self.engine.tx_stopping()
+            || self.engine.connected().is_none()
+            || self.imu_armed != Some(self.engine.generation)
+            || self.tab != Tab::Imu
+        {
+            self.imu_armed = None;
+        }
         self.interfaces
             .tick(ctx, &mut self.engine, self.tab == Tab::Interface);
         self.tx.tick(&mut self.engine);
