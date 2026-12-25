@@ -34,6 +34,12 @@ CyderVis keeps local files under `%APPDATA%\CyderVis` on Windows and `$XDG_DATA_
 
 The recording folder and project destinations are chosen separately. Back up your own data before moving or removing any files.
 
+### Linux dock icon
+
+Wayland matches the main window and tool windows to `cydervis.desktop`. When no launcher is installed, opening the desktop app saves the logo as `cydervis/icon.png` and an unlisted entry as `applications/cydervis.desktop` under `$XDG_DATA_HOME` (usually `~/.local/share`). The entry points to the current executable. The command-line recorder and comparison tools leave desktop settings alone.
+
+If you maintain your own launcher, name it `cydervis.desktop` and check its `Icon` path. When removing a portable copy, you can remove the generated entry marked `X-CyderVis-Generated=true` and the saved icon.
+
 ## Get help
 
 Choose **Report an issue** in the title bar or main menu. Send the smallest reproducible example, the affected feature and the expected result. Check logs, DBCs, projects and screenshots for identifying details before sharing. See [support](https://github.com/cyborg-dynamics-engineering/cyder-vis/blob/main/SUPPORT.md) for what to include and [security reporting](https://github.com/cyborg-dynamics-engineering/cyder-vis/blob/main/SECURITY.md) for a private report.

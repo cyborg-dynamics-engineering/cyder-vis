@@ -4,6 +4,8 @@ mod dual;
 mod example;
 mod imu;
 mod install;
+#[cfg(target_os = "linux")]
+mod linux_icon;
 mod project;
 mod start;
 pub(crate) use project::{RecordingProfile, recording_profile};
@@ -54,6 +56,10 @@ fn launch(document: Option<Document>) -> eframe::Result {
     // Mesa may wait indefinitely for a frame callback from a covered Wayland
     // surface. As in JacaPlan, child windows inherit this renderer setting.
     let wayland = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
+    #[cfg(target_os = "linux")]
+    if wayland && let Err(error) = linux_icon::register() {
+        eprintln!("Could not register the CyderVis dock icon. {error}");
+    }
     let options = eframe::NativeOptions {
         viewport: titlebar::viewport(
             popup::viewport([1280., 800.], [760., 560.]).with_title("CyderVis"),
