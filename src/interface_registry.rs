@@ -154,20 +154,25 @@ async fn monitor(name: &str, snapshot: Snapshot) {
 #[cfg(target_os = "linux")]
 async fn monitor(name: &str, snapshot: Snapshot) {
     use crate::socket_can::LinuxCan;
-    let mut socket = match LinuxCan::open(name).await {
-        Ok(socket) => socket,
-        Err(e) => {
-            snapshot.lock().unwrap().insert(
-                name.into(),
-                RunningInterface {
-                    name: name.into(),
-                    driver: "socketcan".into(),
-                    state: "unavailable".into(),
-                    error: e.to_string(),
-                    ..Default::default()
-                },
-            );
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    // Keep a single status in the list between retries. Ending this task
+    // removes the row until the next discovery scan.
+    let mut socket = loop {
+        let error = match LinuxCan::open(name).await {
+            Ok(socket) => break socket,
+            Err(e) => e,
+        };
+        snapshot.lock().unwrap().insert(
+            name.into(),
+            RunningInterface {
+                name: name.into(),
+                driver: "socketcan".into(),
+                state: "unavailable".into(),
+                error: error.to_string(),
+                ..Default::default()
+            },
+        );
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        if !running_names().iter().any(|candidate| candidate == name) {
             return;
         }
     };

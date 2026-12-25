@@ -2,6 +2,7 @@ mod about;
 mod databases;
 mod dual;
 mod imu;
+mod install;
 mod project;
 pub(crate) use project::{RecordingProfile, recording_profile};
 mod titlebar;
@@ -51,6 +52,7 @@ pub fn run() -> eframe::Result {
             titlebar::install(cc);
             let app = App {
                 updates: Updates::local(),
+                tools_prompt: crate::system_tools::InstallPrompt::detect(),
                 ..App::new(&cc.egui_ctx)?
             };
             #[cfg(target_os = "linux")]
@@ -64,6 +66,15 @@ pub fn run() -> eframe::Result {
 }
 
 fn theme(ctx: &Context) {
+    // Hack ships with egui and supplies arrows missing from the regular UI fonts.
+    let mut fonts = egui::FontDefinitions::default();
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .push("Hack".into());
+    ctx.set_fonts(fonts);
+
     ctx.set_theme(egui::Theme::Dark);
     ctx.style_mut(|style| {
         style.spacing.item_spacing = vec2(9., 6.);
@@ -153,6 +164,8 @@ struct App {
     picker: Option<MessagePicker>,
     tab: Tab,
     error_dialog: Confirm,
+    tools_prompt: Option<crate::system_tools::InstallPrompt>,
+    tools_dialog: Confirm,
     confirm_exit: Option<Confirm>,
     #[cfg(target_os = "linux")]
     _clipboard: Option<popup::clipboard::Listener>,
@@ -193,6 +206,8 @@ impl App {
             picker: None,
             tab: Tab::Interface,
             error_dialog: Confirm::default(),
+            tools_prompt: None,
+            tools_dialog: Confirm::default(),
             confirm_exit: None,
             #[cfg(target_os = "linux")]
             _clipboard: None,
@@ -459,6 +474,14 @@ impl App {
                 }
             }
             self.picker = None;
+        }
+        if let Some(prompt) = &self.tools_prompt
+            && let Some(proceed) = install::show(ctx, &mut self.tools_dialog, prompt)
+        {
+            if proceed && let Err(error) = prompt.open(ctx) {
+                self.engine.error(error);
+            }
+            self.tools_prompt = None;
         }
         if let Some(message) = self.engine.errors.front()
             && self

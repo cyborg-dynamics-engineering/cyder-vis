@@ -12,7 +12,7 @@ use socketcan::{
     CanSocket, Socket, SocketOptions,
     nl::{self, CanState},
 };
-use std::{io, os::fd::AsRawFd};
+use std::{io, os::fd::AsRawFd, path::Path};
 use tokio::io::unix::AsyncFd;
 
 pub struct LinuxCan {
@@ -249,26 +249,54 @@ fn configuration(name: &str) -> io::Result<(u32, Option<Rates>, bool)> {
     let details = nl::CanInterface::open(name)?
         .details()
         .map_err(|e| io::Error::other(e.to_string()))?;
-    capabilities(details)
+    capabilities(details, Path::new("/sys/class/net"))
 }
 
-fn capabilities(details: nl::InterfaceDetails) -> io::Result<(u32, Option<Rates>, bool)> {
+// socketcan 3.5 only decodes MTUs of 16 and 72. Newer vcan links default
+// to CANXL_MTU. Verify the link identity before using its raw size from sysfs.
+fn link_mtu(details: &nl::InterfaceDetails, net: &Path) -> Option<usize> {
+    if let Some(mtu) = details.mtu {
+        return Some(mtu as usize);
+    }
+    let link = net.join(details.name.as_deref()?);
+    let read = |key: &str| {
+        std::fs::read_to_string(link.join(key))
+            .ok()?
+            .trim()
+            .parse::<usize>()
+            .ok()
+    };
+    if read("type")? != usize::from(libc::ARPHRD_CAN) || read("ifindex")? != details.index as usize
+    {
+        return None;
+    }
+    read("mtu")
+}
+
+fn capabilities(
+    details: nl::InterfaceDetails,
+    net: &Path,
+) -> io::Result<(u32, Option<Rates>, bool)> {
     if !details.is_up {
         return Err(io::Error::new(
             io::ErrorKind::NotConnected,
             "Interface is down",
         ));
     }
+    let mtu = link_mtu(&details, net);
     let can = details.can;
     let nominal = can.bit_timing.map_or(0, |t| t.bitrate);
-    match details.mtu {
-        Some(nl::Mtu::Standard) => Ok((nominal, None, false)),
-        Some(nl::Mtu::Fd) => {
+    match mtu {
+        Some(libc::CAN_MTU) => Ok((nominal, None, false)),
+        Some(libc::CANFD_MTU | libc::CANXL_MIN_MTU..=libc::CANXL_MAX_MTU) => {
             let rates = Rates {
                 nominal,
                 data: can.data_bit_timing.map_or(0, |t| t.bitrate),
             };
-            let writable = rates.known()
+            // On XL links subscribe only to classic and FD frames. FD writes
+            // still require an explicitly reported FD configuration.
+            let writable = details.mtu == Some(nl::Mtu::Fd)
+                && rates.known()
                 && can.ctrl_mode.is_some_and(|m| {
                     m.has_mode(nl::CanCtrlMode::Fd) && !m.has_mode(nl::CanCtrlMode::ListenOnly)
                 })
@@ -278,9 +306,13 @@ fn capabilities(details: nl::InterfaceDetails) -> io::Result<(u32, Option<Rates>
                 );
             Ok((nominal, Some(rates), writable))
         }
-        None => Err(io::Error::new(
+        Some(_) => Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "Cannot determine CAN MTU. Check the adapter configuration.",
+            "This interface uses an unsupported message size. Configure it for classic CAN or CAN FD.",
+        )),
+        None => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "CyderVis couldn’t read the supported message sizes. Restart the interface from Add interface…",
         )),
     }
 }
@@ -356,8 +388,43 @@ impl crate::can_io::Transport for LinuxCan {
 }
 
 #[test]
+fn virtual_can_with_an_xl_frame_size_accepts_classic_and_fd_reception() {
+    use std::fs;
+    let net = tempfile::tempdir().unwrap();
+    let device = net.path().join("vcan0");
+    fs::create_dir(&device).unwrap();
+    fs::write(device.join("type"), "280\n").unwrap();
+    fs::write(device.join("ifindex"), "4\n").unwrap();
+    let mut link = nl::InterfaceDetails::new(4);
+    link.name = Some("vcan0".into());
+    link.is_up = true;
+    let check = || capabilities(link.clone(), net.path());
+    assert!(
+        check()
+            .unwrap_err()
+            .to_string()
+            .contains("Restart the interface")
+    );
+    for mtu in [libc::CANXL_MIN_MTU, 2060] {
+        fs::write(device.join("mtu"), format!("{mtu}\n")).unwrap();
+        assert_eq!(check().unwrap(), (0, Some(Rates::default()), false));
+    }
+    for mtu in [73, libc::CANXL_MAX_MTU + 1] {
+        fs::write(device.join("mtu"), mtu.to_string()).unwrap();
+        assert_eq!(check().unwrap_err().kind(), io::ErrorKind::Unsupported);
+    }
+    fs::write(device.join("mtu"), "2060").unwrap();
+    fs::write(device.join("ifindex"), "5").unwrap();
+    assert!(check().is_err());
+    fs::write(device.join("ifindex"), "4").unwrap();
+    fs::write(device.join("type"), "1").unwrap();
+    assert!(check().is_err());
+}
+
+#[test]
 fn fd_requires_the_reported_mtu_mode_and_both_rates_for_transmit() {
     use nl::{CanBitTiming, CanCtrlMode, CanCtrlModes, InterfaceDetails, Mtu};
+    let capabilities = |link| capabilities(link, Path::new("/sys/class/net"));
     let mut link = InterfaceDetails::new(1);
     assert!(capabilities(link.clone()).is_err());
     link.is_up = true;

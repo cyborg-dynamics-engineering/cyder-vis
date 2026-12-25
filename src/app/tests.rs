@@ -5,6 +5,24 @@ use crate::popup::testing::{button_pos, child_frame, pointer_input, press};
 use egui::{Event, FullOutput, PointerButton, Pos2, RawInput, Rect, Shape};
 
 #[test]
+fn ui_symbols_render_in_both_font_families() {
+    let ctx = Context::default();
+    theme(&ctx);
+    let _ = ctx.run(RawInput::default(), |ctx| {
+        ctx.fonts(|fonts| {
+            for id in [
+                egui::FontId::proportional(14.),
+                egui::FontId::monospace(14.),
+            ] {
+                for ch in "←→Δµ°×−≤·•…–—’".chars() {
+                    assert!(fonts.has_glyph(&id, ch), "{id:?} is missing {ch}");
+                }
+            }
+        });
+    });
+}
+
+#[test]
 fn pair_switch_keeps_per_bus_display_and_single_bus_default() {
     let mut desk = Desktop::new();
     assert!(desk.app.other.is_none());
@@ -113,6 +131,49 @@ impl Desktop {
             }));
         engine.received = 1;
     }
+}
+
+#[test]
+fn install_dialog_draws_a_clickable_arrow_beside_the_command() {
+    use crate::system_tools::{APT_INSTALL_COMMAND, InstallPrompt};
+    let ctx = Context::default();
+    theme(&ctx);
+    ctx.set_embed_viewports(false);
+    ctx.style_mut(|style| {
+        style.interaction.tooltip_delay = 0.;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    let mut dialog = Confirm::default();
+    let root = ctx.run(RawInput::default(), |ctx| {
+        assert_eq!(
+            install::show(ctx, &mut dialog, &InstallPrompt::LinuxApt),
+            None
+        );
+    });
+    let id = egui::ViewportId::from_hash_of("install-can-tools");
+    let draw = |events| child_frame(&ctx, &root, id, events, false);
+    let frame = draw(vec![]);
+    let command = button_pos(&frame, APT_INSTALL_COMMAND);
+    let arrow = frame
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            Shape::Rect(rect) if rect.fill == ACCENT => Some(rect.rect),
+            _ => None,
+        })
+        .expect("terminal button");
+    assert!(arrow.left() > command.x && arrow.y_range().contains(command.y));
+    assert!(frame.shapes.iter().any(|s| matches!(&s.shape,
+        Shape::Path(path) if path.points.len() == 3 && path.points.iter().all(|p| arrow.contains(*p))
+    )));
+    draw(vec![Event::PointerMoved(arrow.center())]);
+    button_pos(&draw(vec![]), "Open in terminal");
+    draw(pointer_input(arrow.center(), true));
+    draw(pointer_input(arrow.center(), false));
+    assert_eq!(
+        install::show(&ctx, &mut dialog, &InstallPrompt::LinuxApt),
+        Some(true)
+    );
 }
 
 #[test]

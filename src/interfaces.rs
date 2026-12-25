@@ -93,10 +93,6 @@ impl Panel {
                 Ok(prefs) => self.preferences = prefs,
                 Err(error) => engine.error(error),
             }
-            let warning = crate::system_tools::can_utils_warning();
-            if !warning.is_empty() {
-                engine.error(warning);
-            }
         }
         let now = Instant::now();
         if self.next_poll.is_none_or(|next| now >= next) {
@@ -123,12 +119,17 @@ impl Panel {
                 }
             }
             if let Some((name, since)) = &self.starting {
-                if self
+                let state = self
                     .services
                     .iter()
-                    .any(|s| s.name == *name && s.state == "up")
-                {
+                    .find(|s| s.name == *name)
+                    .map(|s| s.state.as_str());
+                if state == Some("up") {
                     self.status = format!("{name} is running.");
+                    self.starting = None;
+                } else if state == Some("unavailable") && !self.manager.busy() {
+                    // The interface already has a specific explanation in the list.
+                    self.status.clear();
                     self.starting = None;
                 } else if !self.manager.busy() && since.elapsed() >= Duration::from_secs(15) {
                     self.status = format!(
@@ -315,14 +316,14 @@ impl Panel {
                             ui.end_row();
                         }
                     });
-                if active == 0 {
+                if active == 0 && !self.services.iter().any(|s| s.state == "unavailable") {
                     ui.add_space(8.);
                     ui.weak("Use Add interface… to start a CAN interface.");
                 }
                 for s in self.services.iter().filter(|s| s.state == "unavailable") {
                     ui.colored_label(
                         ui.visuals().warn_fg_color,
-                        format!("{} unavailable · {}", s.name, s.error),
+                        format!("Can’t use {}. {}", s.name, s.error),
                     );
                 }
             });
@@ -378,7 +379,17 @@ fn service_row(
     );
     ui.add_sized([width, 26.], Label::new(name).halign(Align::Min).truncate())
         .on_hover_text(description.trim());
-    if let Some(rates) = service.fd {
+    if service.driver == "socketcan" && service.name.starts_with("vcan") && service.bitrate == 0 {
+        let (mode, hint) = if service.fd.is_some() {
+            (
+                "Virtual CAN · FD receive only",
+                "Virtual CAN has no fixed bitrate. You can send and receive classic CAN messages and receive CAN FD messages.",
+            )
+        } else {
+            ("Virtual CAN · classic", "Virtual CAN has no fixed bitrate.")
+        };
+        ui.label(mode).on_hover_text(hint);
+    } else if let Some(rates) = service.fd {
         let label = if rates.known() {
             format!("FD {} / {} bit/s", rates.nominal, rates.data)
         } else {
@@ -539,6 +550,12 @@ mod tests {
                 fd: Some(Default::default()),
                 ..service("Virtual", "up")
             },
+            RunningInterface {
+                driver: "socketcan".into(),
+                bitrate: 0,
+                fd: Some(Default::default()),
+                ..service("vcan0", "up")
+            },
             service("Stopped", "down"),
             service("Failed", "faulted"),
             service("Removed", "disconnected"),
@@ -574,6 +591,7 @@ mod tests {
             "Classic · 500000 bit/s",
             "FD 500000 / 2000000 bit/s",
             "FD · rates unknown · RX only",
+            "Virtual CAN · FD receive only",
             "12.50%",
             "Connect",
             "Stop",
@@ -584,6 +602,6 @@ mod tests {
         for text in ["Stopped", "Failed", "Removed"] {
             assert!(!labels.contains(&text));
         }
-        assert_eq!(panel.services.len(), 6);
+        assert_eq!(panel.services.len(), 7);
     }
 }
