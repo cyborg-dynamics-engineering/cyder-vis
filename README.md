@@ -1,42 +1,92 @@
-# CyderVis
+<p align="center">
+  <img src="assets/icon.png" width="96" height="96" alt="CyderVis" />
+</p>
 
-CyderVis is a Rust desktop application for inspecting CAN buses on Windows and Linux. It receives and transmits classic CAN frames, decodes DBC signals, plots data, and records CSV or MF4. Linux SocketCAN also supports mixed CAN FD reception and armed one-shot FD transmission on compatible links. The DBC editor and MF4 viewer work offline on both platforms. See the [CAN FD capability matrix and bench procedure](docs/src/cydervis_user_guide.md#can-fd).
+<h1 align="center">CyderVis</h1>
 
-![CyderVis plotting simulated IMU data](docs/src/images/cydervis_plotting.png)
+<p align="center">
+  <strong>Open-source CAN dashboards, recording and diagnostics for Windows and Linux.</strong><br />
+  Plot live signals, capture a fault and inspect the frames around it.
+</p>
 
-## Build and run
+<p align="center">
+  <a href="#get-cydervis">Get CyderVis</a> ·
+  <a href="#first-dashboard">First dashboard</a> ·
+  <a href="docs/src/cydervis_user_guide.md">User guide</a> ·
+  <a href="CHANGELOG.md">Release notes</a> ·
+  <a href="https://github.com/cyborg-dynamics-engineering/cyder-vis/issues/new">Report an issue</a>
+</p>
 
-Install stable Rust and Git LFS. Windows builds use the MSVC toolchain with the C++ Build Tools and Windows SDK. Linux builds use a C toolchain, OpenGL and X11 or Wayland. Native Linux file dialogs use a desktop portal.
+<p align="center">
+  <a href="#for-developers"><img src="https://img.shields.io/badge/Rust-2024-99572e?logo=rust&amp;logoColor=white" alt="Rust 2024 edition" /></a>
+  <a href="examples/imu-dashboard.cydervis"><img src="https://img.shields.io/badge/sample-IMU%20dashboard-087f79" alt="Sample IMU dashboard" /></a>
+  <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-518516" alt="MIT OR Apache-2.0" /></a>
+</p>
+
+![CyderVis dashboard with simulated pitch and roll gauges, stacked motion charts, vertical acceleration, Gyro Z and a roll indicator.](docs/src/images/cydervis_dashboard.png)
+
+## First dashboard
+
+Keep [imu-dashboard.cydervis](examples/imu-dashboard.cydervis) and [imu.dbc](examples/imu.dbc) in the same folder. You can try the layout without a CAN adapter.
+
+1. While disconnected, choose **Main menu → Open project…**, select the dashboard and confirm **Open**.
+2. On **Attitude & angular velocity**, choose **Edit** and change **Time span** from 12 to 5 seconds. Pitch and roll share the upper scale. The three gyro signals use a separate scale below.
+3. Select **Done**, then right-click the **Receive** tab and choose **Split below** to see the source frames beneath the dashboard. Use **Main menu → Save project as…** to keep your own copy.
+
+The screenshot uses simulated traffic. Opening the project restores the layout offline with transmission disarmed. [Try it on a virtual CAN bus](docs/src/index.md#try-the-dashboard-on-linux) or [inspect a recorded IMU exchange](docs/src/cydervis_user_guide.md#inspecting-a-cyder-imu).
+
+## Get CyderVis
+
+Look for a portable build on [GitHub Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases). If the release predates dashboards, [build this checkout](#for-developers) to use the features shown here.
+
+| Platform | Portable filename ending | Live CAN |
+| --- | --- | --- |
+| [Windows](docs/src/getting_started_windows.md) | `windows-x86_64.exe` | Use a protocol v1 `canserver` for classic CAN. |
+| [Linux](docs/src/getting_started_linux.md) | `linux-x86_64` | Use SocketCAN for classic CAN, virtual buses and [CAN FD on compatible links](docs/src/cydervis_user_guide.md#can-fd). |
+
+The adjacent `.sig` files are detached signatures. Click the version number in CyderVis for [release notes and update controls](docs/src/cydervis_user_guide.md#updating-cydervis). Signed portable builds check at startup and daily. You choose when to install and restart.
+
+## Features
+
+- **[Dashboards](docs/src/cydervis_user_guide.md#dashboard)** — Arrange gauges, values, bars, indicators and charts on a grid. Overlay signals, stack axes and use the timeline to find a sample in **Trace**.
+- **[DBC tools](docs/src/cydervis_user_guide.md#using-several-databases)** — Edit signal definitions, resolve conflicting IDs by bus and [test a raw bit field](docs/src/cydervis_user_guide.md#investigating-a-raw-field) before saving it as a signal.
+- **[Two buses](docs/src/cydervis_user_guide.md#following-a-gateway-across-two-can-buses)** — Follow traffic on both sides of a gateway, monitor [missing heartbeats](docs/src/cydervis_user_guide.md#monitoring-message-timing) and record both channels in one MF4.
+- **[Recording](docs/src/cydervis_user_guide.md#recording-csv-or-mf4)** — Save raw frames or decoded values to CSV or MF4. Keep the seconds before and after a fault with [triggered recording](docs/src/cydervis_user_guide.md#triggered-recording).
+- **[Offline analysis](docs/src/cydervis_user_guide.md#viewing-a-saved-mf4-capture-or-candump-log)** — Open MF4 or candump logs without an adapter. Measure intervals, export a slice or [compare firmware runs](docs/src/cydervis_user_guide.md#comparing-firmware-runs).
+- **[Transmission](docs/src/cydervis_user_guide.md#transmitting-frames)** — Send raw or DBC messages once or cyclically. Choose the target explicitly in two-bus mode. CAN FD transmission requires a separately armed one-shot.
+
+> [!WARNING]
+> Transmitted frames can change how connected equipment behaves. Use a virtual interface or an isolated bench you have permission to operate. **Pause view** freezes the display while acquisition, recording and cyclic sends continue. Use **Stop All TX** to disarm sends. A write already in progress can still finish.
+
+## For developers
+
+Install [stable Rust](https://rustup.rs/), [Git LFS](https://git-lfs.com/) and the build tools for [Windows](docs/src/getting_started_windows.md#build-and-launch) or [Linux](docs/src/getting_started_linux.md#build-and-launch). Run these commands from the checkout containing [Cargo.toml](Cargo.toml) and the dashboard example.
 
 ```sh
 git lfs pull
 cargo run --release --locked
 ```
 
-For development, run `cargo run --locked` or `just run`. Build a standalone release with `cargo build --release --locked`. The executable is `target/release/cydervis.exe` on Windows or `target/release/cydervis` on Linux. Both icons are embedded.
+- **Desktop** — The [egui and eframe app](src/app.rs) uses Glow. Run `cargo run --locked` or `just run` for development. Set `CYDERVIS_TITLEBAR=system` to use the system window frame.
+- **Command line** — [Record on Linux without a display](docs/src/cydervis_user_guide.md#recording-on-linux-without-a-display) or [compare two captures](docs/src/cydervis_user_guide.md#comparing-firmware-runs) from a script.
+- **Contributing** — Read [CONTRIBUTING.md](CONTRIBUTING.md) for the source layout, checks and instructions for building the manual. See [validation](tests/README.md) and [signed desktop releases](docs/desktop-releases.md).
 
-For live traffic, see [Windows setup](docs/src/getting_started_windows.md) for win-can-utils or [Linux setup](docs/src/getting_started_linux.md) for SocketCAN. Open **Interface** to connect. Load a database in **DBC** while disconnected and select signal names in the receive table to plot them.
+## Support
 
-Read the [user guide](docs/src/cydervis_user_guide.md) or [published documentation](https://cyborg-dynamics-engineering.github.io/cyder-vis/). The [IMU database](examples/imu.dbc) and [MF4 captures](tests/mf4) provide examples.
+Read the [published manual](https://cyborg-dynamics-engineering.github.io/cyder-vis/) or use [GitHub Issues](https://github.com/cyborg-dynamics-engineering/cyder-vis/issues) for questions and bugs. **Report an issue** opens the issue form from the title bar or the main menu. Choose **? → Copy diagnostic information** to include your version and platform. Follow [SECURITY.md](SECURITY.md) for private vulnerability reports.
 
-## Title bar and updates
+## Measurement limits
 
-The title bar shows **Disconnected** or the active CAN interface. Open the three-line **Main menu** for **DBC settings** and **MF4 viewer**, use **Report an issue** to open the GitHub issue form, or select **?** for **About CyderVis**. Set `CYDERVIS_TITLEBAR=system` before launching to use the operating system's window frame.
+The [live timeline](docs/src/cydervis_user_guide.md#inspect-history) retains high and low samples in 10 ms intervals. Short changes can be hard to see. For a timing investigation, record raw frames, check the [capture summary](docs/src/cydervis_user_guide.md#bus-health-and-capture-integrity) for losses and verify which clock supplied the timestamps. Two interfaces can have independent clocks.
 
-Click the version number for [release notes and updates](docs/src/cydervis_user_guide.md#updating-cydervis). Signed portable builds check for stable releases at startup and daily. You choose when to install and restart. Local builds without a release key support manual checks. Set `CYDERVIS_MANAGED=1` to disable background checks and self-installation in managed deployments.
+## Disclaimer
 
-## Development
+**Do not rely on CyderVis as a safety interlock or emergency stop.** CAN transmissions can affect connected equipment. Verify the target bus, CAN ID and payload before sending. Independently check decoded signals, timestamps and capture completeness before making safety-critical decisions.
 
-- [Desktop application](src/app.rs) uses egui and eframe with the Glow renderer. The receive table draws visible rows, and plots retain a rolling 30 seconds.
-- [CAN engine](src/engine.rs) handles transport, timestamps, filtering and recording on a Tokio worker. The [scheduler](src/can_io.rs) handles cyclic transmission independently of UI refresh.
-- [DBC tools](src/dbc_tool.rs) edit raw or structured definitions. [Recording](src/recording.rs) includes a native MDF 4 writer and a paged background reader.
-- Run `cargo test --locked --all-targets`. See [validation](tests/README.md) for the optional independent MF4 checks. Build this repository's manual with `mdbook build docs`.
-- See [Preparing a signed desktop release](docs/desktop-releases.md) for the signing setup, release workflow and draft review.
+CyderVis is provided “as is”. To the extent permitted by applicable law and the [licence](#licence) you choose, the copyright holders and contributors disclaim warranties and liability for loss or damage arising from using CyderVis or relying on its outputs. This notice preserves any rights and remedies that cannot legally be excluded.
 
-## License and contributions
+## Licence
 
-CyderVis is available under the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option.
+CyderVis is available under your choice of the [MIT License](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE).
 
-See [Attribution](ATTRIBUTION.md) and [NOTICE](NOTICE) for third-party credits, [font licences](licenses/third-party/egui-default-fonts/) and the [desktop dependency inventory](licenses/desktop.json). These notices are also available offline in **About CyderVis**.
-
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache 2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+Third-party material retains its own terms. See [ATTRIBUTION.md](ATTRIBUTION.md) and [NOTICE](NOTICE). Select **?** to read the project, font and library licences offline.

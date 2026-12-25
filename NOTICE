@@ -2,7 +2,9 @@ CyderVis
 Copyright (c) Cyder Vis project contributors
 
 CyderVis includes third-party software and fonts with their own terms.
-See ATTRIBUTION.md and the licences in About CyderVis.
+See ATTRIBUTION.md for sources, licenses/desktop.json for desktop library
+notices and licenses/third-party/egui-default-fonts/ for the font licences.
+The desktop application also includes these notices in About CyderVis.
 
 Portions of the desktop code and tooling are adapted from JacaPlan.
 The following notice covers those portions.

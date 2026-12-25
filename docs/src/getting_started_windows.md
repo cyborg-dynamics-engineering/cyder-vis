@@ -16,7 +16,9 @@ You can copy the executable to another folder. The offline viewer and editor wor
 
 ## Connect a CAN adapter
 
-Install [win-can-utils](https://github.com/cyborg-dynamics-engineering/win-can-utils) with protocol v1, named devices and adapter listing support. Put `canserver.exe` on PATH or set `CYDERVIS_CANSERVER` to its full path before launching CyderVis.
+Use a [Cyder CAN Utils](https://github.com/cyborg-dynamics-engineering/cyder-can-utils) build with service protocol v1 and support for `--name`, `--device` and `--list-adapters`. Older win-can-utils builds may lack these options. Put `canserver.exe` on `PATH` or set `CYDERVIS_CANSERVER` to its full path before launching CyderVis.
+
+The Windows service supports live classic CAN. You can [inspect recorded CAN FD frames](cydervis_user_guide.md#can-fd) offline.
 
 1. On **Interface**, select **Add interface…**.
 2. Choose **gsusb**, **slcan** or **pcan**, select your adapter and set the bus bitrate.
