@@ -6,7 +6,7 @@ Start with the [offline dashboard](docs/src/index.md#open-your-first-dashboard),
 
 For ordinary bugs, search the [issue tracker](https://github.com/cyborg-dynamics-engineering/cyder-vis/issues). Open a [new issue](https://github.com/cyborg-dynamics-engineering/cyder-vis/issues/new) if you have a different problem. The **Report an issue** button opens the same form. For suspected vulnerabilities, use [private security reporting](SECURITY.md).
 
-Include the smallest steps that reproduce the problem, what you expected, what happened and whether it happens with **Try IMU example**. Paste **? → Copy diagnostic information** and tell us whether you used a portable executable, a managed installation or a source build.
+Include the smallest steps that reproduce the problem, what you expected, what happened and whether it happens with **Try dashboard example**. Paste **? → Copy diagnostic information** and tell us whether you used a portable executable, a managed installation or a source build.
 
 | Problem | Useful evidence |
 | --- | --- |

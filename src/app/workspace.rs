@@ -13,10 +13,9 @@ pub(super) enum Tab {
     Transmit,
     Dbc,
     Trace,
-    Imu,
 }
 
-const TABS: [Tab; 8] = [
+const TABS: [Tab; 7] = [
     Tab::Interface,
     Tab::Receive,
     Tab::Timing,
@@ -24,7 +23,6 @@ const TABS: [Tab; 8] = [
     Tab::Transmit,
     Tab::Dbc,
     Tab::Trace,
-    Tab::Imu,
 ];
 
 impl Tab {
@@ -37,7 +35,6 @@ impl Tab {
             Self::Transmit => "Transmit",
             Self::Dbc => "DBC",
             Self::Trace => "Trace",
-            Self::Imu => "IMU",
         }
     }
 }
@@ -51,18 +48,15 @@ pub(super) struct Split {
     pub active: Tab,
 }
 
-pub(super) fn validate(top: Tab, split: Option<&Split>, imu: bool) -> Result<(), String> {
-    let available = |tab: &Tab| *tab != Tab::Imu || imu;
-    if !available(&top)
-        || split.is_some_and(|s| {
-            !s.tabs.contains(&s.active)
-                || s.tabs.contains(&top)
-                || s.tabs
-                    .iter()
-                    .enumerate()
-                    .any(|(i, t)| !available(t) || s.tabs[..i].contains(t))
-        })
-    {
+pub(super) fn validate(top: Tab, split: Option<&Split>) -> Result<(), String> {
+    if split.is_some_and(|s| {
+        !s.tabs.contains(&s.active)
+            || s.tabs.contains(&top)
+            || s.tabs
+                .iter()
+                .enumerate()
+                .any(|(i, t)| s.tabs[..i].contains(t))
+    }) {
         return Err("Invalid tab groups in project.".into());
     }
     Ok(())
@@ -91,8 +85,7 @@ impl App {
     }
 
     fn upper_tabs(&self) -> impl Iterator<Item = Tab> + '_ {
-        TABS.into_iter()
-            .filter(|&t| (t != Tab::Imu || self.project.imu.is_some()) && !self.below(t))
+        TABS.into_iter().filter(|&t| !self.below(t))
     }
 
     fn move_tab(&mut self, tab: Tab, below: bool) {
@@ -392,7 +385,6 @@ impl App {
                     self.activate(Tab::Trace);
                 }
             }
-            Tab::Imu => self.imu_panel(ui),
             Tab::Transmit => self.tx.ui(ui, &mut self.engine),
             Tab::Dbc => self.dbc(ui),
             Tab::Trace => self.trace_pane(ui),

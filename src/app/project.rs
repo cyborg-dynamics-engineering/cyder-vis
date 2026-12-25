@@ -17,7 +17,6 @@ mod tests;
 
 #[derive(Default)]
 pub(super) struct State {
-    pub imu: Option<crate::imu::Profile>,
     path: Option<PathBuf>,
     warning: Option<String>,
     watches: BTreeMap<String, Selection>,
@@ -47,8 +46,6 @@ fn first_bus() -> u8 {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Project {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    imu: Option<crate::imu::Profile>,
     #[serde(default = "first_bus")]
     bus: u8,
     #[serde(default)]
@@ -104,6 +101,36 @@ fn resolve(base: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(base.join(value))
 }
 
+// Version 1 projects could point either pane at the retired device inspector.
+// Keep all other settings and tabs. A former top-level inspector opens Receive.
+fn migrate_legacy_tabs(value: &mut serde_json::Value) {
+    let Some(project) = value.as_object_mut() else {
+        return;
+    };
+    project.remove("imu");
+    let top = project.get("tab").is_some_and(|t| t == "Imu");
+    if top {
+        project.insert("tab".into(), "Receive".into());
+    }
+    let Some(split) = project.get_mut("split") else {
+        return;
+    };
+    let Some(tabs) = split.get_mut("tabs").and_then(|v| v.as_array_mut()) else {
+        return;
+    };
+    let original_len = tabs.len();
+    tabs.retain(|t| t != "Imu" && !(top && t == "Receive"));
+    if original_len != tabs.len() {
+        let Some(first) = tabs.first().cloned() else {
+            project.remove("split");
+            return;
+        };
+        if split["active"] == "Imu" || (top && split["active"] == "Receive") {
+            split["active"] = first;
+        }
+    }
+}
+
 fn read_project(path: &Path) -> Result<Project, String> {
     read_settings(path, false)
 }
@@ -120,14 +147,14 @@ fn read_settings(path: &Path, record_only: bool) -> Result<Project, String> {
     if value.get("version").and_then(|v| v.as_u64()) != Some(u64::from(VERSION)) {
         return Err("Unsupported project version. Open a CyderVis version 1 project.".into());
     }
+    migrate_legacy_tabs(&mut value);
     if record_only {
         value["templates"] = serde_json::json!([]);
-        value["imu"] = serde_json::Value::Null;
     }
     let p: Project =
         serde_json::from_value(value).map_err(|e| format!("Invalid project settings: {e}"))?;
     if !record_only {
-        workspace::validate(p.tab, p.split.as_ref(), p.imu.is_some())?;
+        workspace::validate(p.tab, p.split.as_ref())?;
     }
     p.triggers.validate_bounds()?;
     crate::trace_filter::TraceFilter::parse(&p.trace)?;
@@ -195,7 +222,6 @@ impl App {
             trace = rest.to_owned();
         }
         Ok(Project {
-            imu: self.project.imu.clone(),
             version: VERSION,
             dbc: links.next(),
             additional: links.collect(),
@@ -369,9 +395,6 @@ impl App {
         engine.set_epoch(p.epoch);
         engine.recording_scope = p.scope;
         engine.load_expectations(p.expectations)?;
-        if p.imu.is_some() && !changed {
-            engine.enable_imu();
-        }
         let mut trace = Trace::new();
         trace.directory.clone_from(&self.trace.directory);
         trace.filter.clone_from(&p.trace);
@@ -385,7 +408,6 @@ impl App {
         let live = Live::restore(&mut engine, p.layout, changed)?;
         let tx = Transmit::restore(&mut engine, p.templates, changed)?;
         self.engine.replace_offline(engine);
-        self.imu_armed = None;
         self.mapping = mapping;
         self.tx = tx;
         self.trace = trace;
@@ -393,7 +415,6 @@ impl App {
         self.tab = p.tab;
         self.dragging_tab = None;
         self.project = State {
-            imu: p.imu,
             path: Some(path),
             split: p.split,
             panel: p.panel,
@@ -439,7 +460,7 @@ impl App {
 
     pub(super) fn example_button(&mut self, ui: &mut Ui) -> bool {
         let clicked = ui
-            .button("Try IMU example")
+            .button("Try dashboard example")
             .on_hover_text("Open a simulated dashboard and trace offline. No CAN adapter needed.")
             .clicked();
         if clicked {

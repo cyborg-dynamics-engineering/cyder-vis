@@ -18,7 +18,6 @@
 - [Timing and bus health](timing.md)
 - [Transmit messages](transmit.md)
 - [CAN FD](can-fd.md)
-- [Inspect a Cyder IMU](imu.md)
 
 # Capture and analyse
 

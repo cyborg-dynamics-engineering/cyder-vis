@@ -10,7 +10,7 @@ cargo test --locked --all-targets
 cargo build --release --locked
 ```
 
-For a quick test of the built executable, use [the offline IMU example](../README.md#first-dashboard) and [record and compare synthetic traffic](../examples/README.md). Before packaging a version, check the [manual](../CONTRIBUTING.md#update-the-manual) and complete the [candidate checklist](../RELEASING.md#check-a-candidate).
+For a quick test of the built executable, use [the offline dashboard example](../README.md#first-dashboard) and [record and compare synthetic traffic](../examples/README.md). Before packaging a version, check the [manual](../CONTRIBUTING.md#update-the-manual) and complete the [candidate checklist](../RELEASING.md#check-a-candidate).
 
 The desktop tests drive egui with pointer and keyboard input without opening an OS window. They exercise the receive table, display formats, tab layout, live filters, DBC editing, MF4 paging, row copying and export dialogs. The examples also include a Rust DBC generator and a parser.
 
@@ -91,37 +91,21 @@ The active-receiver tests use mock service health replies, known queue-counter c
 4. On a virtual or isolated test bus, connect and verify receive, trace and recording. Check one-shot, cyclic cancellation, disconnect and reconnect with a second observer. Validate hardware timestamps with a supported adapter.
 5. On Windows, verify gsusb, SLCAN and PCAN discovery and nickname persistence. On Linux, check SocketCAN and virtual CAN setup with an active polkit agent.
 
-
-
 ### Candump interchange
 
 Run `cargo test --lib candump` with the MF4 verification environment enabled. The tests cover mixed channels, equal times, filtering, range boundaries, invalid lines and atomic conversion failure. `verify_interchange.py` checks log messages and exported rows with python-can and Python CSV, then reads the wide counters from decoded MF4 with asammdf.
-
-
 
 ### Database assignments
 
 Run `cargo test --lib -- map_ project_database`. The tests use the example IMU and a generated battery file, conflicting definitions, per-bus choices, project relocation and a numbered stream across an acknowledged TX stop. With the independent MF4 checks enabled, `verify_map.py` compares all raw sequence numbers and the measurements on both sides of the reload. Physical CAN hardware is outside this test.
 
-
-
-### IMU profile
-
-Run `cargo test --lib imu_` for the offline workspace, allowlisted commands and injected device-02 traffic. The simulator fixture exercises a matching ACK and complete product and configuration reads. Tests inject NACK, wrong command, unrelated traffic, dropped replies, late frames, disconnect and stop. Compare the format and timing with a physical IMU separately.
-
-
-
 ### Raw field preview
 
 Use `cargo test --lib probe_` for a 12-bit signed and unsigned field, Intel and Motorola endpoint numbering, non-unit scaling, invalid widths, short samples, masking, bus isolation and editor cancellation. With the cantools test environment enabled, `verify_probe.py` independently decodes the generated file against the original candump log.
 
-
-
 ### Firmware comparison
 
 Run `cargo test --lib --test compare compare_`. The viewer worker and CLI share shifted, regressed and incomplete fixtures and must produce identical JSON and evidence markers. The process test launches the compiled application, checks pass, findings, inconclusive and invalid statuses, and verifies the three-second alignment offset.
-
-
 
 ### Headless recorder
 

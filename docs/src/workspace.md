@@ -1,8 +1,8 @@
 # Workspace and projects
 
-Start disconnected to open a project, inspect a capture, edit a DBC or [try the simulated IMU](index.md#open-your-first-dashboard). You can also launch with `cydervis bench.cydervis`. Opening a project leaves its transmit rows disarmed.
+Start disconnected to open a project, inspect a capture, edit a DBC or [try the simulated dashboard](index.md#open-your-first-dashboard). You can also launch with `cydervis bench.cydervis`. Opening a project leaves its transmit rows disarmed.
 
-When testing a new version, keep the original project and its DBC files together. Older project plots open as dashboard charts. Save under a new name before sharing the updated layout.
+When testing a new version, keep the original project and its DBC files together. Older project plots open as dashboard charts. If a project used the retired IMU inspector, its tab and baseline are omitted when saving. Keep the original file if you need the baseline. Save under a new name before sharing the updated layout.
 
 ## Title bar
 

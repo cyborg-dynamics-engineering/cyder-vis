@@ -2,23 +2,37 @@ use super::*;
 use crate::engine::MOCK_IO;
 
 #[test]
-fn imu_example_opens_passively_and_requires_the_known_database() {
+fn retired_device_tab_migrates_without_opening_a_bus() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.cydervis");
+    fs::copy("examples/imu.dbc", dir.path().join("imu.dbc")).unwrap();
     let ctx = Context::default();
     let mut app = App::new(&ctx).unwrap();
+    let mut old: serde_json::Value =
+        serde_json::from_str(include_str!("../../../examples/imu-dashboard.cydervis")).unwrap();
+    old["imu"] = json!({"baseline":{"Status.status":"0"}});
+    old["tab"] = json!("Imu");
+    old["split"] = json!({"tabs":["Receive","Trace"],"active":"Receive"});
     MOCK_IO.set(Some((0, 0)));
-    app.open_project(&ctx, "examples/imu.cydervis".into(), None)
-        .unwrap();
-    assert!(app.tab == Tab::Imu && app.project.imu.is_some());
-    assert!(app.engine.inspection().unwrap().values.is_empty());
-    assert!(
-        app.engine
-            .request_imu(crate::imu::Read::Product, 0)
-            .is_err()
-    );
-    app.engine
-        .load_dbc(Some("tests/timeline.dbc".into()))
-        .unwrap();
-    assert!(app.engine.inspection().is_none());
+    fs::write(&path, old.to_string()).unwrap();
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    assert_eq!(app.tab, Tab::Receive);
+    assert!(app.visible(Tab::Trace));
+    assert_eq!(app.live.layout().plots.len(), 8);
+    old["tab"] = json!("Dashboard");
+    old["split"] = json!({"tabs":["Imu","Timing"],"active":"Imu"});
+    fs::write(&path, old.to_string()).unwrap();
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    assert!(app.visible(Tab::Timing));
+    assert_eq!(app.tab, Tab::Dashboard);
+    old["split"] = json!({"tabs":["Imu"],"active":"Imu"});
+    fs::write(&path, old.to_string()).unwrap();
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    assert!(app.project.split.is_none());
+    app.save_project(&ctx, &path, None).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert!(saved.get("imu").is_none());
     assert_eq!(MOCK_IO.replace(None), Some((0, 0)));
 }
 

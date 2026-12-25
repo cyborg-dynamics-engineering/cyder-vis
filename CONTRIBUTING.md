@@ -7,7 +7,7 @@ Bug reports, documentation fixes, example projects and code changes are welcome.
 Search [existing issues](https://github.com/cyborg-dynamics-engineering/cyder-vis/issues) first. If you open a new issue, include the smallest set of steps that reproduces the problem, what you expected and what happened.
 
 - Select **? → Copy diagnostic information** for the version, platform and build commit if available. For a source build, include `git rev-parse --short HEAD` and `rustc --version`.
-- For dashboard issues, include the widget type, signal, chart span and whether the view was paused or split. Try the [IMU dashboard](examples/imu-dashboard.cydervis) with [its DBC](examples/imu.dbc) to separate layout problems from live bus behaviour.
+- For dashboard issues, include the widget type, signal, chart span and whether the view was paused or split. Try the [motion dashboard](examples/imu-dashboard.cydervis) with [its DBC](examples/imu.dbc) to separate layout problems from live bus behaviour.
 - For live traffic, give the adapter, backend, bitrates, ID format and whether the frames are classic CAN or CAN FD. Include relevant drop counters and the recording scope.
 - For file issues, share a small synthetic DBC, project or capture you have permission to publish. Check screenshots, paths, adapter serial numbers, signal names, payloads, saved transmit rows and companion JSON files for sensitive details.
 
@@ -17,7 +17,7 @@ Follow the [build instructions](README.md#for-developers). Use a branch based on
 
 | Area | Start here |
 | --- | --- |
-| Start page and offline example | [Start page](src/app/start.rs), [IMU snapshot](src/app/example.rs), [example files](examples/README.md) |
+| Start page and offline example | [Start page](src/app/start.rs), [motion snapshot](src/app/example.rs), [example files](examples/README.md) |
 | Windows, split tabs and saved projects | [App](src/app.rs), [workspace](src/app/workspace.rs), [projects](src/app/project.rs) |
 | Dashboard widgets, chart scales and history | [Dashboard](src/live/dashboard.rs), [chart](src/live/dashboard/chart.rs), [live data](src/live.rs) |
 | Bus handling, scheduling and transmission | [Engine](src/engine.rs), [CAN I/O](src/can_io.rs), [transmit controls](src/transmit.rs) |
@@ -37,7 +37,7 @@ cargo build --release --locked
 
 `just check` runs formatting and Clippy. `just test` runs the test suite. The [validation guide](tests/README.md) covers focused tests, optional independent MF4 and DBC checks, and hardware checks.
 
-For a dashboard change, use **Try IMU example** or `cargo run --locked -- --demo`. Change one chart's time span, split **Receive** below **Dashboard** and save a new project. Reopen it and check both panes, the other chart's time span and the disconnected state. Use the [virtual bus exercise](docs/src/index.md#try-the-dashboard-on-linux) for live updates. Keep transmission tests on a virtual bus or an authorised, isolated bench.
+For a dashboard change, use **Try dashboard example** or `cargo run --locked -- --demo`. Change one chart's time span, split **Receive** below **Dashboard** and save a new project. Reopen it and check both panes, the other chart's time span and the disconnected state. Use the [virtual bus exercise](docs/src/index.md#try-the-dashboard-on-linux) for live updates. Keep transmission tests on a virtual bus or an authorised, isolated bench.
 
 For dependency or font changes, follow the [inventory instructions](ATTRIBUTION.md#checking-the-inventory). The desktop embeds the inventory, font notices, credits and release notes. Verify **? → Libraries** and click the version number after rebuilding.
 

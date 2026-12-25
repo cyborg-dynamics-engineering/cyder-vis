@@ -2,7 +2,7 @@
 
 ## Run a portable build
 
-Download the Windows x86-64 executable from [Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases). Save it in a writable folder, extract it first if it came in a ZIP, then double-click the `.exe`. You can open the [IMU example](index.md#open-your-first-dashboard), MF4 viewer or DBC editor without installing a driver.
+Download the Windows x86-64 executable from [Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases). Save it in a writable folder, extract it first if it came in a ZIP, then double-click the `.exe`. You can open the [dashboard example](index.md#open-your-first-dashboard), MF4 viewer or DBC editor without installing a driver.
 
 If you downloaded a portable build, skip to [Connect a CAN adapter](#connect-a-can-adapter) for live traffic.
 

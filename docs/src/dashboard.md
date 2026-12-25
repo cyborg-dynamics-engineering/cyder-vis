@@ -2,7 +2,7 @@
 
 ## Dashboard
 
-Open **Dashboard** and choose **+ Add widget**. Select a display and search the loaded DBC by message, signal or CAN ID. Choose a signal to place the widget. You can also click a signal name in **Receive** to toggle a standalone chart. For a [populated example](index.md#open-your-first-dashboard), choose **Try IMU example → Open**.
+Open **Dashboard** and choose **+ Add widget**. Select a display and search the loaded DBC by message, signal or CAN ID. Choose a signal to place the widget. You can also click a signal name in **Receive** to toggle a standalone chart. For a [populated example](index.md#open-your-first-dashboard), choose **Try dashboard example → Open**.
 
 - **Chart** shows history. **Value** shows the latest number. **Gauge** and **Bar** show a value within a range. **Indicator** lights up at or above a threshold.
 - Choose **+ Text** for a heading or note. Use **Edit** or right-click a widget to change labels, colors, signal and display settings. Changes appear as you edit. You can also duplicate or remove the widget.

@@ -28,56 +28,6 @@ fn fd_trace_retains_the_last_byte_and_separates_fd_timing_counts() {
 }
 
 #[test]
-fn imu_commands_are_single_use_targeted_and_observed_before_filters() {
-    use crate::imu::Read;
-    let mut engine = Engine::new().unwrap();
-    engine.load_dbc(Some("examples/imu.dbc".into())).unwrap();
-    engine.enable_imu();
-    engine.filter_trace("123:C00007FF").unwrap();
-    engine
-        .select_messages(Selection {
-            messages: Some(Default::default()),
-            non_decoded: false,
-        })
-        .unwrap();
-    engine.generation = 3;
-    let (commands, mut observer) = mpsc::unbounded_channel();
-    let (stops, mut control) = mpsc::unbounded_channel();
-    engine.connection = Some(Connection {
-        commands,
-        stops,
-        stopping: None,
-        task: engine.runtime.spawn(std::future::pending()),
-    });
-    assert!(engine.request_imu(Read::Product, 2).is_err());
-    assert!(observer.try_recv().is_err());
-    engine.request_imu(Read::Product, 3).unwrap();
-    assert!(engine.request_imu(Read::Config, 3).is_err());
-    let Command::Send(f) = observer.try_recv().unwrap() else {
-        panic!()
-    };
-    assert!(f.id() == 0xfff02 && f.data().is_empty() && f.is_extended());
-    let mut rx = CanFrame::new_eff(2, &[0; 8]).unwrap();
-    rx.meta.event = Kind::Rx;
-    {
-        let mut state = engine.capture.lock().unwrap();
-        state.write_event("can0", engine.start, f, Kind::Accepted);
-        state.receive_at("can0", engine.start.elapsed().as_micros() as u64, rx);
-    }
-    assert!(engine.inspection().unwrap().result.contains("Success"));
-    engine.request_imu(Read::Config, 3).unwrap();
-    let Command::Send(f) = observer.try_recv().unwrap() else {
-        panic!()
-    };
-    assert!(f.id() == 0x40802 && f.data().is_empty() && f.is_extended());
-    engine.stop_all_tx();
-    assert!(control.try_recv().is_ok());
-    assert!(engine.inspection().unwrap().result.contains("Stopped"));
-    assert!(observer.try_recv().is_err());
-    engine.connection.take().unwrap().task.abort();
-}
-
-#[test]
 fn project_after_local_adapter_remap_keeps_timing_portable_and_never_selects_the_old_name() {
     let mut previous = Engine::new().unwrap();
     previous.interface = "renamed-bench".into();

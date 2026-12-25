@@ -6,7 +6,7 @@ Run these commands from a terminal with CyderVis on your path, or substitute the
 
 | Command | Result |
 | --- | --- |
-| `cydervis --demo` | Open a [simulated IMU snapshot](index.md#open-your-first-dashboard) in the desktop app. |
+| `cydervis --demo` | Open a [simulated motion snapshot](index.md#open-your-first-dashboard) in the desktop app. |
 | `cydervis bench.cydervis` | Open a saved project offline. |
 | `cydervis --version` | Print the release version. |
 | `cydervis --help`, `cydervis record --help`, `cydervis compare --help` | Show usage for the selected command. |
@@ -22,7 +22,7 @@ cydervis record --interface can0 --project bench.cydervis --triggers --check
 cydervis record --interface can0 --project bench.cydervis --output ./field --triggers --rotate-seconds 60 --rotate-frames 100000 --quota-bytes 4000000000
 ```
 
-**Check** validates the selected project and trigger rules without opening a device or creating output. The command requires an explicit local interface. It starts no desktop, network listener, IMU requests or transmit scheduler. It skips saved TX templates. The terminal reports the interface, recording scope, rotation, drops, disconnects and errors. Capture summaries record loss and completion. Redirect standard error to the service journal for long deployments.
+**Check** validates the selected project and trigger rules without opening a device or creating output. The command requires an explicit local interface. It starts no desktop, network listener or transmit scheduler. It skips saved TX templates. The terminal reports the interface, recording scope, rotation, drops, disconnects and errors. Capture summaries record loss and completion. Redirect standard error to the service journal for long deployments.
 
 Continuous recording uses the saved filters when **Follow filters** is selected. Add `--triggers` to keep raw incident windows as well. Rotation starts a new segment after the first of the frame or time limits. These examples show the defaults. Each segment is counted in received frames before filtering. The byte quota covers both recording directories. CyderVis checks it at rotation, when a trigger opens or closes, and periodically during writes. Buffered data and the final MF4 index can briefly exceed the quota. Leave disk headroom for the largest active segment and incident.
 

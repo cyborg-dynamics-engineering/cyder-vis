@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="#for-developers"><img src="https://img.shields.io/badge/Rust-2024-99572e?logo=rust&amp;logoColor=white" alt="Rust 2024 edition" /></a>
-  <a href="examples/imu-dashboard.cydervis"><img src="https://img.shields.io/badge/sample-IMU%20dashboard-087f79" alt="Sample IMU dashboard" /></a>
+  <a href="examples/imu-dashboard.cydervis"><img src="https://img.shields.io/badge/sample-motion%20dashboard-087f79" alt="Sample motion dashboard" /></a>
   <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-518516" alt="MIT OR Apache-2.0" /></a>
 </p>
 
@@ -27,13 +27,13 @@
 
 ## First dashboard
 
-**Try a 12-second IMU capture without an adapter.** Start CyderVis and choose **Try IMU example → Open**. You can also run `cydervis --demo`.
+**Try a 12-second motion capture without an adapter.** Start CyderVis and choose **Try dashboard example → Open**. You can also run `cydervis --demo`.
 
 1. Look for **Simulated · Offline**. Pitch ends at **10°**, roll at **20°** and **Positive roll** is on.
 2. Choose **Edit** on **Attitude & angular velocity**, set **Time span** to **5 seconds**, then choose **Done**. Only this chart changes. Pitch and roll share the upper scale. The three gyro signals share the lower one.
 3. Right-click **Receive → Split below** to keep the source frames in view. Use **Main menu → Save project as…** to keep your layout.
 
-[Follow the measurements into Trace](docs/src/index.md#open-your-first-dashboard), [try a virtual CAN bus](docs/src/index.md#try-the-dashboard-on-linux) or [rehearse a recording](examples/README.md#rehearse-a-recording). Opening an example project by itself restores the layout and leaves transmission disarmed. The samples come from **Try IMU example**.
+[Follow the measurements into Trace](docs/src/index.md#open-your-first-dashboard), [try a virtual CAN bus](docs/src/index.md#try-the-dashboard-on-linux) or [rehearse a recording](examples/README.md#rehearse-a-recording). Opening an example project by itself restores the layout and leaves transmission disarmed. The samples come from **Try dashboard example**.
 
 ## Get CyderVis
 

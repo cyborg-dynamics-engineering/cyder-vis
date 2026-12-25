@@ -4,11 +4,11 @@ Open the versioned executable in this folder. The Linux build targets Ubuntu
 24.04 (glibc 2.39) or a compatible newer system. On Linux, first run
 chmod +x cydervis-*-linux-x86_64. Dismiss the can-utils prompt for offline use.
 
-From the top-left menu, choose Try IMU example and confirm Open. Check for
+From the top-left menu, choose Try dashboard example and confirm Open. Check for
 10 degrees pitch, 20 degrees roll and the Simulated status. Open Trace to see
 the CAN frames. No CAN adapter or driver is required for this exercise.
 
-Keep the files in examples together. The projects restore display settings
+Keep the files in examples together. The project restores display settings
 without starting an interface. Open imu-simulator.log in MF4 viewer to inspect
 a separate example of configuration traffic. Use imu.dbc to decode it.
 

@@ -30,7 +30,6 @@ impl App {
         match self.engine.dual_engine() {
             Ok(engine) => {
                 self.tx.stop_all(&mut self.engine);
-                self.imu_armed = None;
                 self.other = Some(Box::new(Other {
                     engine,
                     live: Default::default(),
@@ -56,7 +55,6 @@ impl App {
         swap(&mut self.trace, &mut other.trace);
         swap(&mut self.mapping, &mut other.mapping);
         swap(&mut self.project, &mut other.project);
-        self.imu_armed = None;
         self.probe = Default::default();
         swap(&mut self.tab, &mut other.tab);
         self.dragging_tab = None;

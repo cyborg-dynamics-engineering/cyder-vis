@@ -6,7 +6,7 @@ Start by choosing **? → Copy diagnostic information**. This gives you the app 
 
 | What you see | What to check |
 | --- | --- |
-| No interfaces | Choose **Try IMU example → Open** to check the display independently of CAN. For a live connection, follow [Windows](getting_started_windows.md) or [Linux](getting_started_linux.md) setup. |
+| No interfaces | Choose **Try dashboard example → Open** to check the display independently of CAN. For a live connection, follow [Windows](getting_started_windows.md) or [Linux](getting_started_linux.md) setup. |
 | An adapter is listed but cannot start | Check whether another service owns it. Refresh the adapter list. On Windows, check the driver, service version and the device selected in **Add interface…**. |
 | Connected but no rows in Receive | Check the selected interface, bitrate, [bus health](timing.md#bus-health-and-capture-integrity) and whether **Pause view** is active. Check the DBC message selection. The trace expression affects Trace separately. |
 | Receive works but Trace is empty | Clear the candump filter and select **Apply filter**. Wait for new traffic. Removing a filter does not restore evicted rows. |

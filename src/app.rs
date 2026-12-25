@@ -2,7 +2,6 @@ mod about;
 mod databases;
 mod dual;
 mod example;
-mod imu;
 mod install;
 #[cfg(target_os = "linux")]
 mod linux_icon;
@@ -169,7 +168,6 @@ struct App {
     other: Option<Box<dual::Other>>,
     joined: Option<PathBuf>,
     probe: crate::probe::Probe,
-    imu_armed: Option<u64>,
     mapping: databases::Editor,
     project: project::State,
     engine: Engine,
@@ -214,7 +212,6 @@ impl App {
             engine: Engine::new()?,
             project: Default::default(),
             probe: Default::default(),
-            imu_armed: None,
             mapping: Default::default(),
             about: about::About::default(),
             updates: Updates::default(),
@@ -466,13 +463,6 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.updates.tick(ctx);
         self.engine.tick();
-        if self.engine.tx_stopping()
-            || self.engine.connected().is_none()
-            || self.imu_armed != Some(self.engine.generation)
-            || !self.visible(Tab::Imu)
-        {
-            self.imu_armed = None;
-        }
         let interface_visible = self.visible(Tab::Interface);
         self.interfaces
             .tick(ctx, &mut self.engine, interface_visible);

@@ -7,7 +7,7 @@ fn run(path: &Path) -> Run {
             "--interface",
             "vcan0",
             "--project",
-            "examples/imu.cydervis",
+            "examples/imu-dashboard.cydervis",
             "--output",
             "out",
             "--triggers",

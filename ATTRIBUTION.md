@@ -10,8 +10,8 @@ On the desktop, select **? → About CyderVis** to read these credits offline. *
 
 ## Examples and test data
 
-- The [IMU dashboard](examples/imu-dashboard.cydervis) and [IMU inspection project](examples/imu.cydervis) reference the same [Cyder IMU database](examples/imu.dbc). The [Rust generator](examples/gen_dbc.rs) reproduces its message definitions. The [dashboard screenshot](docs/src/images/cydervis_dashboard.png) shows simulated motion.
-- The [IMU simulator log](examples/imu-simulator.log) is a synthetic exchange for device 02. Its `GyroFilter.odr_div` value is deliberately 5 against the inspection project's baseline of 4. The [IMU test](src/imu/tests.rs) checks that difference.
+- The [motion dashboard](examples/imu-dashboard.cydervis) uses the [Cyder IMU database](examples/imu.dbc). The [Rust generator](examples/gen_dbc.rs) reproduces its message definitions. The [screenshot](docs/src/images/cydervis_dashboard.png) shows simulated motion.
+- The [synthetic log](examples/imu-simulator.log) contains a device 02 exchange for testing playback, recording and comparison.
 - The [MF4 reader fixtures](tests/mf4/) use synthetic frames and signals. The [fixture generator](tests/make_mf4_fixtures.py) uses [python-can](https://github.com/hardbyte/python-can) and [asammdf](https://github.com/danielhrisca/asammdf). The [independent checks](tests/README.md#independent-mf4-verification) also use [cantools](https://github.com/cantools/cantools) for DBC decoding. These Python tools are optional for contributors.
 
 ## Desktop fonts

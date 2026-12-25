@@ -18,7 +18,7 @@ fn install_example(root: &Path) -> std::io::Result<PathBuf> {
             include_bytes!("../../examples/imu.dbc").as_slice(),
         ),
         (
-            "imu-dashboard.cydervis",
+            "motion-dashboard.cydervis",
             include_bytes!("../../examples/imu-dashboard.cydervis").as_slice(),
         ),
     ] {
@@ -38,7 +38,7 @@ fn install_example(root: &Path) -> std::io::Result<PathBuf> {
             }
         }
     }
-    Ok(folder.join("imu-dashboard.cydervis"))
+    Ok(folder.join("motion-dashboard.cydervis"))
 }
 
 fn axes(values: [f32; 3]) -> [u8; 6] {
@@ -51,8 +51,8 @@ fn axes(values: [f32; 3]) -> [u8; 6] {
 
 impl App {
     pub(super) fn open_example(&mut self, ctx: &Context, root: &Path) -> Result<(), String> {
-        let path =
-            install_example(root).map_err(|e| format!("Could not open the IMU example. {e}"))?;
+        let path = install_example(root)
+            .map_err(|e| format!("Could not open the dashboard example. {e}"))?;
         self.open_project(ctx, path, None)?;
         if self.tab != Tab::Dashboard {
             // The normal project loader already shows changed or missing DBCs.

@@ -3,7 +3,7 @@
 ## v0.1.1
 
 - CyderVis runs as a native Rust and egui desktop app on Windows and Linux.
-- Choose Try IMU example to explore a simulated 12-second capture offline. Start with `cydervis --demo`, pass a `.cydervis` project path or use `--help` to see the available commands.
+- Choose Try dashboard example to explore a simulated 12-second capture offline. Start with `cydervis --demo`, pass a `.cydervis` project path or use `--help` to see the available commands.
 - Build a dashboard with charts, values, gauges, bars, indicators and text. Overlay signals on one axis or stack rows with independent scales. Pause, zoom and pan each chart separately.
 - Split tabs to keep Dashboard visible above Receive or Trace. Save the layout, database references, watchlists, recording settings and disarmed transmit templates in a bench project. Older saved plots open as charts.
 - Follow a sample from the timeline to its frame, inspect changing bytes and test a raw bit field before adding it to a DBC.

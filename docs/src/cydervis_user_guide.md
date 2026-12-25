@@ -21,7 +21,6 @@ Choose a task below or open the [first dashboard](index.md#open-your-first-dashb
 - <a id="using-several-databases"></a>[Using several databases](databases.md#using-several-databases)
 - <a id="multiplexed-messages"></a>[Multiplexed messages](databases.md#multiplexed-messages)
 - <a id="creating-and-editing-dbc-files"></a>[Creating and editing DBC files](databases.md#creating-and-editing-dbc-files)
-- <a id="inspecting-a-cyder-imu"></a>[Inspecting a Cyder IMU](imu.md#inspecting-a-cyder-imu)
 - <a id="monitoring-message-timing"></a>[Monitoring message timing](timing.md#monitoring-message-timing)
 - <a id="bus-health-and-capture-integrity"></a>[Bus health and capture integrity](timing.md#bus-health-and-capture-integrity)
 

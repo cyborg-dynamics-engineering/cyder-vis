@@ -108,7 +108,7 @@ jobs:
           set -euo pipefail
           cp -R CHANGELOG.md LICENSE-APACHE LICENSE-MIT NOTICE ATTRIBUTION.md licenses packaging/START-HERE.txt dist/
           mkdir dist/examples
-          cp examples/imu-dashboard.cydervis examples/imu.cydervis examples/imu.dbc examples/imu-simulator.log dist/examples/
+          cp examples/imu-dashboard.cydervis examples/imu.dbc examples/imu-simulator.log dist/examples/
           cd dist
           sha256sum "$BINARY" > SHA256SUMS
           printf 'Built from %s at %s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" > BUILD.txt

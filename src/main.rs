@@ -9,7 +9,7 @@ Usage: cydervis [PROJECT.cydervis | --demo]
        cydervis record --help
        cydervis compare --help
 
-Open a project offline or use --demo to inspect a simulated IMU snapshot.
+Open a project offline or use --demo to inspect a simulated dashboard.
 With no arguments, open the disconnected desktop workspace.
   -h, --help       Show this help
   -V, --version    Show the application version";

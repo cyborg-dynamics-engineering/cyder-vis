@@ -5,18 +5,6 @@
     "version": "0.1",
     "sha256": "afaa460222518f14a11ff373ef973b781d0a985546c9e5c99663462f73472036"
   },
-  "imu": {
-    "baseline": {
-      "ProductInfo.part_no": "1234",
-      "ProductInfo.major": "3",
-      "ProductInfo.minor": "2",
-      "ProductInfo.patch": "1",
-      "Status.status": "0",
-      "DeviceId.id": "2",
-      "GyroFilter.odr_div": "4",
-      "StatusRate.status_rate": "1"
-    }
-  },
   "watches": {},
   "selection": {
     "messages": null,
@@ -35,7 +23,7 @@
       "widgets": [
         {
           "kind": "Text",
-          "label": "IMU   /   Motion overview",
+          "label": "Motion overview",
           "position": [16, 0],
           "size": [560, 48],
           "color": [210, 224, 238],

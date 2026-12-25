@@ -1,17 +1,16 @@
 # CyderVis examples
 
-All traffic here is synthetic. For a self-contained tour, choose **Try IMU example → Open** in the desktop app, or run `cydervis --demo`. You should see 10° pitch and 20° roll. Switch to **Trace** for the frames behind the charts.
+All traffic here is synthetic. For a self-contained tour, choose **Try dashboard example → Open** in the desktop app, or run `cydervis --demo`. You should see 10° pitch and 20° roll. Switch to **Trace** for the frames behind the charts.
 
 ## Files
 
-Keep each project in the same directory as [imu.dbc](imu.dbc). Opening a project leaves transmission disarmed and does not start an interface.
+Keep the dashboard project in the same directory as [imu.dbc](imu.dbc). Opening a project leaves transmission disarmed and does not start an interface.
 
 | File | Try it |
 | --- | --- |
 | [imu-dashboard.cydervis](imu-dashboard.cydervis) | Open the editable layout in **Dashboard**. The project alone has no measurements. Use the built-in example to see a populated snapshot, or feed the [virtual bus exercise](../docs/src/index.md#try-the-dashboard-on-linux). |
-| [imu.cydervis](imu.cydervis) | Inspect a device 02 profile and synthetic baseline in **IMU**. See the [read-only inspection procedure](../docs/src/imu.md) before working with hardware. |
 | [imu.dbc](imu.dbc) | Decode the log below in the MF4 viewer or inspect the message and signal definitions in the DBC editor. |
-| [imu-simulator.log](imu-simulator.log) | Open with **MF4 viewer → Open log…**. The 15 events include product identification and configuration traffic. `GyroFilter.odr_div` is 5, one above the baseline. |
+| [imu-simulator.log](imu-simulator.log) | Open with **MF4 viewer → Open log…**. The 15 events include product identification and configuration traffic. |
 
 ## Rehearse a recording
 

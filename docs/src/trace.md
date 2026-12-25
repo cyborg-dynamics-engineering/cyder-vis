@@ -2,7 +2,7 @@
 
 ## Inspecting the live trace
 
-To practise offline, choose **Try IMU example → Open**. The last row is frame 1,803 on the simulated bus. Its two floating-point values are 10° pitch and 20° roll.
+To practise offline, choose **Try dashboard example → Open**. The last row is frame 1,803 on the simulated bus. Its two floating-point values are 10° pitch and 20° roll.
 
 Select **Trace** to see the frame table. Expand **Recording & filters** to change recording options or filter the table. Select **Receive** for the latest values grouped by ID.
 

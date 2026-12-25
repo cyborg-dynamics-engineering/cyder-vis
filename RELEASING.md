@@ -7,14 +7,14 @@ This guide covers the Rust desktop app on Windows and Linux x86-64. To install a
 1. Choose a fresh stable version. Update the package version in [Cargo.toml](Cargo.toml), refresh the lockfile with `cargo check` and review the diff. Update the examples of versioned filenames in the installation guides. Add one matching `## vX.Y.Z` section to [CHANGELOG.md](CHANGELOG.md). Its contents appear in the app and on the release page.
 2. Pull Git LFS objects. Run the [local checks](CONTRIBUTING.md#check-your-work), [manual checks](CONTRIBUTING.md#update-the-manual) and `python3 scripts/desktop-licences.py --check`. Confirm that the [Windows and Linux checks](.github/workflows/test.yml) pass for the intended commit, including independent MF4 read-back.
 3. Try the portable packages on both platforms in clean, writable folders. Compare **? → Copy diagnostic information** with the expected revision. Open the version panel, review its notes and check the offline library and font notices.
-4. Choose **Try IMU example → Open**. Check 10° pitch and 20° roll, edit one chart, split **Receive** below **Dashboard** and save a project. Reopen it offline. Verify that the layout and DBC are present, the recorded snapshot is gone and transmission is disarmed.
+4. Choose **Try dashboard example → Open**. Check 10° pitch and 20° roll, edit one chart, split **Receive** below **Dashboard** and save a project. Reopen it offline. Verify that the layout and DBC are present, the recorded snapshot is gone and transmission is disarmed.
 5. Follow the [recorder and comparison exercises](examples/README.md) and the [platform checks](tests/README.md) on an authorised bench. Inspect the final capture and drop counters. Record which adapters, clocks and drivers were tested. Disclose any gaps before approving publication.
 
 ## Download a portable build
 
 1. Open [Build CyderVis for release](https://github.com/cyborg-dynamics-engineering/cyder-vis/actions/workflows/build-release.yml) in GitHub Actions. Choose **Run workflow**, select the branch or tag and start the run.
 2. After the checks and release builds finish, open the run summary. Under **Artifacts**, download the Windows or Linux x86-64 ZIP. Both downloads are available for 14 days.
-3. Extract the ZIP. Each contains the versioned executable, its SHA-256 checksum in `SHA256SUMS`, the source revision in `BUILD.txt`, the [quick start](packaging/START-HERE.txt), four [example files](examples/README.md), the changelog and licence notices. On Linux, run `sha256sum -c SHA256SUMS` and `chmod +x cydervis-*-linux-x86_64` in the extracted folder. On Windows, compare `Get-FileHash .\cydervis-*.exe` with `SHA256SUMS`.
+3. Extract the ZIP. Each contains the versioned executable, its SHA-256 checksum in `SHA256SUMS`, the source revision in `BUILD.txt`, the [quick start](packaging/START-HERE.txt), three [example files](examples/README.md), the changelog and licence notices. On Linux, run `sha256sum -c SHA256SUMS` and `chmod +x cydervis-*-linux-x86_64` in the extracted folder. On Windows, compare `Get-FileHash .\cydervis-*.exe` with `SHA256SUMS`.
 
 This manual build runs without signing credentials and creates no tags or releases.
 Use the signed workflow below for distribution through the in-app updater.

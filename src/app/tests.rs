@@ -29,7 +29,7 @@ fn empty_workspace_offers_offline_tasks_at_minimum_size() {
     for name in [
         "Add interface…",
         "Open project…",
-        "Try IMU example",
+        "Try dashboard example",
         "MF4 viewer",
         "Open DBC tool…",
         "User manual",
@@ -326,7 +326,6 @@ fn recording_scope_is_explicit_and_pause_does_not_change_it() {
 fn stop_all_and_cyclic_count_are_visible_on_every_tab_at_minimum_width() {
     let mut d = Desktop::new();
     d.size = vec2(760., 560.);
-    d.app.project.imu = Some(Default::default());
     for tab in [
         "Interface",
         "Receive",
@@ -335,7 +334,6 @@ fn stop_all_and_cyclic_count_are_visible_on_every_tab_at_minimum_width() {
         "Transmit",
         "DBC",
         "Trace",
-        "IMU",
     ] {
         d.click(tab);
         let trace = d.locate("Trace");
