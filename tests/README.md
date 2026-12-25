@@ -36,14 +36,14 @@ For a repeatable receive-table workload, run `cargo test --release --locked --li
 The application and its built-in tests run entirely in Rust. The optional interoperability checks use python-can and asammdf as independent implementations.
 
 ```sh
-python -m pip install "python-can[mf4]>=4.6,<5" "asammdf>=8,<9"
+python -m pip install "python-can[mf4]>=4.6,<5" "asammdf>=8,<9" "cantools>=40,<42"
 ```
 
 Set `CYDERVIS_MF4_VERIFY_PYTHON` to that interpreter's full path and run the test suite again. CI enables this on Windows and Linux. The verifier reopens 6,013 frames, checking data, flags, multiple interfaces, filtering, units, timestamps and decoded channels across chunk boundaries. It checks all three time origins. The reader tests use independently generated fixtures with uncompressed, deflate and transposed-deflate data.
 
 The viewer fixtures in `tests/mf4` can be regenerated with `python tests/make_mf4_fixtures.py /temporary/output`. Use `raw-2.mf4`, `signals-2.mf4` and `empty.mf4`, renamed to `raw.mf4`, `signals.mf4` and `empty.mf4`.
 
-For independent multiplex testing, install `cantools` in the same Python environment and set `CYDERVIS_MUX_VERIFY_PYTHON` to its interpreter path. Run `cargo test --locked --lib multiplex`. The verifier compares every active sample and timestamp in the decoded CSV and MF4 with the original raw stream read by python-can and decoded by cantools. The fixtures include alternating branches, an unknown selector, a short payload and a guarded extended mapping.
+For independent multiplex testing, set `CYDERVIS_MUX_VERIFY_PYTHON` to its interpreter path. Run `cargo test --locked --lib multiplex`. The verifier compares every active sample and timestamp in the decoded CSV and MF4 with the original raw stream read by python-can and decoded by cantools. The fixtures include alternating branches, an unknown selector, a short payload and a guarded extended mapping.
 
 ## Bench projects
 
@@ -80,6 +80,8 @@ cargo test --locked --lib engine::service_tests -- --nocapture
 Test builds use Tokio timers for virtual-clock tests. Observed service timings are diagnostic. Release builds use native deadlines. OS scheduling, service acknowledgements and adapter latency can all affect jitter.
 
 ## Desktop and hardware checks
+
+Run the Windows-specific tests on native Windows before distribution. Wine can exercise the CLI, but its named-pipe enumeration and file-copy behaviour differ from Windows. Check discovery of an already running service and the size of the previous executable after an in-place update on Windows.
 
 The active-receiver tests use mock service health replies, known queue-counter changes, a failing writer and a numbered stream that exceeds the plot buffer. They check loss accounting, a bus-off controller on an up service, error masks and payloads, interruption and reconnect. The Linux tests validate SocketCAN packet parsing. On a dedicated bench compare displayed error state, counters and captured error bytes with the adapter's diagnostics and a second receiver. Verify driver support before interpreting an absent error event.
 
@@ -123,4 +125,4 @@ Run `cargo test --lib --test compare compare_`. The viewer worker and CLI share 
 
 ### Headless recorder
 
-Run `cargo test --lib --test headless headless_`. A local virtual CAN feed drives the actual process without a display. The tests exercise filtering, trigger parity, quota rotation, protected storage, writer failure, drops, disconnect, forced interruption, restart and Linux SIGTERM. The Windows interoperability environment runs `verify_headless.py` on completed MF4 segments and incidents. A kernel vcan or physical SocketCAN deployment is a separate check.
+Run `cargo test --lib --test headless headless_`. A local virtual CAN feed drives the actual process without a display. The tests exercise filtering, trigger parity, quota rotation, protected storage, writer failure, drops, disconnect, forced interruption, restart and Linux SIGTERM. The Windows and Linux interoperability environments run `verify_headless.py` on completed MF4 segments and incidents. A kernel vcan or physical SocketCAN deployment is a separate check.

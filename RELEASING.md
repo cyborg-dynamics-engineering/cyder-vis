@@ -14,10 +14,12 @@ This guide covers the Rust desktop app on Windows and Linux x86-64. To install a
 
 1. Open [Build CyderVis for release](https://github.com/cyborg-dynamics-engineering/cyder-vis/actions/workflows/build-release.yml) in GitHub Actions. Choose **Run workflow**, select the branch or tag and start the run.
 2. After the checks and release builds finish, open the run summary. Under **Artifacts**, download the Windows or Linux x86-64 ZIP. Both downloads are available for 14 days.
-3. Extract the ZIP. Each contains the versioned executable, its SHA-256 checksum in `SHA256SUMS`, the source revision in `BUILD.txt`, the changelog and licence notices. On Linux, run `sha256sum -c SHA256SUMS` and `chmod +x cydervis-*-linux-x86_64` in the extracted folder. On Windows, compare `Get-FileHash .\cydervis-*.exe` with `SHA256SUMS`.
+3. Extract the ZIP. Each contains the versioned executable, its SHA-256 checksum in `SHA256SUMS`, the source revision in `BUILD.txt`, the [quick start](packaging/START-HERE.txt), four [example files](examples/README.md), the changelog and licence notices. On Linux, run `sha256sum -c SHA256SUMS` and `chmod +x cydervis-*-linux-x86_64` in the extracted folder. On Windows, compare `Get-FileHash .\cydervis-*.exe` with `SHA256SUMS`.
 
 This manual build runs without signing credentials and creates no tags or releases.
 Use the signed workflow below for distribution through the in-app updater.
+
+[Tests on pull requests and main](.github/workflows/test.yml) use the same build workflow. Before upload, [the executable check](scripts/check-desktop.py) verifies the version, compares a log with itself, simulates recording and reads back every frame with python-can. The Windows job also checks the file properties. Reproduce this after building with `python scripts/check-desktop.py target/release/cydervis` (append `.exe` on Windows) using the [MF4 test environment](tests/README.md#independent-mf4-verification).
 
 ## Prepare a signed desktop release
 

@@ -1,0 +1,25 @@
+CyderVis desktop
+
+Run the versioned executable in this folder. On Linux, make it executable first
+with chmod +x cydervis-*-linux-x86_64. If you see the can-utils prompt, you can
+dismiss it for offline use.
+
+From the top-left menu, choose Try IMU example and confirm Open. Check for
+10 degrees pitch, 20 degrees roll and the Simulated status. Open Trace to see
+the CAN frames. No CAN adapter or driver is required for this exercise.
+
+Keep the files in examples together. The projects restore display settings
+without starting an interface. Open imu-simulator.log in MF4 viewer to inspect
+a separate example of configuration traffic. Use imu.dbc to decode it.
+
+Transmit only on an authorised, isolated bench or a virtual interface. Pause
+view leaves recording and periodic sends running. Use Stop All TX to disarm
+sends. A write in progress can still finish.
+
+BUILD.txt identifies the source commit. SHA256SUMS covers the executable.
+On Linux, run sha256sum -c SHA256SUMS. In PowerShell, compare the SHA256 hash
+from Get-FileHash .\cydervis-*.exe with the entry in SHA256SUMS.
+
+Manual    https://cyborg-dynamics-engineering.github.io/cyder-vis/
+Support   https://github.com/cyborg-dynamics-engineering/cyder-vis/blob/main/SUPPORT.md
+Source    https://github.com/cyborg-dynamics-engineering/cyder-vis

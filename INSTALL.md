@@ -9,7 +9,7 @@ The Rust desktop release targets **Windows x86-64** and **Linux x86-64**. Downlo
 
 ## Start without an adapter
 
-1. Save the executable in a folder you can write to. For an Actions ZIP, extract it first. The `.sig` files on a signed release are detached updater signatures.
+1. Save the executable in a folder you can write to. For an Actions ZIP, extract it first and read `START-HERE.txt`. The `examples` folder contains the sample projects, database and log. The `.sig` files on a signed release are detached updater signatures.
 2. On Windows, open the `.exe`. On Linux, run `chmod +x cydervis-0.1.1-linux-x86_64` once and then `./cydervis-0.1.1-linux-x86_64`. Adjust the version if it differs.
 3. Choose **Try IMU example → Open**. If an interface is listed, disconnect and find the example in the top-left menu. Use single-bus mode. Confirm the **Simulated · Offline** status. [Follow a sample from the chart into Trace](docs/src/index.md#open-your-first-dashboard).
 4. Open your own `.cydervis` project from the main menu. Keep the associated DBCs in their original relative locations. Save changes under a new name while testing an upgrade.
