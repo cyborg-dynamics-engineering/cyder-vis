@@ -68,6 +68,7 @@ cargo run --release --locked
 ```
 
 - **Desktop** — The [egui and eframe app](src/app.rs) uses Glow. Run `cargo run --locked` or `just run` for development. Set `CYDERVIS_TITLEBAR=system` to use the system window frame.
+- **Release builds** — Run [Build CyderVis for release](https://github.com/cyborg-dynamics-engineering/cyder-vis/actions/workflows/build-release.yml) to download [portable Windows and Linux builds](docs/desktop-releases.md#download-a-portable-build) without publishing a release.
 - **Command line** — [Record on Linux without a display](docs/src/cydervis_user_guide.md#recording-on-linux-without-a-display) or [compare two captures](docs/src/cydervis_user_guide.md#comparing-firmware-runs) from a script.
 - **Contributing** — Read [CONTRIBUTING.md](CONTRIBUTING.md) for the source layout, checks and instructions for building the manual. See [validation](tests/README.md) and [signed desktop releases](docs/desktop-releases.md).
 
