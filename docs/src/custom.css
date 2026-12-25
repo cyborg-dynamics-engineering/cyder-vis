@@ -1,14 +1,20 @@
-hr {
-    margin-top: 2em;
-    margin-bottom: 2em;
+/* Keep screenshots, tables and long CAN identifiers usable at phone widths. */
+.content main { overflow-wrap: anywhere; }
+.content main h1 { line-height: 1.18; }
+.content main h2 { margin: 1.6em 0 .5em; }
+.content main h3 { margin: 1.25em 0 .45em; }
+.content main li + li { margin-top: .4em; }
+.content main img { max-width: 100%; height: auto; border-radius: 6px; }
+.content main table { margin: 1em 0; }
+.content main td, .content main th { text-align: left; vertical-align: top; padding: .55em .75em; }
+.content main blockquote { border-inline-start: .25rem solid #27998c; margin: 1.5em 0; padding: .1em 1em; }
+.content main pre { overflow-x: auto; }
+.content main :target { scroll-margin-top: 4rem; }
+@media (max-width: 720px) {
+    .content main table { display: block; overflow-x: auto; }
+    .content main td, .content main th { min-width: 8em; }
 }
-
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
-    margin-top: 1.2em;
-    margin-bottom: 0.5em;
+@media print {
+    .content main img, .content main tr { break-inside: avoid; }
+    .content main pre code { white-space: pre-wrap; }
 }

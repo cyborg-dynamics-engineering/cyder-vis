@@ -10,13 +10,15 @@ cargo test --locked --all-targets
 cargo build --release --locked
 ```
 
+For a quick test of the built executable, use [the offline IMU example](../README.md#first-dashboard) and [record and compare synthetic traffic](../examples/README.md). Before packaging a version, check the [manual](../CONTRIBUTING.md#update-the-manual) and complete the [candidate checklist](../RELEASING.md#check-a-candidate).
+
 The desktop tests drive egui with pointer and keyboard input without opening an OS window. They exercise the receive table, display formats, tab layout, live filters, DBC editing, MF4 paging, row copying and export dialogs. The examples also include a Rust DBC generator and a parser.
 
 The native window tests invoke deferred viewport callbacks while the parent receives no redraws. They check independent input, worker replies, closing one of several tools and canceling a prompt with unsaved changes. The compositor and system clipboard still need a desktop check.
 
 ## CAN FD checks
 
-Run `cargo test --locked --lib fd_` with `CYDERVIS_MF4_VERIFY_PYTHON` set to the Python executable with python-can and asammdf installed. The test invokes `verify_fd.py` on the original capture, exported interval and decoded file. Linux also checks the SocketCAN packet layout, malformed datagrams and simulated controller settings. These tests require no adapters. Follow the [isolated two-adapter procedure](../docs/src/cydervis_user_guide.md#isolated-fd-bench-check) to validate a specific controller and driver.
+Run `cargo test --locked --lib fd_` with `CYDERVIS_MF4_VERIFY_PYTHON` set to the Python executable with python-can and asammdf installed. The test invokes `verify_fd.py` on the original capture, exported interval and decoded file. Linux also checks the SocketCAN packet layout, malformed datagrams and simulated controller settings. These tests require no adapters. Follow the [isolated two-adapter procedure](../docs/src/can-fd.md#isolated-fd-bench-check) to validate a specific controller and driver.
 
 ## Wayland window check
 
@@ -81,7 +83,7 @@ Test builds use Tokio timers for virtual-clock tests. Observed service timings a
 
 The active-receiver tests use mock service health replies, known queue-counter changes, a failing writer and a numbered stream that exceeds the plot buffer. They check loss accounting, a bus-off controller on an up service, error masks and payloads, interruption and reconnect. The Linux tests validate SocketCAN packet parsing. On a dedicated bench compare displayed error state, counters and captured error bytes with the adapter's diagnostics and a second receiver. Verify driver support before interpreting an absent error event.
 
-1. Run `cargo run --release --locked`. Inspect the receive table, resize the divider and verify the tabs at minimum window size.
+1. Run `cargo run --release --locked -- --demo`. Choose **Split below** on **Receive**, inspect the table, resize the divider and verify the tabs at minimum window size.
 2. Open `tests/mf4/raw.mf4` with **MF4 viewer** and load `tests/transmit.dbc`. Check paging, message filtering and CSV export. Check that a cancelled export preserves the destination.
 3. In **DBC**, open the editor, modify a signal, validate, save to a new file and reopen it. Check that closing with unsaved edits prompts first.
 4. On a virtual or isolated test bus, connect and verify receive, trace and recording. Check one-shot, cyclic cancellation, disconnect and reconnect with a second observer. Validate hardware timestamps with a supported adapter.

@@ -8,16 +8,17 @@ Build a dashboard from CAN signals, inspect the frames behind a measurement and 
 
 ## Open your first dashboard
 
-1. Keep `examples/imu-dashboard.cydervis` beside `examples/imu.dbc` in the checkout. While disconnected, choose **Main menu → Open project…** and open the dashboard.
-2. Find **Attitude & angular velocity**. Pitch and roll share the top row. The three gyro signals use a different vertical scale directly below. Choose **Edit**, change **Time span** to 5 seconds and select **Done**. Only this chart changes.
-3. Right-click **Receive** and choose **Split below**. Drag the divider to give the charts more room, or choose **Merge tabs** to return to one pane.
-4. Use **Main menu → Save project as…** and choose a new name. To share the layout and its signal definitions, see [Sharing a bench project](cydervis_user_guide.md#sharing-a-bench-project).
+1. Start CyderVis and choose **Try IMU example → Open**. From a terminal you can also use `cydervis --demo`. The **Simulated · Offline** label means you are looking at a fixed 12-second snapshot. Nothing is sent to a CAN bus.
+2. Read the gauges at the end of the snapshot. Pitch is **10°** and roll is **20°**, so **Positive roll** is on.
+3. Choose **Edit** on **Attitude & angular velocity**. Pitch and roll share the top row. The three gyro signals use a different scale below. Change **Time span** to 5 seconds and select **Done**. Only this chart changes.
+4. Right-click **Receive** and choose **Split below**. Look for extended ID `00080302` (**TiltAngles**). Open **Trace** to see the individual frames. [Inspect history](dashboard.md#inspect-history) explains how to jump from a chart to a frame.
+5. Drag the divider to give the charts more room, or choose **Merge tabs** to return to one pane. Use **Main menu → Save project as…** to keep your layout. [Export a portable copy](workspace.md#sharing-a-bench-project) to take it and the DBC to another machine.
 
-Opening the desktop project restores the layout. The screenshot shows simulated measurements. The gauges need incoming frames to display values.
+A project stores display settings and database references. Opening [imu-dashboard.cydervis](https://github.com/cyborg-dynamics-engineering/cyder-vis/tree/main/examples) beside `imu.dbc` restores the layout with empty charts. Choose **Try IMU example** again to reload the simulated measurements.
 
 ## Try the dashboard on Linux
 
-Install the [Linux CAN tools](getting_started_linux.md#build-and-launch). With the example project open, choose **Interface → Add interface… → Create virtual CAN**. Select **Start** and then **Connect** on the new virtual interface. Return to **Dashboard**.
+Install the [Linux CAN tools](getting_started_linux.md#connect-to-socketcan). With the example project open, choose **Interface → Add interface… → Create virtual CAN**. Select **Start** and then **Connect** on the new virtual interface. Return to **Dashboard**.
 
 The commands below use `vcan0`. Check the name of the virtual interface you just created and substitute it if needed. Use only that virtual interface for this exercise.
 
@@ -37,9 +38,9 @@ When finished, choose **Disconnect** and then **Stop** on the virtual interface 
 
 ## Explore further
 
-- [Add and arrange dashboard widgets](cydervis_user_guide.md#dashboard) or [find a frame from a chart](cydervis_user_guide.md#inspect-history).
-- [Inspect a simulated IMU exchange](cydervis_user_guide.md#inspecting-a-cyder-imu) or [replay a recording](cydervis_user_guide.md#replaying-a-recording) offline.
-- [Record a fault window](cydervis_user_guide.md#triggered-recording) or [compare two firmware runs](cydervis_user_guide.md#comparing-firmware-runs).
+- [Add and arrange dashboard widgets](dashboard.md#dashboard) or [find a frame from a chart](dashboard.md#inspect-history).
+- [Inspect a simulated IMU exchange](imu.md#inspecting-a-cyder-imu) or [replay a recording](viewer.md#replaying-a-recording) offline.
+- [Record a fault window](record.md#triggered-recording) or [compare two firmware runs](cli.md#comparing-firmware-runs).
 
 ## Cyder CAN devices
 

@@ -1,5 +1,18 @@
 # Getting started on Linux
 
+## Run a portable build
+
+Download the Linux x86-64 executable from [Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases) into a writable folder. In that folder, make the file executable and open it. Match the filename to the version you downloaded.
+
+```sh
+chmod +x cydervis-0.1.1-linux-x86_64
+./cydervis-0.1.1-linux-x86_64
+```
+
+Use **Try IMU example → Open** for the [offline dashboard](index.md#open-your-first-dashboard). The dashboard, DBC editor and MF4 viewer work without a CAN interface. If a file chooser fails to appear, check the desktop portal and its backend for your desktop environment.
+
+![Disconnected Interface tab with offline tools and the IMU example](images/cydervis_opened.png)
+
 ## Build and launch
 
 Install stable Rust, Git LFS, a C toolchain, OpenGL development files and X11 or Wayland support. Native file dialogs use xdg-desktop-portal with a desktop-specific backend. For CAN interface management, install can-utils, iproute2 and polkit with a running authentication agent.
@@ -13,9 +26,9 @@ cargo build --release --locked
 ./target/release/cydervis
 ```
 
-![CyderVis on startup](images/cydervis_opened.png)
-
 ## Connect to SocketCAN
+
+Install **can-utils** and **iproute2** from your distribution. Interface changes also need polkit and a running authentication agent. On Debian or Ubuntu, the arrow beside `sudo apt install can-utils` opens a terminal with the command filled in. Review it and press Enter to run it. If your terminal is unsupported, paste the command into a terminal yourself. Restart CyderVis after installation.
 
 On **Interface**, choose **Add interface…** and select a SocketCAN device or **Create virtual CAN**. Choose the bitrate for a physical device and click **Start**. Approve the interface operation in the system authentication dialog, then choose **Connect** on the running row.
 

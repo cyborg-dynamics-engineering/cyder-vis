@@ -1,0 +1,89 @@
+# Interfaces and two buses
+
+## Connect and receive data in CyderVis
+
+1. Open the **Interface** tab to see running CAN interfaces, their configured bitrate and estimated bus loading.
+2. If your device is not running, choose **Add interface…**, select its adapter and bitrate, then click **Start** in the new window.
+3. Click **Connect** on its row to begin receiving frames. By default, use **Disconnect** before selecting another interface.
+
+If other devices are active on the bus, incoming CAN frames will begin streaming into CyderVis and appear in the viewing table.
+
+## Interface controls
+
+The **Interface** tab lists running interfaces with their bitrate, estimated bus
+loading, **Connect / Disconnect** and **Stop** controls. Disconnecting leaves the
+interface running. Stopping the connected interface disconnects it first. Other
+interfaces continue running. Bus loading is observed independently of the active
+connection, estimates frame lengths and bit stuffing, and
+shows **—** while the first measurement is pending or the bitrate is unknown.
+With FD and BRS, the estimate weights the data phase by the reported rate ratio.
+If the data rate is unknown it uses the nominal rate throughout.
+
+Choose **Add interface…** to open the setup window. Its **Start** button
+is disabled when the selected interface is already up. Hover it to see why. On
+Linux, select a SocketCAN device or **Create virtual CAN** for the next available
+`vcanN` name. Interface changes use `ip` via `pkexec`. Install iproute2 and polkit
+with a desktop authentication agent.
+
+On Windows, use [Cyder CAN Utils](https://github.com/cyborg-dynamics-engineering/cyder-can-utils) with protocol v1, `--list-adapters`, `--device`
+and `--name` support. Select **gsusb**, **slcan** or **pcan**, choose a device from
+the dropdown, then click **Start**. SLCAN lists the available COM ports.
+gsusb lists connected USB adapter interfaces, including unavailable adapters.
+PCAN lists attached USB, PCI and LAN channels through PCAN-Basic. Install the PEAK
+driver and matching-architecture `PCANBasic.dll`. Use **Refresh** after plugging in
+or removing an adapter. Multiple devices require an explicit choice. Busy devices
+can be inspected but cannot be brought up until their owning server is stopped.
+
+For gsusb and PCAN, enter an **Adapter nickname** and click **Save name**. Clear
+and save to remove it. Names and selections are stored in
+`adapter_preferences.json` in `%APPDATA%\CyderVis` on Windows or
+`$XDG_DATA_HOME/cydervis` on Linux (default `~/.local/share/cydervis`).
+When no JSON file exists, CyderVis reads the previous version's
+`adapter_preferences.cfg`. Saving a change writes the new file and leaves the
+old one intact.
+gsusb names follow the serial number and USB interface, even if the USB address
+changes. PCAN names follow the hardware GUID and controller where supported, or
+a unique configured PCAN device ID and controller. On older PCAN hardware without
+a GUID, assign a unique device ID using PEAK tools first. Missing, default or
+duplicate identities cannot be nicknamed safely; the UI explains how to resolve
+this. A missing saved adapter is never silently replaced by a different device.
+The running-interface list uses the same label as the adapter dropdown, including
+its nickname and device details. New service names use the nickname where present,
+otherwise the device name (or COM port for SLCAN). Spaces and other characters are
+converted to underscores for crosscan's pipe names. Colliding names get a suffix.
+
+CyderVis checks `CYDERVIS_CANSERVER` for an explicit executable path, then an
+adjacent `win-can-utils/target/debug/canserver.exe` when running from a source
+checkout, then PATH. For example, to run a local checkout from PowerShell, use the following commands.
+
+```powershell
+$env:CYDERVIS_CANSERVER = 'D:\git\win-can-utils\target\debug\canserver.exe'
+cargo run --locked
+```
+
+CyderVis can start several servers and stops only the selected server from its
+row. Servers it starts are also stopped when CyderVis exits. For externally
+started servers, **Stop** brings the CAN interface down through the service API
+and leaves the external process running. Its row disappears when the interface
+is down. Use Add interface to start it again. Down, faulted and disconnected
+interfaces are excluded from the running-interface list. Server diagnostics
+are saved to `canserver_NAME.log` in the application's user-data directory. Use
+**Connect** on a running row to connect through crosscan's versioned service
+client. Linux continues to use SocketCAN directly.
+
+The Add interface dropdown greys out adapters already running in another
+CyderVis instance or started manually with canserver. Matching uses device
+selectors and hardware availability, independent of the service name or saved
+preferences. Opening the window refreshes discovery. External service starts
+and stops also refresh it while open. Busy adapters show their reason in a
+tooltip and become available again after the other interface releases them.
+
+## Following a gateway across two CAN buses
+
+Choose **Interface → Enable two buses**. Select either bus button and connect a different adapter on each. You can assign both DBCs in a project first, or load each DBC while its slot is selected. Later DBC edits affect only the focused slot. The receive table, history, filters, timing, plots, triggers and recording controls follow that slot. Both receivers keep running. Hover a bus for health counters. To return to **Single bus**, stop any joint recording, disconnect the unwanted adapter and select the slot to keep. The other slot's session is discarded.
+
+**Record both…** creates one raw MF4 with stable channels 1 and 2, including frames hidden by filters. It can run alongside per-interface recordings. Disconnecting a device leaves the other receiver running. Reconnect the same adapter to resume its channel. Keep the adjacent `.trigger.json` for drop and reconnect markers. The first event after reconnect also carries a clock restart flag. Choose **Stop joint recording**, then **View both maps** and open the raw file. This uses the current DBC snapshots by numbered channel. Check the assignments against the capture before decoding. Use structured CSV to retain the interface, channel and ID format on every row.
+
+Each clock's first sample is aligned independently to its arrival on the host. Later samples preserve source intervals. The signed µs values show the difference between aligned timestamps and host arrival, including queue delay and drift. **Cross-bus timing is uncalibrated.** Verify gateway latency with a shared hardware clock.
+
+Entering two-bus mode or switching focus stops all sends. Choose **Select bus … for TX**, check the adapter name, then explicitly start sends on that bus. Stop All TX, loss of the target and reconnection clear the selection. CyderVis never forwards frames between the two interfaces.

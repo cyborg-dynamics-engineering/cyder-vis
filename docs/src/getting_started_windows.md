@@ -1,5 +1,11 @@
 # Getting started on Windows
 
+## Run a portable build
+
+Download the Windows x86-64 executable from [Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases). Save it in a writable folder, extract it first if it came in a ZIP, then double-click the `.exe`. You can open the [IMU example](index.md#open-your-first-dashboard), MF4 viewer or DBC editor without installing a driver.
+
+If you downloaded a portable build, skip to [Connect a CAN adapter](#connect-a-can-adapter) for live traffic.
+
 ## Build and launch
 
 Install stable Rust, Visual Studio C++ Build Tools with a Windows SDK, and Git LFS. From the root of the CyderVis checkout, run the following in PowerShell.
@@ -10,15 +16,11 @@ cargo build --release --locked
 .\target\release\cydervis.exe
 ```
 
-You can copy the executable to another folder. The offline viewer and editor work without a CAN driver.
-
-![CyderVis on startup](images/cydervis_opened.png)
-
 ## Connect a CAN adapter
 
 Use a [Cyder CAN Utils](https://github.com/cyborg-dynamics-engineering/cyder-can-utils) build with service protocol v1 and support for `--name`, `--device` and `--list-adapters`. Older win-can-utils builds may lack these options. Put `canserver.exe` on `PATH` or set `CYDERVIS_CANSERVER` to its full path before launching CyderVis.
 
-The Windows service supports live classic CAN. You can [inspect recorded CAN FD frames](cydervis_user_guide.md#can-fd) offline.
+The Windows service supports live classic CAN. You can [inspect recorded CAN FD frames](can-fd.md) offline.
 
 1. On **Interface**, select **Add interface…**.
 2. Choose **gsusb**, **slcan** or **pcan**, select your adapter and set the bus bitrate.

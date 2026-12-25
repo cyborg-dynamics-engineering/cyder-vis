@@ -2,12 +2,21 @@
 authors = ["Ryan Marple"]
 language = "en"
 src = "src"
-title = "CyderVis Documentation"
-description = "CyderVis is an open-source CAN bus diagnostic tool for Windows and Linux. Receive, decode, plot, transmit and record CAN messages, edit DBC files and inspect MF4 captures."
+title = "CyderVis Manual"
+description = "Build a CAN dashboard, capture a fault and inspect individual frames on Windows and Linux."
 
 [build]
 build-dir = "book"
+create-missing = false
 
 [output.html]
 additional-css = ["src/custom.css"]
 site-url = "/cyder-vis/"
+git-repository-url = "https://github.com/cyborg-dynamics-engineering/cyder-vis"
+no-section-label = true
+
+[output.html.redirect]
+"getting_started/getting_started.html" = "../index.html"
+
+[output.html.search]
+enable = true

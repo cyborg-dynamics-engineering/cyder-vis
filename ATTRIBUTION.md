@@ -53,4 +53,4 @@ After changing dependencies, run `python3 scripts/desktop-licences.py` and revie
 
 ## Documentation
 
-The [manual](docs/src/) is built by [mdBook](https://github.com/rust-lang/mdBook). Its generated HTML uses the theme and assets from the version installed by the [documentation workflow](.github/workflows/deploy.yml).
+The [manual](docs/src/) is built by [mdBook](https://github.com/rust-lang/mdBook). The [documentation workflow](.github/workflows/deploy.yml) pins version 0.5.3. See [Manual credits](docs/src/site-notices.md) for the theme, fonts, scripts and icon notices included with the site. The workflow and notice inventory draw on the JacaPlan manual.
