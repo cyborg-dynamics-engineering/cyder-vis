@@ -38,7 +38,7 @@ background checks and in-app installation.
 ## Sharing a bench project
 
 1. Load a DBC and set up the view, plots and recording options. Under **DBC → Message watchlists**, save the current message filter under a name. Add the raw or DBC transmit rows a colleague will need, including signal values and cycle times.
-2. Choose **Save project as…** in the main menu. The version 1 `.cydervis` file stores relative DBC paths, version and a content fingerprint, watchlists and current selection, plot order and zoom span, display formats, tab, window size and divider, recording scope and filters, heartbeat expectations, trigger settings and transmit templates.
+2. Choose **Save project as…** in the main menu. The version 1 `.cydervis` file stores relative DBC paths, version and a content fingerprint, watchlists and current selection, dashboard widgets and chart time spans, display formats, tab groups, window size and divider, recording scope and filters, heartbeat expectations, trigger settings and transmit templates.
 3. For another workstation choose **Export portable copy**. Tick each DBC you want to share and choose a new folder. Send the project and the selected files together. An unchecked DBC remains a reference by file name. The export copies no captures or unrelated files. Local adapter identities, nicknames, interface prefixes and the recording folder stay on your machine. Candump rules apply to the interface explicitly chosen on the destination.
 4. Disconnect, choose **Open project…** and confirm replacing the current offline view and drafts. Opening never selects or connects an adapter. Recording, triggers and every send start inactive. Inspect the restored settings and deliberately choose an interface on this computer, even if a local adapter has the same nickname.
 
@@ -73,7 +73,13 @@ Each clock's first sample is aligned independently to its arrival on the host. L
 
 Entering two-bus mode or switching focus stops all sends. Choose **Select bus … for TX**, check the adapter name, then explicitly start sends on that bus. Stop All TX, loss of the target and reconnection clear the selection. CyderVis never forwards frames between the two interfaces.
 
-Disconnecting freezes the last received values. Drag the divider along the top edge of the tabs to resize the receive table. The screenshots in this guide use simulated IMU frames.
+Disconnecting freezes the last received values. The screenshots in this guide use simulated IMU frames.
+
+## Arrange tabs
+
+**Receive** and **Timing** open in the same row as the other tabs. To see two views at once, drag a tab down into the workspace and release when **Split below** appears. You can also right-click a tab and choose **Split below**.
+
+Drag the divider to resize the two panes. Drop more tabs anywhere in the other pane to move them into that group. For example, keep **Dashboard** above while switching between **Receive** and **Trace** below. Each group shows one view at a time. Choose **Merge tabs** or move the last tab out of a group to return to one pane.
 
 ![CyderVis Streaming](images/cydervis_streaming.png)
 
@@ -144,21 +150,28 @@ Click an ID or enter a hexadecimal ID and set **EXT** for extended frames. Enter
 
 **Age** measures monotonic time since the last fresh arrival, or elapsed waiting time before the first sample. Period statistics use frame timestamps. Reordered frames count as arrivals but cannot rewind the last sample or clear an outage. **Jitter** is the population standard deviation of measured periods. **Worst gap** includes an ongoing silence.
 
-## Plotting Decoded Data
+## Dashboard
 
-1. Open the **Plot** tab.
-2. Click on any decoded variable name in the viewing table to toggle it on or off in the plot view.
+Open **Dashboard** and choose **+ Add widget**. Select a display and search the loaded DBC by message, signal or CAN ID. Choose a signal to place the widget. You can also click a signal name in **Receive** to toggle a standalone chart. For a worked example, open `examples/imu-dashboard.cydervis` alongside `examples/imu.dbc`. It opens offline.
 
-Each signal has its own vertical scale. The live plot retains 30 seconds of high and low samples from each 10 ms interval. The label **10 ms extrema only** means intermediate samples may be missing. **Pause plot** freezes the display. Recording and acquisition continue. Click a legend entry to remove a signal.
+- **Chart** shows history. **Value** shows the latest number. **Gauge** and **Bar** show a value within a range. **Indicator** lights up at or above a threshold.
+- Choose **+ Text** for a heading or note. Use **Edit** or right-click a widget to change labels, colors, signal and display settings. Changes appear as you edit. You can also duplicate or remove the widget.
+- Drag a widget by its header and resize with the bottom right corner. Drag the sheet background or use the scrollbars to move around. **Home** returns to the top left. Set **Grid** to change the spacing between dots. **Snap** aligns moves and resizes to that grid.
+- Choose **Save project as…** in the main menu to keep your dashboard and tab groups. Older projects open each saved plot as a chart.
 
-Hover to inspect a sample. Click twice to set **A** and **B**. Each cursor snaps to a retained sample and shows its value, unit and time. Read the signed time difference and, for matching units, the value difference. Choose **A** or **B** to replace a specific cursor. Drag a lane to pan or use **Pan**, **Zoom** and **Fit**. Red lines break the plot at reported gaps, invalid samples and intervals over three times the typical spacing. Spacing is a display heuristic for irregular signals.
+### Combine and stack signals
 
-Select a trace row and switch to **Plot** to position the time cursor. Live lanes use app time. Click a sample then **Show frame** to return to its exact trace event. Filtered or expired history may leave a sample without an available source.
+All rows in a chart share its time axis. Choose **Edit** on a chart, then **+ Overlay** to add a signal on the same Y axis, or **+ Stacked row** to start a separate Y axis below. For example, overlay pitch and roll on the top row and stack gyro data beneath them. Use **Move** to regroup signals and clear **Auto Y** to set limits for one row.
 
-![CyderVis Plotting](images/cydervis_plotting.png)
+Each chart has its own **Pause**, zoom and **Fit** controls. Drag inside a graph to pan, then choose **Latest** to return to the end of its history. Choose **Edit** to enter a precise time span. **Pause view** freezes all live displays. Acquisition and recording continue.
 
-> 💡 **Note:**
-> Data must be decoded using a .dbc file to enable plotting.
+### Inspect history
+
+**Timeline** brings the dashboard signals together for cursor measurements. The live plots retain 30 seconds of high and low samples from each 10 ms interval. Intermediate samples may be missing.
+
+Hover to inspect a sample. Click twice to set **A** and **B**. Each cursor snaps to a retained sample and shows its value, unit and time. Read the signed time difference and, for matching units, the value difference. Choose **A** or **B** to replace a specific cursor. Drag a lane to pan or use **Pan**, **Zoom** and **Fit**. Red lines mark gaps, including intervals over three times the typical spacing. Spacing is a display heuristic for irregular signals.
+
+Select a trace row and switch to **Dashboard → Timeline** to position the time cursor. Live lanes use app time. Click a sample on the sheet or timeline, then **Show frame** to return to its trace event. Filtered or expired history may leave a sample without an available source.
 
 ---
 
@@ -560,7 +573,7 @@ save it and load it through the corresponding DBC picker.
 
 ## Inspecting the live trace
 
-Selecting **Trace** shows the frame table in the upper pane and recording controls below. Switch to any other tab to return to Receive.
+Select **Trace** to see the frame table. Expand **Recording & filters** to change recording options or filter the table. Select **Receive** for the latest values grouped by ID.
 
 Set **Capacity** on **Trace** to keep between 1 and 100,000 matching frames. The default is 8,192. The count and elapsed time cover the first through last retained timestamps. Only frames passing the DBC selection and applied trace filter take space. Changing either filter removes excluded rows. Widening a filter includes future matches and cannot restore discarded traffic.
 

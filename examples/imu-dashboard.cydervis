@@ -1,0 +1,321 @@
+{
+  "version": 1,
+  "dbc": {
+    "path": "imu.dbc",
+    "version": "0.1",
+    "sha256": "afaa460222518f14a11ff373ef973b781d0a985546c9e5c99663462f73472036"
+  },
+  "imu": {
+    "baseline": {
+      "ProductInfo.part_no": "1234",
+      "ProductInfo.major": "3",
+      "ProductInfo.minor": "2",
+      "ProductInfo.patch": "1",
+      "Status.status": "0",
+      "DeviceId.id": "2",
+      "GyroFilter.odr_div": "4",
+      "StatusRate.status_rate": "1"
+    }
+  },
+  "watches": {},
+  "selection": {
+    "messages": null,
+    "non_decoded": true
+  },
+  "trace": "",
+  "capacity": 8192,
+  "layout": {
+    "span_us": 30000000,
+    "decimal_id": false,
+    "decimal_data": false,
+    "period": false,
+    "dashboard": {
+      "grid": 16,
+      "snap": true,
+      "widgets": [
+        {
+          "kind": "Text",
+          "label": "IMU   /   Motion overview",
+          "position": [16, 0],
+          "size": [560, 48],
+          "color": [210, 224, 238],
+          "background": [27, 36, 48],
+          "text_size": 23,
+          "rows": [],
+          "range": [-100, 100],
+          "decimals": 2,
+          "threshold": 0.0,
+          "span_us": 10000000
+        },
+        {
+          "kind": "Chart",
+          "label": "Attitude & angular velocity",
+          "position": [16, 48],
+          "size": [752, 336],
+          "color": [210, 224, 238],
+          "background": [27, 36, 48],
+          "text_size": 23,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [525058, true],
+                    "pitch"
+                  ],
+                  "label": "Pitch",
+                  "color": [65, 210, 195]
+                },
+                {
+                  "source": [
+                    [525058, true],
+                    "roll"
+                  ],
+                  "label": "Roll",
+                  "color": [248, 186, 88]
+                }
+              ],
+              "bounds": null
+            },
+            {
+              "lines": [
+                {
+                  "source": [
+                    [524546, true],
+                    "x"
+                  ],
+                  "label": "Gyro X",
+                  "color": [113, 171, 255]
+                },
+                {
+                  "source": [
+                    [524546, true],
+                    "y"
+                  ],
+                  "label": "Gyro Y",
+                  "color": [233, 123, 164]
+                },
+                {
+                  "source": [
+                    [524546, true],
+                    "z"
+                  ],
+                  "label": "Gyro Z",
+                  "color": [187, 152, 247]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [-100, 100],
+          "decimals": 2,
+          "threshold": 0.0,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Gauge",
+          "label": "Pitch",
+          "position": [784, 48],
+          "size": [208, 208],
+          "color": [210, 224, 238],
+          "background": [27, 36, 48],
+          "text_size": 23,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [525058, true],
+                    "pitch"
+                  ],
+                  "label": "Pitch",
+                  "color": [65, 210, 195]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [-30, 30],
+          "decimals": 2,
+          "threshold": 0.0,
+          "span_us": 10000000
+        },
+        {
+          "kind": "Gauge",
+          "label": "Roll",
+          "position": [1008, 48],
+          "size": [208, 208],
+          "color": [210, 224, 238],
+          "background": [27, 36, 48],
+          "text_size": 23,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [525058, true],
+                    "roll"
+                  ],
+                  "label": "Roll",
+                  "color": [248, 186, 88]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [-45, 45],
+          "decimals": 2,
+          "threshold": 0.0,
+          "span_us": 10000000
+        },
+        {
+          "kind": "Bar",
+          "label": "Vertical acceleration",
+          "position": [784, 272],
+          "size": [432, 112],
+          "color": [210, 224, 238],
+          "background": [27, 36, 48],
+          "text_size": 23,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [524802, true],
+                    "z"
+                  ],
+                  "label": "Accel Z",
+                  "color": [113, 171, 255]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [0, 10000],
+          "decimals": 0,
+          "threshold": 0.0,
+          "span_us": 10000000
+        },
+        {
+          "kind": "Chart",
+          "label": "Acceleration",
+          "position": [16, 400],
+          "size": [752, 224],
+          "color": [210, 224, 238],
+          "background": [27, 36, 48],
+          "text_size": 23,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [524802, true],
+                    "x"
+                  ],
+                  "label": "Accel X",
+                  "color": [65, 210, 195]
+                },
+                {
+                  "source": [
+                    [524802, true],
+                    "y"
+                  ],
+                  "label": "Accel Y",
+                  "color": [248, 186, 88]
+                },
+                {
+                  "source": [
+                    [524802, true],
+                    "z"
+                  ],
+                  "label": "Accel Z",
+                  "color": [113, 171, 255]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [-100, 100],
+          "decimals": 0,
+          "threshold": 0.0,
+          "span_us": 5000000
+        },
+        {
+          "kind": "Value",
+          "label": "Gyro Z",
+          "position": [784, 400],
+          "size": [208, 224],
+          "color": [210, 224, 238],
+          "background": [27, 36, 48],
+          "text_size": 23,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [524546, true],
+                    "z"
+                  ],
+                  "label": "Gyro Z",
+                  "color": [187, 152, 247]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [-100, 100],
+          "decimals": 0,
+          "threshold": 0.0,
+          "span_us": 10000000
+        },
+        {
+          "kind": "Indicator",
+          "label": "Positive roll",
+          "position": [1008, 400],
+          "size": [208, 224],
+          "color": [210, 224, 238],
+          "background": [27, 36, 48],
+          "text_size": 23,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [525058, true],
+                    "roll"
+                  ],
+                  "label": "Roll",
+                  "color": [248, 186, 88]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [-100, 100],
+          "decimals": 2,
+          "threshold": 0.0,
+          "span_us": 10000000
+        }
+      ]
+    }
+  },
+  "tab": "Dashboard",
+  "window": [1280, 800],
+  "panel": 386,
+  "scope": "All",
+  "epoch": "Application",
+  "mode": 0,
+  "mf4": true,
+  "expectations": [],
+  "triggers": {
+    "pre_ms": 10000,
+    "post_ms": 5000,
+    "capacity": 50000,
+    "keep": 10,
+    "rearm": false,
+    "heartbeat": null,
+    "level": null,
+    "bus_changes": false
+  },
+  "templates": []
+}

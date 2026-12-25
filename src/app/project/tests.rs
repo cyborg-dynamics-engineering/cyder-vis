@@ -318,3 +318,35 @@ fn legacy_plots_and_split_dashboard_round_trip_offline() {
         assert_eq!(serde_json::to_value(next.live.layout()).unwrap(), layout);
     }
 }
+
+#[test]
+fn dashboard_example_opens_offline_with_shared_signal_history() {
+    let ctx = Context::default();
+    let mut app = App::new(&ctx).unwrap();
+    app.open_project(&ctx, "examples/imu-dashboard.cydervis".into(), None)
+        .unwrap();
+    assert!(app.project.warning.is_none() && app.engine.connected().is_none());
+    assert_eq!(app.tab, Tab::Dashboard);
+    assert_eq!(app.live.layout().plots.len(), 8);
+    let _ = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                vec2(1280., 800.),
+            )),
+            ..Default::default()
+        },
+        |ctx| app.panels(ctx),
+    );
+    let output = ctx.run(egui::RawInput::default(), |ctx| app.panels(ctx));
+    let edits = output
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Edit" => Some(&t.galley),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(edits.len(), 7);
+    assert!(edits.iter().all(|g| g.rows.len() == 1 && !g.elided));
+}
