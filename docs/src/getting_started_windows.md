@@ -8,7 +8,7 @@ If you downloaded a portable build, skip to [Connect a CAN adapter](#connect-a-c
 
 ## Build and launch
 
-Install stable Rust, Visual Studio C++ Build Tools with a Windows SDK, and Git LFS. From the root of the CyderVis checkout, run the following in PowerShell.
+Install stable Rust, Visual Studio C++ Build Tools with a Windows SDK, and Git LFS. The build uses the SDK resource compiler to embed the company icon and the version from `Cargo.toml`. From the root of the CyderVis checkout, run the following in PowerShell.
 
 ```powershell
 git lfs pull

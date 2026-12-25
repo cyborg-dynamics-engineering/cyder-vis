@@ -6,7 +6,7 @@ On the desktop, select **? → About CyderVis** to read these credits offline. *
 
 ## Adapted code and tooling
 
-[Ryan Marple’s JacaPlan](https://github.com/Ryan6338/JacaPlan) is the source of adaptations in the [title bar](src/app/titlebar.rs), Wayland window and clipboard handling, [About view](src/app/about.rs), [update client](src/updates.rs) and [release tooling](scripts/). [NOTICE](NOTICE) preserves the MIT licence for those portions.
+[Ryan Marple’s JacaPlan](https://github.com/Ryan6338/JacaPlan) is the source of adaptations in the [title bar](src/app/titlebar.rs), Wayland window and clipboard handling, [About view](src/app/about.rs), [update client](src/updates.rs), [Windows SDK resource lookup](build.rs) and [release tooling](scripts/). [NOTICE](NOTICE) preserves the MIT licence for those portions.
 
 ## Examples and test data
 
