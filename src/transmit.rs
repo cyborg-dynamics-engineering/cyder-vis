@@ -234,6 +234,7 @@ impl Transmit {
 
 #[derive(Default)]
 pub struct Transmit {
+    fd: crate::fd::Draft,
     rows: Vec<Row>,
     next: u64,
     definitions: Arc<[MessageDefinition]>,
@@ -400,6 +401,7 @@ impl Transmit {
         }
     }
     pub fn ui(&mut self, ui: &mut Ui, engine: &mut Engine) {
+        self.fd.ui(ui, engine);
         ui.horizontal_wrapped(|ui| {
             if ui.button("+ Add new").clicked() {
                 self.add(None);

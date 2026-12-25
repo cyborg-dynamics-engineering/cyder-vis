@@ -2,11 +2,14 @@ mod about;
 mod databases;
 mod dual;
 mod imu;
+mod install;
 mod project;
 pub(crate) use project::{RecordingProfile, recording_profile};
 mod titlebar;
 mod trace;
 mod triggers;
+mod workspace;
+use workspace::{Split, Tab};
 
 use crate::{
     dbc_filter::Selection,
@@ -51,6 +54,7 @@ pub fn run() -> eframe::Result {
             titlebar::install(cc);
             let app = App {
                 updates: Updates::local(),
+                tools_prompt: crate::system_tools::InstallPrompt::detect(),
                 ..App::new(&cc.egui_ctx)?
             };
             #[cfg(target_os = "linux")]
@@ -64,6 +68,15 @@ pub fn run() -> eframe::Result {
 }
 
 fn theme(ctx: &Context) {
+    // Hack ships with egui and supplies arrows missing from the regular UI fonts.
+    let mut fonts = egui::FontDefinitions::default();
+    fonts
+        .families
+        .entry(egui::FontFamily::Proportional)
+        .or_default()
+        .push("Hack".into());
+    ctx.set_fonts(fonts);
+
     ctx.set_theme(egui::Theme::Dark);
     ctx.style_mut(|style| {
         style.spacing.item_spacing = vec2(9., 6.);
@@ -88,16 +101,6 @@ fn theme(ctx: &Context) {
         v.warn_fg_color = Color32::from_rgb(247, 192, 103);
         v.error_fg_color = Color32::from_rgb(255, 131, 132);
     });
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-enum Tab {
-    Imu,
-    Interface,
-    Plot,
-    Transmit,
-    Dbc,
-    Trace,
 }
 
 fn tab_bar(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
@@ -152,7 +155,10 @@ struct App {
     viewer: Viewer,
     picker: Option<MessagePicker>,
     tab: Tab,
+    dragging_tab: Option<Tab>,
     error_dialog: Confirm,
+    tools_prompt: Option<crate::system_tools::InstallPrompt>,
+    tools_dialog: Confirm,
     confirm_exit: Option<Confirm>,
     #[cfg(target_os = "linux")]
     _clipboard: Option<popup::clipboard::Listener>,
@@ -192,7 +198,10 @@ impl App {
             viewer: Viewer::default(),
             picker: None,
             tab: Tab::Interface,
+            dragging_tab: None,
             error_dialog: Confirm::default(),
+            tools_prompt: None,
+            tools_dialog: Confirm::default(),
             confirm_exit: None,
             #[cfg(target_os = "linux")]
             _clipboard: None,
@@ -202,6 +211,7 @@ impl App {
     }
 
     fn dbc_actions(&mut self, ui: &mut Ui) {
+        let mut show_dbc = false;
         let engine = &mut self.engine;
         let can_change = self.picker.is_none() && !engine.tx_stopping();
         let hint = "Finish filtering and wait for Stop All TX.";
@@ -223,7 +233,7 @@ impl App {
             {
                 if engine.connected().is_some() || engine.databases.files.len() > 1 {
                     self.mapping.edit(engine.single_map(Some(path)));
-                    self.tab = Tab::Dbc;
+                    show_dbc = true;
                 } else if let Err(e) = engine.load_dbc(Some(path)) {
                     engine.error(e);
                 } else {
@@ -241,7 +251,7 @@ impl App {
         {
             if engine.connected().is_some() || engine.databases.files.len() > 1 {
                 self.mapping.edit(engine.single_map(None));
-                self.tab = Tab::Dbc;
+                show_dbc = true;
             } else if let Err(e) = engine.load_dbc(None) {
                 engine.error(e);
             } else {
@@ -263,6 +273,9 @@ impl App {
                     selection.non_decoded,
                 ));
             }
+        }
+        if show_dbc {
+            self.activate(Tab::Dbc);
         }
     }
 
@@ -302,97 +315,6 @@ impl App {
                     }
                     ui.weak("Create, edit and validate DBC files offline.");
                 });
-            });
-    }
-
-    fn panels(&mut self, ctx: &Context) {
-        self.header(ctx);
-        self.pair_bar(ctx);
-        let height = ctx.available_rect().height();
-        let max = (height - 165.).max(170.);
-        let min = self.project.resize.take().map(|v| v.clamp(170., max));
-        let panel = egui::TopBottomPanel::bottom("tools")
-            .resizable(true)
-            .height_range(min.unwrap_or(170.)..=min.unwrap_or(max))
-            .default_height((height * 0.43).max(240.))
-            .frame(
-                Frame::new()
-                    .fill(BAR)
-                    .inner_margin(egui::Margin::symmetric(16, 10)),
-            )
-            .show(ctx, |ui| {
-                ui.set_min_height(ui.available_height());
-                tab_bar(ui, |ui| {
-                    for (tab, title) in [
-                        (Tab::Interface, "Interface"),
-                        (Tab::Plot, "Plot"),
-                        (Tab::Transmit, "Transmit"),
-                        (Tab::Dbc, "DBC"),
-                        (Tab::Trace, "Trace"),
-                    ] {
-                        if tab_button(ui, title, self.tab == tab, 94.) {
-                            self.tab = tab;
-                        }
-                    }
-                    if self.project.imu.is_some()
-                        && tab_button(ui, "IMU", self.tab == Tab::Imu, 60.)
-                    {
-                        self.tab = Tab::Imu;
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        self.tx.controls(ui, &mut self.engine);
-                    });
-                });
-                ui.add_space(4.);
-                match self.tab {
-                    Tab::Imu => self.imu_panel(ui),
-                    Tab::Interface => {
-                        if self.other.is_none()
-                            && ui
-                                .add_enabled(
-                                    self.picker.is_none() && !self.engine.tx_stopping(),
-                                    Button::new("Enable two buses"),
-                                )
-                                .clicked()
-                        {
-                            self.enable_pair();
-                        }
-                        self.interfaces.ui(ui, &mut self.engine);
-                    }
-                    Tab::Plot => {
-                        self.live.plot(ui, &mut self.engine);
-                        if let Some(n) = self.live.locate.take() {
-                            self.trace.table.select(n, true);
-                            self.tab = Tab::Trace;
-                        }
-                    }
-                    Tab::Transmit => self.tx.ui(ui, &mut self.engine),
-                    Tab::Dbc => self.dbc(ui),
-                    Tab::Trace => self.trace.ui(ui, &mut self.engine),
-                }
-            });
-        self.project.panel = panel.response.rect.height();
-        egui::CentralPanel::default()
-            .frame(
-                Frame::new()
-                    .fill(ctx.style().visuals.panel_fill)
-                    .inner_margin(egui::Margin::symmetric(16, 12)),
-            )
-            .show(ctx, |ui| {
-                if self.tab == Tab::Trace {
-                    let before = self.trace.table.selected;
-                    let following = self.trace.table.follow;
-                    self.trace.table.ui(ui, &mut self.engine);
-                    if !self.trace.table.follow
-                        && (following || before != self.trace.table.selected)
-                        && let Some(n) = self.trace.table.selected
-                        && let Ok(i) = self.engine.history.binary_search_by_key(&n, |e| e.number)
-                    {
-                        self.live.focus(&self.engine.history[i]);
-                    }
-                } else {
-                    self.live.table(ui, &mut self.engine);
-                }
             });
     }
 
@@ -460,6 +382,14 @@ impl App {
             }
             self.picker = None;
         }
+        if let Some(prompt) = &self.tools_prompt
+            && let Some(proceed) = install::show(ctx, &mut self.tools_dialog, prompt)
+        {
+            if proceed && let Err(error) = prompt.open(ctx) {
+                self.engine.error(error);
+            }
+            self.tools_prompt = None;
+        }
         if let Some(message) = self.engine.errors.front()
             && self
                 .error_dialog
@@ -511,12 +441,13 @@ impl eframe::App for App {
         if self.engine.tx_stopping()
             || self.engine.connected().is_none()
             || self.imu_armed != Some(self.engine.generation)
-            || self.tab != Tab::Imu
+            || !self.visible(Tab::Imu)
         {
             self.imu_armed = None;
         }
+        let interface_visible = self.visible(Tab::Interface);
         self.interfaces
-            .tick(ctx, &mut self.engine, self.tab == Tab::Interface);
+            .tick(ctx, &mut self.engine, interface_visible);
         self.tick_peer(ctx);
         self.tx.tick(&mut self.engine);
         self.live.update(&mut self.engine);
@@ -551,6 +482,7 @@ struct Trace {
     filter: String,
     applied: String,
     table: trace::Table,
+    settings_open: Option<bool>,
 }
 
 impl Trace {
@@ -564,6 +496,7 @@ impl Trace {
             filter: String::new(),
             applied: String::new(),
             table: trace::Table::new(),
+            settings_open: None,
         }
     }
     fn ui(&mut self, ui: &mut Ui, engine: &mut Engine) {

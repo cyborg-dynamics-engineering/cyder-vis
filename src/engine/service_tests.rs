@@ -78,10 +78,23 @@ fn connect(
     let status = mock_status(name, driver, capability, enabled);
     let mut pipe = {
         let _guard = engine.runtime().enter();
-        ServerOptions::new()
-            .first_pipe_instance(true)
-            .create(pipe_name(name).unwrap())
-            .unwrap()
+        // Windows can keep a closed instance alive until the pending async
+        // read completes. Still require exclusive ownership on replacement.
+        let path = pipe_name(name).unwrap();
+        let start = Instant::now();
+        loop {
+            match ServerOptions::new().first_pipe_instance(true).create(&path) {
+                Ok(server) => break server,
+                Err(e)
+                    if engine.generation > 0
+                        && e.raw_os_error() == Some(5)
+                        && start.elapsed() < TIMEOUT =>
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => panic!("Cannot create private test pipe {path}: {e}"),
+            }
+        }
     };
     engine.connect(name).unwrap();
     engine.runtime().block_on(async {
@@ -549,7 +562,7 @@ fn live_filters_affect_the_expected_views_and_csv_is_finalized_on_disconnect() {
     // The candump filter only affects the trace and recorder.
     assert_eq!(engine.rows.len(), 2);
     assert_eq!(engine.plot_frames.len(), 1);
-    assert!(!engine.trace_filter.matches(&known, &name));
+    assert!(!engine.trace_filter.matches(&known.clone().into(), &name));
 
     engine
         .select_messages(Selection {

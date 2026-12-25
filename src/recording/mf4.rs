@@ -18,6 +18,8 @@ const BUS_CHANNEL: u32 = 1 << 10;
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 enum FrameKind {
+    Fd,
+    FdAttempt,
     Attempt,
     Data,
     Remote,
@@ -27,14 +29,21 @@ enum FrameKind {
 impl FrameKind {
     fn name(self) -> &'static str {
         match self {
-            Self::Attempt => "Cyder_TxAttempt",
-            Self::Data => "CAN_DataFrame",
+            Self::Attempt | Self::FdAttempt => "Cyder_TxAttempt",
+            Self::Data | Self::Fd => "CAN_DataFrame",
             Self::Remote => "CAN_RemoteFrame",
             Self::Error => "CAN_ErrorFrame",
         }
     }
     fn record_size(self) -> usize {
-        if self == Self::Remote { 21 } else { 29 }
+        match self {
+            Self::Remote => 21,
+            Self::Fd | Self::FdAttempt => 97,
+            _ => 29,
+        }
+    }
+    fn fd(self) -> bool {
+        matches!(self, Self::Fd | Self::FdAttempt)
     }
 }
 
@@ -83,9 +92,6 @@ impl Mf4Writer {
         us: i64,
     ) -> Result<(), String> {
         if let Some(f) = &row.frame {
-            if f.fd_flags.is_some() {
-                return Err("Use structured CSV for slices with CAN FD records.".into());
-            }
             self.timestamp_offset_us = i128::from(us);
             if let Some(bus) = row.bus.and_then(|b| u8::try_from(b).ok()) {
                 self.buses.insert(row.interface.clone(), bus);
@@ -93,6 +99,8 @@ impl Mf4Writer {
             return self.record(&Record {
                 timestamp_us: 0,
                 meta: row.meta,
+                fd_flags: f.fd_flags,
+                rates: f.rates,
                 interface: &row.interface,
                 id: f.id(),
                 extended: f.is_extended(),
@@ -182,7 +190,15 @@ impl Mf4Writer {
         // Apply the selected origin in integer microseconds before conversion.
         // Negative offsets are valid for queued frames captured before Start.
         let timestamp_s = (record.timestamp_us as i128 + self.timestamp_offset_us) as f64 * 1e-6;
-        if record.dlc > 8 || record.data.len() > 8 {
+        if let Some(flags) = record.fd_flags {
+            if flags > 7
+                || record.remote
+                || record.error
+                || crate::frame::CanFrame::LENGTHS.get(record.dlc) != Some(&record.data.len())
+            {
+                return Err(invalid("Inconsistent CAN FD length, DLC or flags."));
+            }
+        } else if record.dlc > 8 || record.data.len() > 8 {
             return Err(invalid(
                 "MF4 capture supports classic CAN payloads up to 8 bytes.",
             ));
@@ -203,7 +219,13 @@ impl Mf4Writer {
                 self.buses.insert(record.interface.into(), bus);
                 bus
             };
-            let kind = if record.meta.event.attempt() {
+            let kind = if record.fd_flags.is_some() {
+                if record.meta.event.attempt() {
+                    FrameKind::FdAttempt
+                } else {
+                    FrameKind::Fd
+                }
+            } else if record.meta.event.attempt() {
                 FrameKind::Attempt
             } else if record.remote {
                 FrameKind::Remote
@@ -220,7 +242,7 @@ impl Mf4Writer {
                 self.raw_groups.insert(key, group);
                 group
             };
-            let mut bytes = [0u8; 29];
+            let mut bytes = [0u8; 97];
             bytes[..8].copy_from_slice(&timestamp_s.to_le_bytes());
             bytes[8] = bus;
             bytes[9..13].copy_from_slice(&record.id.to_le_bytes());
@@ -229,6 +251,12 @@ impl Mf4Writer {
             if kind != FrameKind::Remote {
                 bytes[15] = record.data.len() as u8;
                 bytes[16..16 + record.data.len()].copy_from_slice(record.data);
+            }
+            if let Some(flags) = record.fd_flags {
+                bytes[80..84].copy_from_slice(&[1, flags & 1, (flags >> 1) & 1, (flags >> 2) & 1]);
+                let rates = record.rates.unwrap_or_default();
+                bytes[84..88].copy_from_slice(&rates.nominal.to_le_bytes());
+                bytes[88..92].copy_from_slice(&rates.data.to_le_bytes());
             }
             let offset = kind.record_size() - 5;
             bytes[offset..offset + 5].copy_from_slice(&[
@@ -560,7 +588,24 @@ impl<W: Write + Seek> MdfFile<W> {
             Channel::bus(format!("{name}.DataLength"), 15, 8, 0),
         ];
         if kind != FrameKind::Remote {
-            fields.push(Channel::bus(format!("{name}.DataBytes"), 16, 64, 10));
+            fields.push(Channel::bus(
+                format!("{name}.DataBytes"),
+                16,
+                if kind.fd() { 512 } else { 64 },
+                10,
+            ));
+        }
+        if kind.fd() {
+            for (field, offset, bits) in [
+                ("EDL", 80, 8),
+                ("BRS", 81, 8),
+                ("ESI", 82, 8),
+                ("CyderFDF", 83, 8),
+                ("CyderNominalBitrate", 84, 32),
+                ("CyderDataBitrate", 88, 32),
+            ] {
+                fields.push(Channel::bus(format!("{name}.{field}"), offset, bits, 0));
+            }
         }
         for (i, key) in ["Dir", "CyderEvent", "CyderClock", "CyderChange", "CyderRTR"]
             .into_iter()
@@ -587,7 +632,7 @@ impl<W: Write + Seek> MdfFile<W> {
             interface,
             time,
             kind.record_size(),
-            if kind == FrameKind::Attempt {
+            if matches!(kind, FrameKind::Attempt | FrameKind::FdAttempt) {
                 0
             } else {
                 BUS_EVENT
@@ -789,6 +834,8 @@ mod tests {
             writer
                 .record(&Record {
                     meta: Default::default(),
+                    fd_flags: None,
+                    rates: None,
                     timestamp_us,
                     interface: "bench",
                     id: 0x123,

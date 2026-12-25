@@ -292,6 +292,8 @@ impl Selection {
                 "Group",
                 "Record",
                 "StartTimeNs",
+                "NominalBitrate",
+                "DataBitrate",
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -357,6 +359,9 @@ impl Selection {
                 };
                 let g = group.to_string();
                 let r = index.to_string();
+                let rates = row.frame.as_ref().and_then(|f| f.rates);
+                let nominal = rates.map_or_else(String::new, |r| r.nominal.to_string());
+                let data = rates.map_or_else(String::new, |r| r.data.to_string());
                 columns.extend([
                     name,
                     &value,
@@ -365,6 +370,8 @@ impl Selection {
                     &g,
                     &r,
                     &capture.info().start_time_ns,
+                    &nominal,
+                    &data,
                 ]);
                 super::csv_row(output, &columns).map_err(|e| format!("Cannot write CSV: {e}"))?;
                 count += 1;

@@ -21,6 +21,52 @@ fn attach(engine: &mut Engine, name: &str) -> mpsc::UnboundedReceiver<Command> {
     }
     observer
 }
+#[test]
+fn fd_arm_is_bound_to_the_adapter_stop_epoch_and_verified_rates() {
+    use crate::fd::Rates;
+    let rates = Rates {
+        nominal: 500_000,
+        data: 2_000_000,
+    };
+    let mut e = Engine::new().unwrap();
+    let other = e.dual_engine().unwrap();
+    let mut observer = attach(&mut e, "fd0");
+    let mut frame = CanFrame::fd(0x123, true, 1, &[7; 64]).unwrap();
+    frame.rates = Some(rates);
+    let token = (e.generation, e.tx_epoch);
+    assert!(e.send_fd(token, frame.clone()).is_err());
+    e.permit_tx(&other).unwrap();
+    assert!(e.send_fd(token, frame.clone()).is_err());
+    e.fd = Some(rates);
+    assert!(e.send(Command::SendFd(frame.clone())).is_err());
+    for bad in [
+        Rates {
+            nominal: 250_000,
+            ..rates
+        },
+        Rates {
+            data: 4_000_000,
+            ..rates
+        },
+    ] {
+        let mut invalid = frame.clone();
+        invalid.rates = Some(bad);
+        assert!(e.send_fd(token, invalid).is_err());
+    }
+    let mut esi = frame.clone();
+    esi.fd_flags = Some(3);
+    assert!(e.send_fd(token, esi).is_err() && observer.try_recv().is_err());
+    e.send_fd(token, frame.clone()).unwrap();
+    assert!(matches!(observer.try_recv(),Ok(Command::SendFd(f)) if f==frame));
+    e.stop_all_tx();
+    assert!(e.send_fd(token, frame.clone()).is_err());
+    e.disconnect();
+    let mut next = attach(&mut e, "fd0");
+    e.permit_tx(&other).unwrap();
+    e.fd = Some(rates);
+    assert!(e.send_fd(token, frame).is_err() && next.try_recv().is_err());
+}
+
 fn feed(e: &Engine, c: &mut Clock, source: u64, arrival: u64, ext: bool, v: u8) {
     let bytes = [0, v, 1, 2, 3, 4, 5, 6];
     let mut f = if ext {

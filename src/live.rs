@@ -1,4 +1,5 @@
-//! Virtualized monitor and fixed-duration signal plots.
+//! Virtualized receive table, timing and shared dashboard signal history.
+mod dashboard;
 use crate::engine::{Engine, Id};
 mod timing;
 use egui::{Color32, Label, RichText, ScrollArea, Sense, Ui, vec2};
@@ -16,7 +17,7 @@ pub(crate) const COLORS: [Color32; 7] = [
 ];
 enum TableAction {
     Clear(Option<Id>),
-    Plot(Id, usize, String),
+    Plot(Id, String),
 }
 
 const WIDTHS: [f32; 4] = [104., 102., 112., 180.];
@@ -36,10 +37,12 @@ struct Series {
     signal: usize,
     name: String,
     color: Color32,
+    latest: Option<f64>,
     points: VecDeque<Bucket>,
 }
 impl Series {
     fn push(&mut self, us: u64, value: f64, source: Option<u64>) {
+        self.latest = Some(value);
         if let Some(p) = self.points.back_mut()
             && p.min.0 / 10_000 == us / 10_000
         {
@@ -97,12 +100,17 @@ impl Series {
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
+    // Version 1 projects predating the dashboard only stored a list of plots.
+    #[serde(default, skip_serializing)]
     pub plots: Vec<(Id, String)>,
+    #[serde(default)]
+    pub dashboard: Option<dashboard::Sheet>,
     pub span_us: i64,
     pub decimal_id: bool,
     pub decimal_data: bool,
     pub period: bool,
-    pub timing: bool,
+    #[serde(default, rename = "timing", skip_serializing)]
+    pub _legacy_timing: bool,
 }
 
 #[derive(Default)]
@@ -116,7 +124,7 @@ pub struct Live {
     period: bool,
     series: Vec<Series>,
     now: u64,
-    color: usize,
+    board: dashboard::Dashboard,
     dbc_generation: u64,
     interface: String,
 }
@@ -158,7 +166,8 @@ impl Live {
             decimal_id: self.decimal_id,
             decimal_data: self.decimal_data,
             period: self.period,
-            timing: self.timing.open,
+            _legacy_timing: false,
+            dashboard: Some(self.board.sheet.clone()),
         }
     }
     pub fn restore(engine: &mut Engine, layout: Layout, changed: bool) -> Result<Self, String> {
@@ -171,28 +180,26 @@ impl Live {
             period: layout.period,
             ..Default::default()
         };
-        live.timing.open = layout.timing;
         live.update(engine);
         live.view.span = layout.span_us;
-        if !changed {
+        if let Some(sheet) = layout.dashboard {
+            sheet.validate()?;
+            live.board.sheet = sheet;
+            if changed {
+                live.board.drop_signals();
+            }
+        } else if !changed {
             for (id, name) in layout.plots {
-                let raw = id.0 | if id.1 { 1 << 31 } else { 0 };
-                let signal = engine
-                    .parser
-                    .dbc()
-                    .and_then(|d| d.messages.iter().find(|m| m.id.raw() == raw))
-                    .and_then(|m| m.signals.iter().position(|s| s.name == name))
-                    .ok_or_else(|| {
-                        format!("Plot signal {name} is missing. Check the linked DBC.")
-                    })?;
-                live.toggle(engine, id, signal, name);
+                live.add_chart(engine, id, &name)?;
             }
         }
+        live.sync_series(engine)?;
         Ok(live)
     }
     pub fn update(&mut self, engine: &mut Engine) {
         if engine.dbc_generation != self.dbc_generation {
             self.series.clear();
+            self.board.drop_signals();
             self.view = View::default();
             self.source = None;
             self.dbc_generation = engine.dbc_generation;
@@ -200,12 +207,14 @@ impl Live {
         }
         if engine.interface() != self.interface {
             self.interface = engine.interface().to_owned();
+            self.board.reset_charts();
             let span = self.view.span;
             self.view = View::default();
             self.view.span = span;
             self.source = None;
             for s in &mut self.series {
                 s.points.clear();
+                s.latest = None;
             }
             self.now = 0;
         }
@@ -236,27 +245,6 @@ impl Live {
             s.prune(self.now);
         }
     }
-    fn toggle(&mut self, engine: &mut Engine, id: Id, signal: usize, name: String) {
-        if let Some(index) = self
-            .series
-            .iter()
-            .position(|s| s.id == id && s.signal == signal)
-        {
-            self.series.remove(index);
-        } else {
-            let color = COLORS[self.color % COLORS.len()];
-            self.color += 1;
-            self.series.push(Series {
-                unit: String::new(),
-                id,
-                signal,
-                name,
-                color,
-                points: VecDeque::new(),
-            });
-        }
-        engine.set_plotted(self.series.iter().map(|s| s.id).collect());
-    }
     fn formats(&mut self, ui: &mut Ui) {
         for (title, setting, a, b) in [
             ("CAN ID", &mut self.decimal_id, "Hexadecimal", "Decimal"),
@@ -268,31 +256,12 @@ impl Live {
             ui.radio_value(setting, true, b);
         }
     }
+    pub fn timing(&mut self, ui: &mut Ui, engine: &mut Engine) {
+        self.timing.ui(ui, engine);
+    }
     pub fn table(&mut self, ui: &mut Ui, engine: &mut Engine) {
         let mut action = None;
         ui.horizontal(|ui| {
-            ui.selectable_value(
-                &mut self.timing.open,
-                false,
-                RichText::new("Receive").strong(),
-            );
-            let missing = engine
-                .timing
-                .rows
-                .keys()
-                .filter(|&&id| {
-                    matches!(
-                        engine.timing.status(id),
-                        Some(crate::timing::Status::Never | crate::timing::Status::Missing)
-                    )
-                })
-                .count();
-            let label = if missing == 0 {
-                RichText::new("Timing")
-            } else {
-                RichText::new(format!("Timing ({missing})")).color(ui.visuals().error_fg_color)
-            };
-            ui.selectable_value(&mut self.timing.open, true, label);
             if ui.available_width() > 630. {
                 ui.weak(format!("{} IDs", engine.rows.len()));
             }
@@ -345,11 +314,6 @@ impl Live {
         });
         ui.add_space(5.);
 
-        if self.timing.open {
-            self.timing.ui(ui, engine);
-            return;
-        }
-
         let heading = |ui: &mut Ui, this: &mut Self| {
             ui.horizontal(|ui| {
                 let heads = [
@@ -389,7 +353,7 @@ impl Live {
                 ui.weak(if engine.connected().is_some() {
                     "Check the bus and the active DBC filter."
                 } else {
-                    "Connect to a running interface below to start monitoring."
+                    "Connect on the Interface tab to start monitoring."
                 });
             });
         } else {
@@ -415,7 +379,7 @@ impl Live {
         }
         match action {
             Some(TableAction::Clear(id)) => engine.clear(id),
-            Some(TableAction::Plot(id, index, name)) => self.toggle(engine, id, index, name),
+            Some(TableAction::Plot(id, name)) => self.toggle(engine, id, name),
             None => {}
         }
     }
@@ -483,6 +447,9 @@ impl Live {
                         RichText::new(&label).monospace().color(COLORS[2]),
                     );
                     cell(ui, WIDTHS[3], RichText::new(name)).on_hover_text(name);
+                    if let Some(label) = f.fd_label() {
+                        ui.monospace(label);
+                    }
                     if let Some(active) = &active {
                         if let Some(warning) = active.branch.warning() {
                             ui.colored_label(ui.visuals().warn_fg_color, warning);
@@ -500,10 +467,10 @@ impl Live {
                             .selected(color.is_some());
                             if ui
                                 .add(button)
-                                .on_hover_text("Toggle this signal in Plot")
+                                .on_hover_text("Toggle a chart on the Dashboard")
                                 .clicked()
                             {
-                                action = Some(TableAction::Plot(id, i, sig.name.clone()));
+                                action = Some(TableAction::Plot(id, sig.name.clone()));
                             }
                             ui.monospace(engine.parser.formatted(m, sig, f.data()));
                             if !sig.unit.is_empty() {
@@ -512,9 +479,10 @@ impl Live {
                             ui.add_space(8.);
                         }
                     }
-                    if active
-                        .as_ref()
-                        .is_none_or(|s| s.branch != crate::can_parser::Branch::Plain)
+                    if f.fd_flags.is_some()
+                        || active
+                            .as_ref()
+                            .is_none_or(|s| s.branch != crate::can_parser::Branch::Plain)
                     {
                         for byte in f.data() {
                             ui.monospace(if self.decimal_data {
@@ -548,60 +516,11 @@ impl Live {
         self.view.focus(t as i64);
         self.source = Some(entry.number);
     }
-    pub fn plot(&mut self, ui: &mut Ui, engine: &mut Engine) {
+    fn timeline(&mut self, ui: &mut Ui) {
         if self.series.is_empty() {
-            ui.add_space(12.);
-            ui.label(
-                "Select a decoded signal name in the receive table to plot its last 30 seconds.",
-            );
-            if engine.parser.dbc().is_none() {
-                ui.weak("Load a database on the DBC tab to decode incoming frames.");
-            }
+            ui.weak("Add a signal to the dashboard to inspect its history.");
             return;
         }
-        let mut remove = None;
-        ui.horizontal_wrapped(|ui| {
-            for (i, s) in self.series.iter().enumerate() {
-                if ui
-                    .button(
-                        RichText::new(format!("{}  {}  ×", s.id.text(!self.decimal_id), s.name))
-                            .color(s.color),
-                    )
-                    .clicked()
-                {
-                    remove = Some(i);
-                }
-            }
-        });
-        if let Some(i) = remove {
-            self.series.remove(i);
-            engine.set_plotted(self.series.iter().map(|s| s.id).collect());
-        }
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button(if engine.display_paused {
-                    "Resume plot"
-                } else {
-                    "Pause plot"
-                })
-                .clicked()
-            {
-                engine.display_paused = !engine.display_paused;
-                if !engine.display_paused {
-                    self.view.center = None;
-                }
-            }
-            if let Some(n) = self.source {
-                if ui.button(format!("Show frame #{n}")).clicked() {
-                    self.locate = Some(n);
-                }
-            } else {
-                ui.weak("Click a retained sample for its source, when available.");
-            }
-            if let Some(t) = self.view.playhead {
-                ui.label(format!("Cursor {:.6} s (app)", t as f64 / 1e6));
-            }
-        });
         let lanes = self.series.iter().map(Series::lane).collect::<Vec<_>>();
         let end = self.now as i64;
         if let Some(p) = self.view.ui(ui, &lanes, (end - WINDOW_US as i64, end)) {
@@ -614,13 +533,28 @@ impl Live {
 mod tests {
     use super::*;
     #[test]
+    fn fd_live_plot_uses_bytes_sixty_two_and_sixty_three() {
+        let mut engine = Engine::new().unwrap();
+        engine.load_dbc(Some("tests/fd.dbc".into())).unwrap();
+        let mut live = Live::default();
+        live.update(&mut engine);
+        live.toggle(&mut engine, Id(291, false), "End".into());
+        let mut f =
+            crate::frame::CanFrame::fd(291, false, 1, &(0..64).collect::<Vec<_>>()).unwrap();
+        f.set_timestamp(Some(450));
+        engine.plot_frames.push_back(f);
+        live.update(&mut engine);
+        let p = live.series[0].lane().points[0];
+        assert_eq!(p.value, 8095.);
+    }
+    #[test]
     fn live_timeline_maps_retained_extrema_to_raw_events() {
         let mut engine = Engine::new().unwrap();
         engine.load_dbc(Some("tests/timeline.dbc".into())).unwrap();
         let mut live = Live::default();
         live.update(&mut engine);
-        live.toggle(&mut engine, Id(291, false), 0, "Voltage".into());
-        live.toggle(&mut engine, Id(291, false), 1, "Speed".into());
+        live.toggle(&mut engine, Id(291, false), "Voltage".into());
+        live.toggle(&mut engine, Id(291, false), "Speed".into());
         for (n, t) in [0, 12000, 24000, 36000, 108000].into_iter().enumerate() {
             let mut bytes = [0; 8];
             bytes[..2].copy_from_slice(&(48_000u16 + 50 * (n as u16 % 2)).to_le_bytes());
@@ -650,8 +584,8 @@ mod tests {
         engine.load_dbc(Some("tests/multiplex.dbc".into())).unwrap();
         let mut live = Live::default();
         live.update(&mut engine);
-        for (index, name) in ["Mode", "A", "B", "Common"].into_iter().enumerate() {
-            live.toggle(&mut engine, Id(0x123, false), index, name.into());
+        for name in ["Mode", "A", "B", "Common"] {
+            live.toggle(&mut engine, Id(0x123, false), name.into());
         }
         for (t, mode, value) in [(0, 0, 42), (1, 1, 99), (2, 9, 77), (3, 0, 43)] {
             let mut frame =
@@ -690,6 +624,7 @@ mod tests {
             name: String::new(),
             color: COLORS[0],
             points: VecDeque::new(),
+            latest: None,
         };
         for i in 0..=180_000 {
             let us = i * 10_000;

@@ -1,5 +1,5 @@
 //! candump-compatible filters for the trace and opt-in filtered recordings.
-use crosscan::can::CanFrame;
+use crate::frame::CanFrame;
 
 const EFF: u32 = 0x8000_0000;
 const RTR: u32 = 0x4000_0000;
@@ -11,6 +11,8 @@ pub struct TraceFilter {
     rules: Vec<Rule>,
     join: bool,
     errors: u32,
+    fd: Option<bool>,
+    flags: u8,
 }
 
 #[derive(Clone, Debug)]
@@ -27,7 +29,18 @@ impl TraceFilter {
             return Ok(filter);
         }
         for (index, token) in input.trim().split(',').map(str::trim).enumerate() {
-            if token == "j" || token == "J" {
+            if matches!(token, "@fd" | "@classic" | "@brs" | "@esi") {
+                let fd = token != "@classic";
+                if filter.fd.is_some_and(|previous| previous != fd) {
+                    return Err("Choose classic CAN or FD.".into());
+                }
+                filter.fd = Some(fd);
+                filter.flags |= match token {
+                    "@brs" => 1,
+                    "@esi" => 2,
+                    _ => 0,
+                };
+            } else if token == "j" || token == "J" {
                 filter.join = true;
             } else if let Some(mask) = token.strip_prefix('#') {
                 filter.errors = hex(mask)? & 0x1fff_ffff;
@@ -57,6 +70,11 @@ impl TraceFilter {
     }
 
     pub fn matches(&self, frame: &CanFrame, interface: &str) -> bool {
+        if self.fd.is_some_and(|fd| fd != frame.fd_flags.is_some())
+            || frame.fd_flags.unwrap_or(0) & self.flags != self.flags
+        {
+            return false;
+        }
         if let Some(expected) = &self.interface
             && expected != "any"
             && expected != interface

@@ -12,6 +12,8 @@ pub struct RunningInterface {
     pub driver: String,
     pub device: String,
     pub bitrate: u32,
+    pub fd: Option<crate::fd::Rates>,
+    pub fd_tx: bool,
     pub bus_load: Option<f64>,
     pub state: String,
     pub error: String,
@@ -139,7 +141,7 @@ async fn monitor(name: &str, snapshot: Snapshot) {
                     .then(|| (100.0 * bits as f64 / elapsed / status.bitrate as f64).clamp(0.0, 100.0));
                 snapshot.lock().unwrap().insert(name.into(), RunningInterface {
                     name: name.into(), driver: status.driver, device: status.device,
-                    bitrate: status.bitrate, bus_load: load,
+                    bitrate: status.bitrate, bus_load: load,fd:None,fd_tx:false,
                     state: format!("{:?}", status.state).to_lowercase(), error: status.last_error.unwrap_or_default(),
                 });
                 bits = 0;
@@ -151,9 +153,28 @@ async fn monitor(name: &str, snapshot: Snapshot) {
 
 #[cfg(target_os = "linux")]
 async fn monitor(name: &str, snapshot: Snapshot) {
-    use crosscan::{CanInterface, lin_can::LinuxCan};
-    let Ok(mut socket) = LinuxCan::open(name).await else {
-        return;
+    use crate::socket_can::LinuxCan;
+    // Keep a single status in the list between retries. Ending this task
+    // removes the row until the next discovery scan.
+    let mut socket = loop {
+        let error = match LinuxCan::open(name).await {
+            Ok(socket) => break socket,
+            Err(e) => e,
+        };
+        snapshot.lock().unwrap().insert(
+            name.into(),
+            RunningInterface {
+                name: name.into(),
+                driver: "socketcan".into(),
+                state: "unavailable".into(),
+                error: error.to_string(),
+                ..Default::default()
+            },
+        );
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        if !running_names().iter().any(|candidate| candidate == name) {
+            return;
+        }
     };
     let bitrate = socket
         .get_bitrate()
@@ -168,13 +189,13 @@ async fn monitor(name: &str, snapshot: Snapshot) {
         tokio::select! {
             frame = socket.read_frame() => {
                 let Ok(frame) = frame else { return; };
-                bits += crate::can_frame_bits(&frame) as u64;
+                bits += frame.nominal_bits() as u64;
             }
             _ = timer.tick() => {
                 if !running_names().iter().any(|candidate| candidate == name) { return; }
                 let elapsed = period.elapsed().as_secs_f64();
                 snapshot.lock().unwrap().insert(name.into(), RunningInterface {
-                    name: name.into(), driver: "socketcan".into(), device: name.into(), bitrate,
+                    name: name.into(), driver: "socketcan".into(), device: name.into(), bitrate,fd:socket.fd,fd_tx:socket.fd_tx,
                     bus_load: (elapsed >= 0.5 && bitrate > 0).then(|| (100.0 * bits as f64 / elapsed / bitrate as f64).clamp(0.0, 100.0)),
                     state: "up".into(), error: String::new(),
                 });

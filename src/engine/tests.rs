@@ -8,6 +8,26 @@ mod maps;
 mod pair;
 
 #[test]
+fn fd_trace_retains_the_last_byte_and_separates_fd_timing_counts() {
+    let mut c = Capture::default();
+    c.timing.connect("can0", &CanParser::default(), 0);
+    c.trace_filter = TraceFilter::parse("can0,@fd,@brs,@esi,123:7FF").unwrap();
+    let mut data = [0; 64];
+    for n in 0..3 {
+        data[63] = n;
+        let f = CanFrame::fd(291, false, if n == 0 { 0 } else { 3 }, &data).unwrap();
+        assert!(!TraceFilter::parse("@classic").unwrap().matches(&f, "can0"));
+        c.receive("can0", stamp(f, u64::from(n) * 100));
+    }
+    c.receive("can0", stamp(CanFrame::new(291, &[0]).unwrap(), 300));
+    assert_eq!(c.history.len(), 2);
+    assert_eq!(c.history[1].changed, 1 << 63);
+    let row = &c.timing.view.rows[&Id(291, false)];
+    assert_eq!((row.count, row.fd_count, row.mean), (4, 3, 100.));
+    assert!(TraceFilter::parse("@classic,@brs").is_err());
+}
+
+#[test]
 fn imu_commands_are_single_use_targeted_and_observed_before_filters() {
     use crate::imu::Read;
     let mut engine = Engine::new().unwrap();

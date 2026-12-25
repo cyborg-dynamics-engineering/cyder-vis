@@ -95,7 +95,7 @@ pub fn bit_positions(signal: &Signal, bytes: usize) -> Result<Vec<usize>, String
 
 fn validate_message(dbc: &Dbc, message: &Message) -> Result<(), String> {
     if message.size > 8 {
-        return Err("CAN FD payloads are not supported by this backend.".into());
+        return Err("DBC transmit rows are classic only. Use the CAN FD one-shot panel on a compatible interface.".into());
     }
     if matches!(message.id, MessageId::Standard(id) if id > 0x7ff) {
         return Err("Invalid standard ID. Extended DBC IDs must include bit 31.".into());

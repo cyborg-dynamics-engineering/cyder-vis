@@ -24,7 +24,7 @@ pub(super) struct State {
     watch_name: String,
     include: std::collections::HashSet<PathBuf>,
     pub panel: f32,
-    pub resize: Option<f32>,
+    pub split: Option<Split>,
     pending: Option<(PathBuf, Option<PathBuf>)>,
     confirmation: Confirm,
 }
@@ -62,6 +62,8 @@ struct Project {
     capacity: usize,
     layout: Layout,
     tab: Tab,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    split: Option<Split>,
     window: [f32; 2],
     panel: f32,
     scope: Scope,
@@ -123,6 +125,9 @@ fn read_settings(path: &Path, record_only: bool) -> Result<Project, String> {
     }
     let p: Project =
         serde_json::from_value(value).map_err(|e| format!("Invalid project settings: {e}"))?;
+    if !record_only {
+        workspace::validate(p.tab, p.split.as_ref(), p.imu.is_some())?;
+    }
     p.triggers.validate_bounds()?;
     crate::trace_filter::TraceFilter::parse(&p.trace)?;
     if !(0..=2).contains(&p.mode)
@@ -206,6 +211,7 @@ impl App {
             capacity: self.engine.history_limit,
             layout: self.live.layout(),
             tab: self.tab,
+            split: self.project.split.clone(),
             window: [size.x.clamp(760., 32768.), size.y.clamp(560., 32768.)],
             panel: self.project.panel.max(170.),
             scope: self.engine.recording_scope,
@@ -383,16 +389,20 @@ impl App {
         self.tx = tx;
         self.trace = trace;
         self.live = live;
-        self.tab = if changed { Tab::Dbc } else { p.tab };
+        self.tab = p.tab;
+        self.dragging_tab = None;
         self.project = State {
             imu: p.imu,
             path: Some(path),
-            resize: Some(p.panel),
+            split: p.split,
             panel: p.panel,
             watches: if changed { BTreeMap::new() } else { p.watches },
             warning,
             ..Default::default()
         };
+        if changed {
+            self.activate(Tab::Dbc);
+        }
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(
             p.window[0].max(760.),
             p.window[1].max(560.),
@@ -459,7 +469,7 @@ impl App {
     pub(super) fn project_dialog(&mut self, ctx: &Context) {
         if self.project.pending.is_some()
             && let Some(open)=self.project.confirmation.show(ctx,"open-project","Open project",
-                "Replace the offline view, plots and transmit drafts with the saved settings? All rows will be disarmed. Choose a local interface yourself before connecting.","Cancel","Open"){
+                "Replace the offline view, dashboard and transmit drafts with the saved settings? All rows will be disarmed. Choose a local interface yourself before connecting.","Cancel","Open"){
             let (path,relink)=self.project.pending.take().unwrap();
             if open && let Err(e)=self.open_project(ctx,path,relink){self.engine.error(e);}
         }

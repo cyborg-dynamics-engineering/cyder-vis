@@ -1,6 +1,6 @@
 //! The live DBC selection uses the same successful-decoding rule as the MF4 viewer.
 use crate::can_parser::CanParser;
-use crosscan::can::CanFrame;
+use crate::frame::CanFrame;
 use std::collections::HashSet;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]

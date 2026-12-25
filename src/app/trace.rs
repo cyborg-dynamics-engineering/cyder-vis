@@ -313,6 +313,9 @@ impl Table {
                     {
                         self.select(e.number, false);
                     }
+                    if let Some(label) = e.fd_label() {
+                        ui.monospace(label);
+                    }
                     for (b, byte) in e.data().iter().enumerate() {
                         let mut label = RichText::new(format!("{byte:02X}")).monospace();
                         if e.changed & (1 << b) != 0 {

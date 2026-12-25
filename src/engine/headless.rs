@@ -282,9 +282,6 @@ impl Run {
             if self.done(at) {
                 break;
             }
-            if frame.fd_flags.is_some() {
-                return Err("This recorder currently requires classic CAN frames.".into());
-            }
             if frame.meta.event == Kind::Unknown {
                 frame.meta.event = Kind::Rx;
             }
@@ -310,8 +307,7 @@ impl Run {
                 tokio::time::timeout(Duration::from_millis(100), socket.read_frame()).await;
             let now = start.elapsed().as_micros() as u64;
             let frame = match incoming {
-                Ok(Ok(f)) => {
-                    let mut frame = socket.received(f);
+                Ok(Ok(mut frame)) => {
                     clock.application(&mut frame, now);
                     Some(frame)
                 }

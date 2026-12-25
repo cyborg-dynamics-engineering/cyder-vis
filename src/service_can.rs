@@ -69,6 +69,22 @@ impl ServiceCan {
     }
 }
 
+impl crate::can_io::Transport for ServiceCan {
+    async fn read_bus(&mut self) -> io::Result<crate::frame::CanFrame> {
+        let frame = self.read_frame().await?;
+        Ok(self.received(frame))
+    }
+    async fn write_bus(&mut self, frame: &crate::frame::CanFrame) -> io::Result<()> {
+        if frame.fd_flags.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "The service v1 protocol only supports classic CAN.",
+            ));
+        }
+        self.write_frame((**frame).clone()).await
+    }
+}
+
 impl CanInterface for ServiceCan {
     async fn open(name: &str) -> io::Result<Self> {
         Ok(Self {

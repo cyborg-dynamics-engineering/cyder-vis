@@ -6,6 +6,7 @@ pub struct CanFrame {
     pub trace_number: Option<u64>,
     pub meta: crate::provenance::Metadata,
     pub fd_flags: Option<u8>,
+    pub rates: Option<crate::fd::Rates>,
     classic: Classic,
     payload: Option<Box<[u8]>>,
 }
@@ -15,6 +16,7 @@ impl From<Classic> for CanFrame {
         Self {
             trace_number: None,
             fd_flags: None,
+            rates: None,
             meta: Default::default(),
             classic,
             payload: None,
@@ -50,6 +52,7 @@ impl CanFrame {
         Ok(Self {
             trace_number: None,
             fd_flags: None,
+            rates: None,
             meta: Default::default(),
             classic: Classic::new_error(id)?,
             payload: Some(bytes.into()),
@@ -68,6 +71,36 @@ impl CanFrame {
         frame.fd_flags = Some(flags);
         frame.payload = Some(data.into());
         Ok(frame)
+    }
+    pub fn fd_label(&self) -> Option<String> {
+        let flags = self.fd_flags?;
+        Some(format!(
+            "FD{}{} · DLC {} · {} B",
+            if flags & 1 != 0 { " BRS" } else { "" },
+            if flags & 2 != 0 { " ESI" } else { "" },
+            self.dlc(),
+            self.data().len()
+        ))
+    }
+    /// Approximate occupied time in equivalent nominal-rate bits. With
+    /// BRS only the ESI, DLC, payload and CRC use the faster clock.
+    pub fn nominal_bits(&self) -> usize {
+        let Some(flags) = self.fd_flags else {
+            return crate::can_frame_bits(self);
+        };
+        let n = self.data().len();
+        let arbitration = if self.is_extended() { 36 } else { 17 };
+        let fast = 5 + 8 * n;
+        let crc = if n <= 16 { 27 } else { 32 };
+        let data = fast + fast / 5 + crc;
+        let nominal = arbitration + arbitration / 5 + 13;
+        if flags & 1 != 0
+            && let Some(r) = self.rates.filter(|r| r.known())
+        {
+            nominal + (data as u64 * u64::from(r.nominal)).div_ceil(u64::from(r.data)) as usize
+        } else {
+            nominal + data
+        }
     }
     pub fn data(&self) -> &[u8] {
         self.payload

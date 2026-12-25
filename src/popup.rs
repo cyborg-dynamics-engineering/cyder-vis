@@ -116,19 +116,8 @@ impl Confirm {
         cancel: &'static str,
         accept: &'static str,
     ) -> Option<bool> {
-        if let Some(answer) = self.answer.lock().take() {
-            return Some(answer);
-        }
-        let answer = self.answer.clone();
         let message = message.into();
-        Self::window(key).show(ctx, title, move |ui, close| {
-            let mut result = answer.lock();
-            if close {
-                result.get_or_insert(false);
-            }
-            if result.is_some() {
-                return false;
-            }
+        self.show_with(ctx, Self::window(key), title, move |ui| {
             ui.heading(title);
             egui::ScrollArea::vertical()
                 .max_height((ui.available_height() - 44.).max(32.))
@@ -138,12 +127,30 @@ impl Confirm {
             ui.add_space(6.);
             ui.horizontal_wrapped(|ui| {
                 if !cancel.is_empty() && ui.button(cancel).clicked() {
-                    *result = Some(false);
+                    return Some(false);
                 }
-                if ui.button(accept).clicked() {
-                    *result = Some(true);
-                }
-            });
+                ui.button(accept).clicked().then_some(true)
+            })
+            .inner
+        })
+    }
+
+    pub fn show_with(
+        &mut self,
+        ctx: &Context,
+        window: Popup,
+        title: &'static str,
+        draw: impl Fn(&mut Ui) -> Option<bool> + Send + Sync + 'static,
+    ) -> Option<bool> {
+        if let Some(answer) = self.answer.lock().take() {
+            return Some(answer);
+        }
+        let answer = self.answer.clone();
+        window.show(ctx, title, move |ui, close| {
+            let mut result = answer.lock();
+            if result.is_none() {
+                *result = if close { Some(false) } else { draw(ui) };
+            }
             result.is_none()
         });
         self.answer.lock().take()

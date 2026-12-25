@@ -3,7 +3,6 @@
 use crate::frame::CanFrame;
 use crate::health::{Health, Metrics};
 use crate::{
-    can_frame_bits,
     can_io::{CanIo, Command, Event},
     can_parser::CanParser,
     dbc_filter::{DbcFilter, Selection},
@@ -19,6 +18,7 @@ use crate::{
     timing::{Rule, Snapshot, Timing},
     trace_filter::TraceFilter,
 };
+#[cfg(windows)]
 use crosscan::CanInterface;
 pub mod headless;
 mod pair;
@@ -72,6 +72,7 @@ struct Intervals {
 
 #[derive(Default)]
 struct Capture {
+    fd: Option<crate::fd::Rates>,
     tap: Option<pair::Tap>,
     residual_us: Option<i128>,
     headless: bool,
@@ -180,11 +181,11 @@ impl Capture {
         &mut self,
         interface: &str,
         start: Instant,
-        value: crosscan::can::CanFrame,
+        value: impl Into<CanFrame>,
         event: Kind,
     ) {
         let now = start.elapsed().as_micros() as u64;
-        let mut frame = CanFrame::from(value);
+        let mut frame = value.into();
         frame.set_timestamp(Some(now));
         frame.meta = Metadata {
             event,
@@ -210,7 +211,7 @@ impl Capture {
         }
         self.trigger(now, Some(&frame), false);
         if !frame.meta.event.attempt() {
-            self.bits += can_frame_bits(&frame);
+            self.bits += frame.nominal_bits();
         }
         if frame.is_error() {
             self.health.errors += 1;
@@ -266,6 +267,8 @@ struct Connection {
 }
 
 pub struct Engine {
+    pub fd: Option<crate::fd::Rates>,
+    pub tx_epoch: u64,
     pub slot: Option<u8>,
     pub peer_name: Option<String>,
     tx_target: Option<u64>,
@@ -315,6 +318,8 @@ impl Engine {
             .unwrap_or_default()
             .as_nanos();
         Ok(Self {
+            fd: None,
+            tx_epoch: 0,
             slot: None,
             peer_name: None,
             tx_target: None,
@@ -522,6 +527,7 @@ impl Engine {
             self.collect();
             self.hardware = 0;
             self.bitrate = 0;
+            self.fd = None;
             self.load = None;
             let mut state = self.capture.lock().unwrap();
             if let Some(tap) = &mut state.tap {
@@ -531,6 +537,7 @@ impl Engine {
             self.residual_us = None;
             state.bits = 0;
             state.bitrate = 0;
+            state.fd = None;
             state.hardware = 0;
             state.intervals.clear();
         }
@@ -555,6 +562,7 @@ impl Engine {
         }
     }
     pub fn stop_all_tx(&mut self) {
+        self.tx_epoch = self.tx_epoch.wrapping_add(1);
         self.tx_target = None;
         if let Some(c) = &mut self.connection
             && c.stopping.is_none()
@@ -574,7 +582,21 @@ impl Engine {
             .as_ref()
             .is_some_and(|c| c.stopping.is_some())
     }
+    pub fn send_fd(&self, token: (u64, u64), frame: CanFrame) -> Result<(), String> {
+        if token != (self.generation, self.tx_epoch) || !self.tx_enabled() {
+            return Err("TX target changed. Arm the frame again.".into());
+        }
+        let rates = self.fd.ok_or("This adapter is classic-only.")?;
+        rates.validate(self.fd, &frame)?;
+        self.enqueue(Command::SendFd(frame))
+    }
     pub fn send(&self, cmd: Command) -> Result<(), String> {
+        if matches!(cmd, Command::SendFd(_)) {
+            return Err("Use the explicit CAN FD arm control.".into());
+        }
+        self.enqueue(cmd)
+    }
+    fn enqueue(&self, cmd: Command) -> Result<(), String> {
         #[cfg(test)]
         if let Some((open, write)) = MOCK_IO.get() {
             MOCK_IO.set(Some((open, write + 1)));
@@ -611,6 +633,7 @@ impl Engine {
         self.residual_us = state.residual_us;
         self.hardware = state.hardware;
         self.bitrate = state.bitrate;
+        self.fd = state.fd;
         self.recording = state.recorder.is_some();
         self.health = state.health;
         state.advance(self.start.elapsed().as_micros() as u64);
@@ -954,6 +977,10 @@ async fn run_bus(
             tap.reconnect();
         }
         state.bitrate = bitrate;
+        #[cfg(target_os = "linux")]
+        {
+            state.fd = socket.fd.filter(|_| socket.fd_tx);
+        }
         let parser = state.dbc_filter.parser().clone();
         state
             .timing
@@ -994,8 +1021,8 @@ async fn run_bus(
                 }
             }
             Event::Received(result) => {
-                let mut frame = socket
-                    .received(result.map_err(|e| format!("Receive on {interface} failed: {e}"))?);
+                let mut frame =
+                    result.map_err(|e| format!("Receive on {interface} failed: {e}"))?;
                 #[cfg(windows)]
                 {
                     state.hardware = socket.hardware_timestamp_status();

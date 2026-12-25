@@ -144,7 +144,7 @@ impl App {
         egui::Popup::menu(&button).width(216.).show(|ui| {
             ui.spacing_mut().button_padding = vec2(8., 5.);
             if ui.button("DBC settings").clicked() {
-                self.tab = Tab::Dbc;
+                self.activate(Tab::Dbc);
                 ui.close();
             }
             if let Some(path) = &self.engine.dbc_path {

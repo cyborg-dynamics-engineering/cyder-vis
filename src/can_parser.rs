@@ -1,6 +1,6 @@
 //! Typed DBC decoding shared by the live view, capture, and offline reader.
+use crate::frame::CanFrame;
 use can_dbc::{ByteOrder, Dbc, DbcError, Message, MultiplexIndicator as Mux, Signal};
-use crosscan::can::CanFrame;
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 pub fn read_dbc(path: &Path) -> std::io::Result<String> {
