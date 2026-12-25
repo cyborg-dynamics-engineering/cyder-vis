@@ -1,22 +1,8 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-};
+mod common;
+use std::{fs, path::Path, process::Command};
 
-fn executable() -> PathBuf {
-    // Also works when the release test binary was cross-built on Windows and
-    // is being executed on Linux in a mounted target directory.
-    std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join(format!("cydervis{}", std::env::consts::EXE_SUFFIX))
-}
 fn check(a: &Path, b: &Path, align: &str, out: &Path) -> i32 {
-    Command::new(executable())
+    Command::new(common::executable())
         .arg("compare")
         .arg(a)
         .arg(b)

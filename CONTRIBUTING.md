@@ -42,7 +42,7 @@ For dependency or font changes, follow the [inventory instructions](ATTRIBUTION.
 
 ### Reproduce the checks on Rust 1.90
 
-On Cargo 1.100, the comparison and headless tests can fail with “No such file or directory” because they look for the CyderVis executable relative to the test binary. Clippy 1.100 also flags existing uses of `chunks_exact` and `chunks_exact_mut`. To run the checks with the toolchain verified for this dashboard revision, use these commands. They leave your default toolchain unchanged.
+To reproduce the dashboard checks with Rust 1.90 without changing your default toolchain, run the following commands.
 
 ```sh
 rustup toolchain install 1.90.0 --profile minimal --component rustfmt --component clippy

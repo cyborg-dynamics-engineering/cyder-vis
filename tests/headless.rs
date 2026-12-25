@@ -1,4 +1,5 @@
 //! Real CLI processes with no display, transport service or external network.
+mod common;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -32,14 +33,7 @@ fn setup(base: &Path) {
     fs::write(base.join("input.log"), frames).unwrap();
 }
 fn command(base: &Path) -> Command {
-    let path = std::env::current_exe().unwrap();
-    let exe = path
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join(format!("cydervis{}", std::env::consts::EXE_SUFFIX));
-    let mut c = Command::new(exe);
+    let mut c = Command::new(common::executable());
     c.current_dir(base)
         .env_remove("DISPLAY")
         .env_remove("WAYLAND_DISPLAY")
