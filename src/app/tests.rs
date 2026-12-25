@@ -214,7 +214,7 @@ fn compact_header_keeps_status_and_actions_visible_and_opens_dbc_settings() {
 fn mf4_viewer_opens_from_the_menu_without_switching_tabs() {
     let mut d = Desktop::new();
     d.ctx.set_embed_viewports(false);
-    d.click("Plot");
+    d.click("Dashboard");
     let has_viewer_button = |frame: &FullOutput| {
         frame
             .shapes
@@ -225,7 +225,7 @@ fn mf4_viewer_opens_from_the_menu_without_switching_tabs() {
     d.open_menu();
     d.click("MF4 viewer");
     let root = d.frame(vec![]);
-    assert!(d.app.tab == Tab::Plot);
+    assert!(d.app.tab == Tab::Dashboard);
     assert!(!has_viewer_button(&root));
     let viewer = egui::ViewportId::from_hash_of("mf4-viewer");
     button_pos(
@@ -280,6 +280,7 @@ fn stale_receive_rate_is_replaced_by_status_and_timing_shows_the_outage() {
     timing.receive(frame, 10_000);
     timing.advance(40_001);
     engine.timing = timing.view;
+    d.click("Receive");
     d.locate("Missing");
     d.click("Timing (1)");
     d.locate("Arrivals");
@@ -296,7 +297,7 @@ fn recording_scope_is_explicit_and_pause_does_not_change_it() {
     d.click("Follow filters");
     assert_eq!(d.app.engine.recording_scope, Scope::FollowFilters);
     d.click("Pause view");
-    d.click("Interface");
+    d.click("Receive");
     d.locate("View paused");
     assert!(d.app.engine.display_paused);
     d.click("Resume view");
@@ -308,7 +309,17 @@ fn recording_scope_is_explicit_and_pause_does_not_change_it() {
 fn stop_all_and_cyclic_count_are_visible_on_every_tab_at_minimum_width() {
     let mut d = Desktop::new();
     d.size = vec2(760., 560.);
-    for tab in ["Interface", "Plot", "Transmit", "DBC", "Trace"] {
+    d.app.project.imu = Some(Default::default());
+    for tab in [
+        "Interface",
+        "Receive",
+        "Timing",
+        "Dashboard",
+        "Transmit",
+        "DBC",
+        "Trace",
+        "IMU",
+    ] {
         d.click(tab);
         let trace = d.locate("Trace");
         let count = d.locate("0 cyclic");
@@ -321,14 +332,22 @@ fn stop_all_and_cyclic_count_are_visible_on_every_tab_at_minimum_width() {
 #[test]
 fn tool_tabs_touch_the_divider_with_square_bottom_corners() {
     let mut d = Desktop::new();
-    let pos = d.locate("Plot").center();
+    let pos = d.locate("Dashboard").center();
     for events in [
         vec![],
         vec![Event::PointerMoved(pos)],
         pointer_input(pos, true),
     ] {
         let frame = d.frame(events);
-        for name in ["Interface", "Plot", "Transmit", "DBC", "Trace"] {
+        for name in [
+            "Interface",
+            "Receive",
+            "Timing",
+            "Dashboard",
+            "Transmit",
+            "DBC",
+            "Trace",
+        ] {
             let center = button_pos(&frame, name);
             let tab = frame
                 .shapes
@@ -352,6 +371,7 @@ fn tool_tabs_touch_the_divider_with_square_bottom_corners() {
 fn multiplex_receive_and_trace_switch_branches_and_retain_the_payload() {
     let mut d = Desktop::new();
     d.size.x = 1600.;
+    d.click("Receive");
     d.app
         .engine
         .load_dbc(Some("tests/multiplex.dbc".into()))
@@ -394,11 +414,15 @@ fn multiplex_receive_and_trace_switch_branches_and_retain_the_payload() {
 fn live_table_toggles_a_signal_and_clears_just_that_id() {
     let mut d = Desktop::new();
     d.decoded();
-    d.click("Plot");
+    d.click("Receive");
     d.click("alpha");
-    d.locate("0x00010302  alpha  ×");
+    d.click("Dashboard");
+    d.locate("alpha");
+    d.click("Receive");
     d.click("alpha");
-    d.locate("Select a decoded signal name in the receive table to plot its last 30 seconds.");
+    d.click("Dashboard");
+    d.locate("Build your dashboard");
+    d.click("Receive");
     d.press("0x00010302", PointerButton::Secondary);
     d.click("Clear 0x00010302");
     assert!(d.app.engine.rows.is_empty());
@@ -409,6 +433,7 @@ fn live_table_toggles_a_signal_and_clears_just_that_id() {
 fn table_virtualizes_rows_and_keeps_the_tool_panel_stable() {
     let mut d = Desktop::new();
     d.size = vec2(760., 560.);
+    d.click("Receive");
     for id in 0..200 {
         d.app.engine.rows.push(Sample {
             frame: CanFrame::new(id, &[0xff; 8]).unwrap(),
@@ -418,15 +443,16 @@ fn table_virtualizes_rows_and_keeps_the_tool_panel_stable() {
     let output = d.frame(vec![]);
     let ids=output.shapes.iter().filter(|s| matches!(&s.shape,Shape::Text(t) if t.galley.text().starts_with("0x0") && t.galley.text().len()==5)).count();
     assert!((1..20).contains(&ids), "{ids} IDs drawn");
-    let tabs = d.locate("Plot");
+    let tabs = d.locate("Dashboard");
     d.click("DBC");
     d.locate("Open DBC tool…");
     d.click("Trace");
     d.locate("Start recording");
     d.click("Transmit");
     d.locate("Float32 calculator");
-    d.click("Plot");
-    assert!((d.locate("Plot").top() - tabs.top()).abs() < 2.);
+    d.click("Dashboard");
+    assert!((d.locate("Dashboard").top() - tabs.top()).abs() < 2.);
+    d.click("Receive");
     d.press("Time (s)", PointerButton::Secondary);
     d.click("Period (ms)");
     d.locate("Period (ms)");
@@ -438,6 +464,7 @@ fn table_headers_use_the_receive_font_and_fit_on_one_line() {
     let mut d = Desktop::new();
     d.size = vec2(760., 560.);
     d.decoded();
+    d.click("Receive");
     d.frame(vec![]);
     let frame = d.frame(vec![]);
     let heading = |name: &str| {
@@ -450,20 +477,34 @@ fn table_headers_use_the_receive_font_and_fit_on_one_line() {
             })
             .unwrap_or_else(|| panic!("Missing table heading {name:?}"))
     };
-    let receive = &heading("Receive").galley.job.sections[0].format.font_id;
+    let receive = heading("Receive").galley.job.sections[0]
+        .format
+        .font_id
+        .clone();
     for name in [
         "Time (s)",
         "Frequency (Hz)",
         "CAN ID",
         "Message",
         "Data / signals",
-        "Bitrate",
-        "Bus load",
-        "Connection",
-        "Actions",
     ] {
         let text = &heading(name).galley;
-        assert_eq!(&text.job.sections[0].format.font_id, receive);
+        assert_eq!(text.job.sections[0].format.font_id, receive);
+        assert_eq!(text.rows.len(), 1, "{name}");
+        assert!(!text.elided, "{name}");
+    }
+    d.click("Interface");
+    let frame = d.frame(vec![]);
+    for name in ["Bitrate", "Bus load", "Connection", "Actions"] {
+        let text = frame
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == name => Some(&t.galley),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(text.job.sections[0].format.font_id, receive);
         assert_eq!(text.rows.len(), 1, "{name}");
         assert!(!text.elided, "{name}");
     }
@@ -473,16 +514,17 @@ fn table_headers_use_the_receive_font_and_fit_on_one_line() {
 fn timeline_links_trace_and_plot_while_view_is_paused() {
     let mut d = Desktop::new();
     d.decoded();
-    d.click("Plot");
+    d.click("Receive");
     d.click("alpha");
     let mut frame = d.app.engine.rows[0].frame.clone();
     frame.trace_number = Some(1);
     d.app.engine.plot_frames.push_back(frame);
     d.click("Trace");
     d.click("Previous");
-    d.click("Plot");
+    d.click("Dashboard");
+    d.click("Timeline");
     d.locate("Cursor 1.000000 s (app)");
-    d.click("Pause plot");
+    d.click("Pause view");
     assert!(d.app.engine.display_paused);
     d.click("Zoom +");
     d.click("Show frame #1");
@@ -651,4 +693,144 @@ fn dismissing_native_exit_confirmation_keeps_the_dirty_editor_open() {
             .commands
             .contains(&ViewportCommand::Close)
     );
+}
+
+impl Desktop {
+    fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.frame(vec![Event::PointerMoved(from)]);
+        self.frame(pointer_input(from, true));
+        self.frame(vec![Event::PointerMoved(from.lerp(to, 0.5))]);
+        self.frame(vec![Event::PointerMoved(to)]);
+        self.frame(pointer_input(to, false));
+        self.frame(vec![]);
+    }
+    fn widgets(&self) -> serde_json::Value {
+        serde_json::to_value(self.app.live.layout()).unwrap()["dashboard"]["widgets"].clone()
+    }
+    fn choose_signal(&mut self, signal: &str) {
+        self.frame(vec![]);
+        let frame = self.frame(vec![]);
+        let label = frame
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text().contains(signal) => Some(t.galley.text()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("No picker signal {signal}"));
+        self.click(label);
+        self.frame(vec![]);
+    }
+}
+
+#[test]
+fn dragging_tabs_creates_one_split_moves_between_groups_and_merges() {
+    let mut d = Desktop::new();
+    d.click("Receive");
+    let origin = d.locate("Receive").center();
+    let to = egui::pos2(310., 540.);
+    let dashboard = d.locate("Dashboard").center();
+    d.drag(dashboard, to);
+    assert!(d.app.visible(Tab::Receive) && d.app.visible(Tab::Dashboard));
+    let lower = d.locate("Dashboard").center();
+    assert!(lower.y > origin.y + 120.);
+    let trace = d.locate("Trace").center();
+    d.drag(trace, lower);
+    assert_eq!(
+        d.app.project.split.as_ref().unwrap().tabs,
+        [Tab::Dashboard, Tab::Trace]
+    );
+    assert!(d.app.visible(Tab::Trace) && d.app.visible(Tab::Receive));
+    let old = d.app.project.panel;
+    let divider = egui::pos2(510., d.size.y - old - 4.);
+    d.drag(divider, divider + vec2(0., 48.));
+    assert!((d.app.project.panel - (old - 48.)).abs() < 1.);
+    let dashboard = d.locate("Dashboard").center();
+    d.drag(dashboard, origin);
+    assert!(d.app.visible(Tab::Dashboard) && d.app.visible(Tab::Trace));
+    let trace = d.locate("Trace").center();
+    d.drag(trace, origin);
+    assert!(d.app.project.split.is_none() && d.app.visible(Tab::Trace));
+    d.press("Timing", PointerButton::Secondary);
+    d.click("Split below");
+    d.locate("Arrivals");
+    d.click("Merge tabs");
+    assert!(d.app.project.split.is_none());
+}
+
+#[test]
+fn dashboard_drag_resize_and_edit_text_on_a_snapped_sheet() {
+    let mut d = Desktop::new();
+    d.click("Dashboard");
+    d.click("+ Text");
+    d.frame(vec![]);
+    d.click("Done");
+    let edit = d.locate("Text").center();
+    d.drag(edit, edit + vec2(87., 53.));
+    let widgets = d.widgets();
+    assert_eq!(widgets[0]["position"], serde_json::json!([96.0, 64.0]));
+    let sheet = d.frame(vec![]);
+    let top = sheet
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.text() == "Text" => Some(t.pos - vec2(6., 5.)),
+            _ => None,
+        })
+        .unwrap();
+    let corner = top + vec2(314., 58.);
+    d.drag(corner, corner + vec2(62., 41.));
+    assert_eq!(d.widgets()[0]["size"], serde_json::json!([384.0, 112.0]));
+    d.click("Snap");
+    let edit = d.locate("Text").center();
+    d.drag(edit, edit + vec2(43., 23.));
+    assert_eq!(d.widgets()[0]["position"], serde_json::json!([139.0, 87.0]));
+    d.press("Text", PointerButton::Secondary);
+    d.frame(vec![]);
+    d.click("Remove");
+    assert!(d.widgets().as_array().unwrap().is_empty());
+}
+
+#[test]
+fn chart_editor_combines_and_stacks_signals_and_controls_only_one_chart() {
+    let mut d = Desktop::new();
+    d.size = vec2(1440., 920.);
+    d.decoded();
+    d.click("Dashboard");
+    d.click("+ Add widget");
+    d.choose_signal("SetComplementaryFilter.alpha");
+    d.locate("Pause");
+    d.click("Edit");
+    d.frame(vec![]);
+    d.click("+ Overlay");
+    d.choose_signal("SetComplementaryFilter.odr");
+    d.click("+ Stacked row");
+    d.choose_signal("SetComplementaryFilter.output_type");
+    d.click("Duplicate");
+    d.click("Done");
+    let widgets = d.widgets();
+    let first = &widgets[0];
+    assert_eq!(first["rows"][0]["lines"].as_array().unwrap().len(), 2);
+    assert_eq!(first["rows"][1]["lines"].as_array().unwrap().len(), 1);
+    assert_eq!(d.app.live.layout().plots.len(), 3);
+    d.click("+");
+    let start = d.locate("Pause").center() + vec2(-215., 88.);
+    d.drag(start, start + vec2(47., 0.));
+    d.locate("Latest");
+    d.click("Latest");
+    d.click("Pause");
+    d.locate("Resume");
+    d.locate("Pause");
+    assert!(!d.app.engine.display_paused);
+    let widgets = d.widgets();
+    assert_eq!(widgets[0]["span_us"], 5_000_000);
+    assert_eq!(widgets[1]["span_us"], 10_000_000);
+    d.click("Fit");
+    assert_eq!(d.widgets()[0]["span_us"], 30_000_000);
+    d.click("Resume");
+    d.click("Edit");
+    d.frame(vec![]);
+    d.click("Remove");
+    assert_eq!(d.widgets().as_array().unwrap().len(), 1);
+    assert_eq!(d.app.live.layout().plots.len(), 3);
 }

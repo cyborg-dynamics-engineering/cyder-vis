@@ -131,7 +131,7 @@ fn bench(ctx: &Context, base: &Path) -> App {
         false,
     )
     .unwrap();
-    app.tab = Tab::Plot;
+    app.tab = Tab::Dashboard;
     app
 }
 
@@ -171,7 +171,7 @@ fn project_relocates_across_path_conventions_without_local_identity_or_io() {
     MOCK_IO.set(Some((0, 0)));
     app.open_project(&ctx, path.clone(), None).unwrap();
     assert!(app.project.warning.is_none());
-    assert!(app.tab == Tab::Plot && app.live.layout().decimal_id);
+    assert!(app.tab == Tab::Dashboard && app.live.layout().decimal_id);
     assert_eq!(
         app.live.layout().plots,
         [(Id(291, false), "Voltage".into())]
@@ -179,7 +179,7 @@ fn project_relocates_across_path_conventions_without_local_identity_or_io() {
     assert_eq!(app.trace.applied, "123:7FF");
     assert_eq!(app.engine.recording_scope, Scope::FollowFilters);
     assert!(app.engine.timeline.epoch == Epoch::Recording);
-    assert_eq!(app.project.resize, Some(323.));
+    assert_eq!(app.project.panel, 323.);
     assert_eq!(app.project.watches.len(), 1);
     assert_eq!(app.engine.history_limit, 1234);
     assert_eq!(app.trace.triggers.pre_ms, 3456);
@@ -243,7 +243,7 @@ fn project_invalid_open_and_failed_save_preserve_existing_settings_and_bytes() {
         json[key] = value;
         fs::write(&temp, serde_json::to_vec(&json).unwrap()).unwrap();
         assert!(app.open_project(&ctx, temp.clone(), None).is_err());
-        assert!(app.tab == Tab::Plot);
+        assert!(app.tab == Tab::Dashboard);
         assert_eq!(app.tx.templates(), before);
     }
     app.trace.triggers.capacity = 0;
@@ -251,4 +251,70 @@ fn project_invalid_open_and_failed_save_preserve_existing_settings_and_bytes() {
     assert_eq!(fs::read(&path).unwrap(), original);
     assert!(resolve(dir.path(), "C:\\devices\\power.dbc").is_err());
     assert!(resolve(dir.path(), "/other/power.dbc").is_err());
+}
+
+#[test]
+fn legacy_plots_and_split_dashboard_round_trip_offline() {
+    use serde_json::json;
+    let ctx = Context::default();
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = bench(&ctx, dir.path());
+    let path = dir.path().join("layout.cydervis");
+    let mut old = serde_json::to_value(app.snapshot(&ctx, dir.path(), false).unwrap()).unwrap();
+    old["tab"] = json!("Plot");
+    old["layout"].as_object_mut().unwrap().remove("dashboard");
+    old["layout"]["plots"] = json!([[[291, false], "Voltage"]]);
+    old["layout"]["timing"] = json!(true);
+    fs::write(&path, old.to_string()).unwrap();
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    assert_eq!(app.tab, Tab::Dashboard);
+    assert!(app.project.split.is_none());
+    let mut saved = serde_json::to_value(app.snapshot(&ctx, dir.path(), false).unwrap()).unwrap();
+    saved["split"] = json!({"active":"Timing","tabs":["Timing","Receive"]});
+    let sheet = &mut saved["layout"]["dashboard"];
+    sheet["grid"] = json!(24);
+    sheet["snap"] = json!(false);
+    let widget = &mut sheet["widgets"][0];
+    widget["size"] = json!([700.0, 375.0]);
+    widget["position"] = json!([155.0, 67.0]);
+    widget["label"] = json!("Battery overview");
+    let speed = json!({"source":[[291,false],"Speed"],"color":[13,101,220],"label":"Motor"});
+    widget["rows"][0]["lines"]
+        .as_array_mut()
+        .unwrap()
+        .push(speed.clone());
+    widget["rows"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"lines":[speed],"bounds":[0.0,6500.0]}));
+    fs::write(&path, saved.to_string()).unwrap();
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    app.save_project(&ctx, &path, None).unwrap();
+    let mut next = App::new(&ctx).unwrap();
+    next.open_project(&ctx, path.clone(), None).unwrap();
+    assert!(next.visible(Tab::Dashboard) && next.visible(Tab::Timing));
+    assert_eq!(next.project.panel, 323.);
+    assert_eq!(next.live.layout().plots.len(), 2);
+    let layout = serde_json::to_value(next.live.layout()).unwrap();
+    assert_eq!(layout["dashboard"], saved["layout"]["dashboard"]);
+    for (pointer, bad) in [
+        ("/split/tabs/0", json!("Dashboard")),
+        ("/layout/dashboard/grid", json!(0)),
+        ("/layout/dashboard/widgets/0/size/0", json!(-1.0)),
+        ("/layout/dashboard/widgets/0/rows/0/lines", json!([])),
+        ("/layout/dashboard/widgets/0/rows/1/bounds", json!([3, 1])),
+        (
+            "/layout/dashboard/widgets/0/rows/1/lines/0/source/1",
+            json!("Missing"),
+        ),
+    ] {
+        let mut invalid = saved.clone();
+        *invalid.pointer_mut(pointer).unwrap() = bad;
+        fs::write(&path, invalid.to_string()).unwrap();
+        assert!(
+            next.open_project(&ctx, path.clone(), None).is_err(),
+            "{pointer}"
+        );
+        assert_eq!(serde_json::to_value(next.live.layout()).unwrap(), layout);
+    }
 }

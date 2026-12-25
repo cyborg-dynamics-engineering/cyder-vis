@@ -43,7 +43,7 @@ pub struct Lane {
 }
 
 impl Lane {
-    fn range(&self, left: i64, right: i64) -> &[Point] {
+    pub(crate) fn range(&self, left: i64, right: i64) -> &[Point] {
         let a = self.points.partition_point(|p| p.us < left);
         let b = self.points.partition_point(|p| p.us <= right);
         &self.points[a..b]
@@ -57,7 +57,7 @@ impl Lane {
             .copied()
     }
 
-    fn scale(points: &[Point]) -> (f64, f64) {
+    pub(crate) fn scale(points: &[Point]) -> (f64, f64) {
         if points.is_empty() {
             return (0., 1.);
         }

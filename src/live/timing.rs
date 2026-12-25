@@ -5,7 +5,6 @@ use crate::{
 use egui::{DragValue, ScrollArea, Ui};
 
 pub(super) struct Panel {
-    pub open: bool,
     id: String,
     extended: bool,
     rule: Rule,
@@ -14,7 +13,6 @@ pub(super) struct Panel {
 impl Default for Panel {
     fn default() -> Self {
         Self {
-            open: false,
             id: String::new(),
             extended: false,
             rule: Rule {

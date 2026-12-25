@@ -9,6 +9,7 @@ pub(super) struct Other {
     trace: Trace,
     mapping: databases::Editor,
     project: project::State,
+    tab: Tab,
 }
 
 fn caption(bus: &Engine) -> String {
@@ -37,6 +38,7 @@ impl App {
                     trace: Trace::new(),
                     mapping: Default::default(),
                     project: Default::default(),
+                    tab: Tab::Interface,
                 }));
             }
             Err(e) => self.engine.error(e),
@@ -56,9 +58,8 @@ impl App {
         swap(&mut self.project, &mut other.project);
         self.imu_armed = None;
         self.probe = Default::default();
-        if self.tab == Tab::Imu {
-            self.tab = Tab::Interface;
-        }
+        swap(&mut self.tab, &mut other.tab);
+        self.dragging_tab = None;
     }
     pub(super) fn tick_peer(&mut self, ctx: &Context) {
         let Some(other) = self.other.as_mut() else {
