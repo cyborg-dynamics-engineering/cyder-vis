@@ -3649,6 +3649,20 @@
       ]
     },
     {
+      "name": "winapi-x86_64-pc-windows-gnu 0.4.0",
+      "license": "MIT/Apache-2.0",
+      "files": [
+        [
+          "LICENSE-MIT",
+          265
+        ],
+        [
+          "LICENSE-APACHE",
+          37
+        ]
+      ]
+    },
+    {
       "name": "windows 0.61.3",
       "license": "MIT OR Apache-2.0",
       "files": [
@@ -3832,6 +3846,20 @@
     },
     {
       "name": "windows-threading 0.1.0",
+      "license": "MIT OR Apache-2.0",
+      "files": [
+        [
+          "license-apache-2.0",
+          266
+        ],
+        [
+          "license-mit",
+          267
+        ]
+      ]
+    },
+    {
+      "name": "windows_x86_64_gnu 0.52.6",
       "license": "MIT OR Apache-2.0",
       "files": [
         [

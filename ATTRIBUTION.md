@@ -27,7 +27,7 @@ embedded in the application.
 
 ## Desktop dependencies
 
-[Cargo.lock](Cargo.lock) records exact package versions. The [offline inventory](licenses/desktop.json) contains the licence expressions and notices for the normal dependencies of the Windows MSVC and Linux GNU x86-64 builds. The desktop app embeds this file and the [font notices](licenses/third-party/egui-default-fonts/). The Android preview has a separate dependency set.
+[Cargo.lock](Cargo.lock) records exact package versions. The [offline inventory](licenses/desktop.json) contains the licence expressions and notices for the normal dependencies of the Windows (MSVC and GNU) and Linux GNU x86-64 builds. The desktop app embeds this file and the [font notices](licenses/third-party/egui-default-fonts/). The Android preview has a separate dependency set.
 
 The inventory includes notices for ring and BoringSSL, the Mozilla root certificates supplied by webpki-roots under CDLA-Permissive-2.0, tracing-core's bundled spin code and Wayland protocols. The Rust standard library is copyright The Rust Project Developers. See [Rust contributors](https://thanks.rust-lang.org/).
 
@@ -38,7 +38,9 @@ texts come from [AccessKit](https://github.com/AccessKit/accesskit/blob/daf5fafd
 [profiling](https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT)
 and [clipboard-win](https://github.com/DoumanAsh/clipboard-win/blob/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE).
 The atspi-proxies crate shares its [atspi workspace](https://github.com/odilia-app/atspi/tree/ef2b4d1b41a9d53a9bb5b484661d712e0d1964e7)
-licences. [Cross CAN](https://github.com/Cyborg-Dynamics-Engineering/cross-can/tree/71f14a3d4bc3601c16332de62fa72aa6688d6b8a)
+licences. For the Windows GNU import libraries, the script reuses both
+licence files from the locked [winapi crate](https://github.com/retep998/winapi-rs).
+[Cross CAN](https://github.com/Cyborg-Dynamics-Engineering/cross-can/tree/71f14a3d4bc3601c16332de62fa72aa6688d6b8a)
 provides its licence choice in the README and includes both licence files.
 
 ## Checking the inventory
