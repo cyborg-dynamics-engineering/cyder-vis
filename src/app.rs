@@ -1,9 +1,11 @@
 mod about;
 mod databases;
 mod dual;
+mod example;
 mod imu;
 mod install;
 mod project;
+mod start;
 pub(crate) use project::{RecordingProfile, recording_profile};
 mod titlebar;
 mod trace;
@@ -35,7 +37,20 @@ use std::{path::PathBuf, time::Duration};
 const ACCENT: Color32 = Color32::from_rgb(74, 211, 190);
 const BAR: Color32 = Color32::from_rgb(27, 35, 46);
 
+pub enum Document {
+    Project(PathBuf),
+    Example,
+}
+
 pub fn run() -> eframe::Result {
+    launch(None)
+}
+
+pub fn open(document: Document) -> eframe::Result {
+    launch(Some(document))
+}
+
+fn launch(document: Option<Document>) -> eframe::Result {
     // Mesa may wait indefinitely for a frame callback from a covered Wayland
     // surface. As in JacaPlan, child windows inherit this renderer setting.
     let wayland = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
@@ -49,14 +64,21 @@ pub fn run() -> eframe::Result {
     eframe::run_native(
         "CyderVis",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             #[cfg(windows)]
             titlebar::install(cc);
-            let app = App {
+            let mut app = App {
                 updates: Updates::local(),
-                tools_prompt: crate::system_tools::InstallPrompt::detect(),
+                tools_prompt: if document.is_none() {
+                    crate::system_tools::InstallPrompt::detect()
+                } else {
+                    None
+                },
                 ..App::new(&cc.egui_ctx)?
             };
+            if let Some(document) = document {
+                app.load_document(&cc.egui_ctx, document, None);
+            }
             #[cfg(target_os = "linux")]
             let app = App {
                 _clipboard: popup::clipboard::install(cc),

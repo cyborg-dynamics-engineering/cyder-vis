@@ -38,6 +38,21 @@ impl Interfaces {
             engine.disconnect();
         }
     }
+    pub fn idle(&self) -> bool {
+        let panel = self.state.lock();
+        panel.status.is_empty()
+            && panel.starting.is_none()
+            && !panel.manager.busy()
+            && panel
+                .services
+                .iter()
+                .all(|s| s.state != "up" && s.state != "unavailable")
+    }
+
+    pub fn add(&self, ctx: &Context) {
+        self.state.lock().add(ctx);
+    }
+
     pub fn managing_bus(&self) -> bool {
         let panel = self.state.lock();
         panel.manager.has_servers() || panel.manager.busy() || panel.starting.is_some()
@@ -261,6 +276,14 @@ impl Panel {
         Ok(())
     }
 
+    fn add(&mut self, ctx: &Context) {
+        if self.setup.open {
+            ADD_INTERFACE.focus(ctx);
+        } else {
+            self.setup.open();
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, engine: &mut Engine) {
         let active = self.services.iter().filter(|s| s.state == "up").count();
         ui.horizontal(|ui| {
@@ -268,11 +291,7 @@ impl Panel {
             ui.weak(format!("{active} running"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Add interface…").clicked() {
-                    if self.setup.open {
-                        ADD_INTERFACE.focus(ui.ctx());
-                    } else {
-                        self.setup.open();
-                    }
+                    self.add(ui.ctx());
                 }
             });
         });

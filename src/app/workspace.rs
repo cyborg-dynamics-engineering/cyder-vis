@@ -371,15 +371,15 @@ impl App {
     fn content(&mut self, ui: &mut Ui, tab: Tab) {
         match tab {
             Tab::Interface => {
-                if self.other.is_none()
-                    && ui
-                        .add_enabled(
-                            self.picker.is_none() && !self.engine.tx_stopping(),
-                            Button::new("Enable two buses"),
-                        )
-                        .clicked()
-                {
-                    self.enable_pair();
+                if self.other.is_none() {
+                    if self.engine.connected().is_none()
+                        && self.interfaces.idle()
+                        && self.project.split.is_none()
+                    {
+                        self.start_page(ui);
+                        return;
+                    }
+                    self.two_bus_button(ui);
                 }
                 self.interfaces.ui(ui, &mut self.engine);
             }

@@ -23,6 +23,23 @@ fn ui_symbols_render_in_both_font_families() {
 }
 
 #[test]
+fn empty_workspace_offers_offline_tasks_at_minimum_size() {
+    let mut desk = Desktop::new();
+    desk.size = vec2(760., 560.);
+    for name in [
+        "Add interface…",
+        "Open project…",
+        "Try IMU example",
+        "MF4 viewer",
+        "Open DBC tool…",
+        "User manual",
+    ] {
+        assert!(Rect::from_min_size(Pos2::ZERO, desk.size).contains_rect(desk.locate(name)));
+    }
+    assert!(desk.app.engine.connected().is_none());
+}
+
+#[test]
 fn pair_switch_keeps_per_bus_display_and_single_bus_default() {
     let mut desk = Desktop::new();
     assert!(desk.app.other.is_none());
@@ -494,6 +511,8 @@ fn table_headers_use_the_receive_font_and_fit_on_one_line() {
         assert!(!text.elided, "{name}");
     }
     d.click("Interface");
+    // Two-bus mode keeps the table open while both connections are idle.
+    d.click("Enable two buses");
     let frame = d.frame(vec![]);
     for name in ["Bitrate", "Bus load", "Connection", "Actions"] {
         let text = frame

@@ -25,7 +25,8 @@ pub(super) struct State {
     include: std::collections::HashSet<PathBuf>,
     pub panel: f32,
     pub split: Option<Split>,
-    pending: Option<(PathBuf, Option<PathBuf>)>,
+    pending: Option<(Document, Option<PathBuf>)>,
+    pub(super) example: bool,
     confirmation: Confirm,
 }
 
@@ -297,7 +298,7 @@ impl App {
         Ok(())
     }
 
-    fn open_project(
+    pub(super) fn open_project(
         &mut self,
         ctx: &Context,
         path: PathBuf,
@@ -410,15 +411,50 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn load_document(
+        &mut self,
+        ctx: &Context,
+        document: Document,
+        relink: Option<PathBuf>,
+    ) {
+        let result = match document {
+            Document::Project(path) => self.open_project(ctx, path, relink),
+            Document::Example => {
+                crate::local_data::directory().and_then(|root| self.open_example(ctx, &root))
+            }
+        };
+        if let Err(message) = result {
+            self.engine.error(message);
+        }
+    }
+
+    pub(super) fn choose_project(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("CyderVis project", &["cydervis"])
+            .pick_file()
+        {
+            self.project.pending = Some((Document::Project(path), None));
+        }
+    }
+
+    pub(super) fn example_button(&mut self, ui: &mut Ui) -> bool {
+        let clicked = ui
+            .button("Try IMU example")
+            .on_hover_text("Open a simulated dashboard and trace offline. No CAN adapter needed.")
+            .clicked();
+        if clicked {
+            self.project.pending = Some((Document::Example, None));
+        }
+        clicked
+    }
+
     pub(super) fn project_menu(&mut self, ui: &mut Ui) {
+        if self.example_button(ui) {
+            ui.close();
+        }
         if ui.button("Open project…").clicked() {
             ui.close();
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("CyderVis project", &["cydervis"])
-                .pick_file()
-            {
-                self.project.pending = Some((path, None));
-            }
+            self.choose_project();
         }
         if ui.button("Save project as…").clicked() {
             ui.close();
@@ -468,10 +504,16 @@ impl App {
     }
     pub(super) fn project_dialog(&mut self, ctx: &Context) {
         if self.project.pending.is_some()
-            && let Some(open)=self.project.confirmation.show(ctx,"open-project","Open project",
-                "Replace the offline view, dashboard and transmit drafts with the saved settings? All rows will be disarmed. Choose a local interface yourself before connecting.","Cancel","Open"){
-            let (path,relink)=self.project.pending.take().unwrap();
-            if open && let Err(e)=self.open_project(ctx,path,relink){self.engine.error(e);}
+            && let Some(open) = self.project.confirmation.show(
+                ctx, "open-project", "Open project",
+                "Replace the offline view, dashboard and transmit drafts? The project opens disconnected with all sends disarmed.",
+                "Cancel", "Open",
+            )
+        {
+            let (document, relink) = self.project.pending.take().unwrap();
+            if open {
+                self.load_document(ctx, document, relink);
+            }
         }
     }
 
@@ -489,7 +531,7 @@ impl App {
                         .add_filter("DBC", &["dbc"])
                         .pick_file()
                 {
-                    self.project.pending = Some((path.clone(), Some(file)));
+                    self.project.pending = Some((Document::Project(path.clone()), Some(file)));
                 }
             }
         }

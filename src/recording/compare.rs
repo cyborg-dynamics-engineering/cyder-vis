@@ -469,9 +469,11 @@ pub fn excerpt(source: &Path, path: &Path, report: &Report, cancel: &AtomicBool)
     )
 }
 
+pub const COMPARE_USAGE: &str = "Usage: cydervis compare REFERENCE CANDIDATE --align can0/123 [--dbc FILE --signal Message.Name --rising VALUE] [--tolerance-us 1000] [--max-gap-us N] [--json NEW.json] [--excerpt NEW.mf4]";
+
 pub fn cli(args: Vec<std::ffi::OsString>) -> Result<i32> {
     let mut args = args.into_iter();
-    let usage = "Usage: cydervis compare REFERENCE CANDIDATE --align can0/123 [--dbc FILE --signal Message.Name --rising VALUE] [--tolerance-us 1000] [--max-gap-us N] [--json NEW.json] [--excerpt NEW.mf4]";
+    let usage = COMPARE_USAGE;
     let reference = PathBuf::from(args.next().ok_or(usage)?);
     let candidate = PathBuf::from(args.next().ok_or(usage)?);
     let mut o = Options {

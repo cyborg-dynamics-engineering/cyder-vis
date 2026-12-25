@@ -5,6 +5,7 @@ use serde::Deserialize;
 use std::sync::{Arc, OnceLock};
 
 const WINDOW: Popup = Popup::new("about-cydervis", [650., 555.], [435., 360.]);
+pub(super) const MANUAL: &str = "https://cyborg-dynamics-engineering.github.io/cyder-vis/";
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const ISSUE_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues/new");
 const FONTS: &[(&str, &str)] = &[
@@ -162,6 +163,7 @@ impl Browser {
         ui.label(&info);
         ui.weak("A CAN bus visualizer, recorder and DBC editor. Licensed under MIT or Apache-2.0.");
         ui.horizontal_wrapped(|ui| {
+            ui.hyperlink_to("User manual", MANUAL);
             ui.hyperlink_to("View on GitHub", REPOSITORY);
             report_button(ui);
             if ui.button("Copy diagnostic information").clicked() {

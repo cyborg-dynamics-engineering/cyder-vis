@@ -37,10 +37,10 @@ mod provenance;
 mod transmit;
 mod updates;
 
-pub use app::run;
+pub use app::{Document, open, run};
 use crosscan::can::CanFrame;
-pub use engine::headless::record;
-pub use recording::compare::cli as compare;
+pub use engine::headless::{RECORD_USAGE, record};
+pub use recording::compare::{COMPARE_USAGE, cli as compare};
 
 /// Returns the estimated size in bits of a given CanFrame when it is on the CAN bus
 fn can_frame_bits(frame: &CanFrame) -> usize {

@@ -169,6 +169,7 @@ impl App {
             ui.separator();
             self.project_menu(ui);
             ui.separator();
+            ui.hyperlink_to("User manual", about::MANUAL);
             if ui.button("Check for updates…").clicked() {
                 self.updates.open(ui.ctx(), true);
                 ui.close();
@@ -191,7 +192,11 @@ impl App {
                 3.5,
                 Stroke::new(1.3_f32, ui.visuals().weak_text_color()),
             );
-            ui.weak("Disconnected");
+            if self.project.example && engine.interface().is_empty() {
+                ui.colored_label(ACCENT, "Simulated · Offline");
+            } else {
+                ui.weak("Disconnected");
+            }
             return;
         };
         let rate = (engine.bitrate != 0).then(|| format!("{} kbit/s", engine.bitrate / 1000));
