@@ -24,88 +24,6 @@ pub struct Field {
     pub unit: String,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::history::History;
-
-    #[test]
-    fn probe_cross_byte_golden_vectors_in_both_orders() {
-        for (little, start, end, positive, negative) in [
-            (true, 4, 15, [0x30, 0x12], [0xc0, 0xab]),
-            (false, 7, 12, [0x12, 0x30], [0xab, 0xc0]),
-        ] {
-            let mut f = Field {
-                little,
-                factor: 0.5,
-                offset: -10.,
-                ..Default::default()
-            };
-            f.pick(end, start).unwrap();
-            assert_eq!(f.start, start);
-            assert_eq!(f.width, 12);
-            let bits: Vec<_> = f.bits().collect();
-            assert_eq!(
-                bits,
-                if little {
-                    (4..=15).collect::<Vec<_>>()
-                } else {
-                    vec![7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12]
-                }
-            );
-            assert_eq!(f.value(&negative).unwrap(), 1364.);
-            f.signed = true;
-            assert_eq!(f.value(&positive).unwrap(), 135.5);
-            assert_eq!(f.value(&negative).unwrap(), -684.);
-            assert!(f.value(&negative[..1]).is_err());
-            assert!(f.pick(0, 80).is_err());
-            f.start = 511;
-            assert!(f.value(&[0; 64]).is_err());
-        }
-    }
-
-    #[test]
-    fn probe_live_noise_mask_is_visual_only_and_short_frames_are_gaps() {
-        let mut rows = History::default();
-        let make = |n, data: &[u8]| {
-            let mut frame = CanFrame::new(0x101, data).unwrap();
-            frame.set_timestamp(Some(n));
-            frame
-        };
-        rows.push("a", make(1, &[0xc0, 0xab]));
-        let mut input = Input::live(&rows[0], 1).unwrap();
-        assert!(input.update(&rows, 1));
-        rows.push("b", make(2, &[1, 1]));
-        rows.push("a", CanFrame::new_eff(0x101, &[0, 0]).unwrap());
-        rows.push("a", make(3, &[0x30, 0x12]));
-        rows.push("a", make(4, &[0x30]));
-        assert!(input.update(&rows, 1));
-        assert!(!input.update(&rows, 1));
-        let f = Field {
-            start: 4,
-            width: 12,
-            signed: true,
-            factor: 0.5,
-            offset: -10.,
-            ..Default::default()
-        };
-        let before = input.lane(&f);
-        let mut mask = input.mask();
-        assert_eq!(mask, [0xf0, 0xb9]);
-        mask.clear();
-        let after = input.lane(&f);
-        assert_eq!(before.points, after.points);
-        assert_eq!(after.gaps, [4]);
-        assert_eq!(
-            after.points.iter().map(|p| p.value).collect::<Vec<_>>(),
-            [-684., 135.5]
-        );
-        assert_eq!(rows[0].data(), [0xc0, 0xab]);
-        assert_eq!(input.selected, rows[0].data());
-        rows.push("a", make(5, &[0, 1]));
-        assert!(!input.update(&rows, 2));
-    }
-}
 impl Default for Field {
     fn default() -> Self {
         Self {
@@ -463,5 +381,88 @@ impl Panel {
         } else {
             ui.label("No valid plot samples.");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::history::History;
+
+    #[test]
+    fn probe_cross_byte_golden_vectors_in_both_orders() {
+        for (little, start, end, positive, negative) in [
+            (true, 4, 15, [0x30, 0x12], [0xc0, 0xab]),
+            (false, 7, 12, [0x12, 0x30], [0xab, 0xc0]),
+        ] {
+            let mut f = Field {
+                little,
+                factor: 0.5,
+                offset: -10.,
+                ..Default::default()
+            };
+            f.pick(end, start).unwrap();
+            assert_eq!(f.start, start);
+            assert_eq!(f.width, 12);
+            let bits: Vec<_> = f.bits().collect();
+            assert_eq!(
+                bits,
+                if little {
+                    (4..=15).collect::<Vec<_>>()
+                } else {
+                    vec![7, 6, 5, 4, 3, 2, 1, 0, 15, 14, 13, 12]
+                }
+            );
+            assert_eq!(f.value(&negative).unwrap(), 1364.);
+            f.signed = true;
+            assert_eq!(f.value(&positive).unwrap(), 135.5);
+            assert_eq!(f.value(&negative).unwrap(), -684.);
+            assert!(f.value(&negative[..1]).is_err());
+            assert!(f.pick(0, 80).is_err());
+            f.start = 511;
+            assert!(f.value(&[0; 64]).is_err());
+        }
+    }
+
+    #[test]
+    fn probe_live_noise_mask_is_visual_only_and_short_frames_are_gaps() {
+        let mut rows = History::default();
+        let make = |n, data: &[u8]| {
+            let mut frame = CanFrame::new(0x101, data).unwrap();
+            frame.set_timestamp(Some(n));
+            frame
+        };
+        rows.push("a", make(1, &[0xc0, 0xab]));
+        let mut input = Input::live(&rows[0], 1).unwrap();
+        assert!(input.update(&rows, 1));
+        rows.push("b", make(2, &[1, 1]));
+        rows.push("a", CanFrame::new_eff(0x101, &[0, 0]).unwrap());
+        rows.push("a", make(3, &[0x30, 0x12]));
+        rows.push("a", make(4, &[0x30]));
+        assert!(input.update(&rows, 1));
+        assert!(!input.update(&rows, 1));
+        let f = Field {
+            start: 4,
+            width: 12,
+            signed: true,
+            factor: 0.5,
+            offset: -10.,
+            ..Default::default()
+        };
+        let before = input.lane(&f);
+        let mut mask = input.mask();
+        assert_eq!(mask, [0xf0, 0xb9]);
+        mask.clear();
+        let after = input.lane(&f);
+        assert_eq!(before.points, after.points);
+        assert_eq!(after.gaps, [4]);
+        assert_eq!(
+            after.points.iter().map(|p| p.value).collect::<Vec<_>>(),
+            [-684., 135.5]
+        );
+        assert_eq!(rows[0].data(), [0xc0, 0xab]);
+        assert_eq!(input.selected, rows[0].data());
+        rows.push("a", make(5, &[0, 1]));
+        assert!(!input.update(&rows, 2));
     }
 }
