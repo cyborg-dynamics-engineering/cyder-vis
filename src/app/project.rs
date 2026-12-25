@@ -1,0 +1,593 @@
+//! Portable, offline project snapshots. Build and validate a replacement before
+//! exchanging any live state. Adapter discovery and local preferences stay put.
+use super::*;
+use crate::{engine::Id, incident::Config, live::Layout, timing::Rule, transmit::Template};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{Read, Write},
+    path::Path,
+};
+
+const VERSION: u32 = 1;
+const MAX_SIZE: u64 = 4 * 1024 * 1024;
+#[cfg(test)]
+mod tests;
+
+#[derive(Default)]
+pub(super) struct State {
+    pub imu: Option<crate::imu::Profile>,
+    path: Option<PathBuf>,
+    warning: Option<String>,
+    watches: BTreeMap<String, Selection>,
+    watch_name: String,
+    include: std::collections::HashSet<PathBuf>,
+    pub panel: f32,
+    pub split: Option<Split>,
+    pending: Option<(PathBuf, Option<PathBuf>)>,
+    confirmation: Confirm,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reference {
+    #[serde(default = "first_bus")]
+    bus: u8,
+    path: String,
+    version: String,
+    sha256: String,
+}
+
+fn first_bus() -> u8 {
+    1
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Project {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    imu: Option<crate::imu::Profile>,
+    #[serde(default = "first_bus")]
+    bus: u8,
+    #[serde(default)]
+    additional: Vec<Reference>,
+    #[serde(default)]
+    resolutions: Vec<((u8, u32), Option<usize>)>,
+    version: u32,
+    dbc: Option<Reference>,
+    watches: BTreeMap<String, Selection>,
+    selection: Selection,
+    trace: String,
+    capacity: usize,
+    layout: Layout,
+    tab: Tab,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    split: Option<Split>,
+    window: [f32; 2],
+    panel: f32,
+    scope: Scope,
+    epoch: Epoch,
+    mode: i32,
+    mf4: bool,
+    expectations: Vec<(Id, Option<Rule>)>,
+    triggers: Config,
+    templates: Vec<Template>,
+}
+
+fn relative(base: &Path, path: &Path) -> Result<String, String> {
+    let base = base.canonicalize().map_err(|e| e.to_string())?;
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    let common = base
+        .ancestors()
+        .find(|p| path.starts_with(p))
+        .ok_or("DBC is on a different drive. Export a portable copy instead.")?;
+    let mut name = "../".repeat(base.strip_prefix(common).unwrap().components().count());
+    name.push_str(
+        path.strip_prefix(common)
+            .unwrap()
+            .to_str()
+            .ok_or("DBC path is not valid Unicode.")?,
+    );
+    Ok(name.replace('\\', "/"))
+}
+fn resolve(base: &Path, name: &str) -> Result<PathBuf, String> {
+    let value = name.replace('\\', "/");
+    if value.starts_with('/')
+        || value.contains(':')
+        || value.contains('\0')
+        || !value.to_ascii_lowercase().ends_with(".dbc")
+    {
+        return Err("The project must use a relative .dbc reference.".into());
+    }
+    Ok(base.join(value))
+}
+
+fn read_project(path: &Path) -> Result<Project, String> {
+    read_settings(path, false)
+}
+fn read_settings(path: &Path, record_only: bool) -> Result<Project, String> {
+    let mut data = Vec::new();
+    fs::File::open(path)
+        .and_then(|f| f.take(MAX_SIZE + 1).read_to_end(&mut data))
+        .map_err(|e| format!("Cannot read project: {e}"))?;
+    if data.len() as u64 > MAX_SIZE {
+        return Err("The project exceeds 4 MiB.".into());
+    }
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&data).map_err(|e| format!("Malformed project: {e}"))?;
+    if value.get("version").and_then(|v| v.as_u64()) != Some(u64::from(VERSION)) {
+        return Err("Unsupported project version. Open a CyderVis version 1 project.".into());
+    }
+    if record_only {
+        value["templates"] = serde_json::json!([]);
+        value["imu"] = serde_json::Value::Null;
+    }
+    let p: Project =
+        serde_json::from_value(value).map_err(|e| format!("Invalid project settings: {e}"))?;
+    if !record_only {
+        workspace::validate(p.tab, p.split.as_ref(), p.imu.is_some())?;
+    }
+    p.triggers.validate_bounds()?;
+    crate::trace_filter::TraceFilter::parse(&p.trace)?;
+    if !(0..=2).contains(&p.mode)
+        || !(1..=crate::history::MAX_LIMIT).contains(&p.capacity)
+        || !(1.0..=32768.).contains(&p.panel)
+        || p.window.iter().any(|v| !(1.0..=32768.).contains(v))
+        || p.watches.len() > 256
+        || p.watches
+            .keys()
+            .any(|name| name.is_empty() || name.len() > 128)
+    {
+        return Err("Invalid project layout, watchlist or recording mode.".into());
+    }
+    if !(1..=2).contains(&p.bus)
+        || p.additional.len() >= 64
+        || p.dbc.is_none() && !p.additional.is_empty()
+    {
+        return Err("Invalid database assignments.".into());
+    }
+    for link in p.dbc.iter().chain(&p.additional) {
+        if !(1..=2).contains(&link.bus) {
+            return Err("Invalid database bus.".into());
+        }
+        resolve(path.parent().unwrap_or(Path::new(".")), &link.path)?;
+        if link.sha256.len() != 64 || !link.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Invalid DBC fingerprint.".into());
+        }
+    }
+    Ok(p)
+}
+
+impl App {
+    fn snapshot(&self, ctx: &Context, base: &Path, portable: bool) -> Result<Project, String> {
+        let map = &self.engine.databases;
+        let mut links = Vec::new();
+        for (i, ((bus, path), parser)) in map.draft.files.iter().zip(&map.files).enumerate() {
+            let mut name = if portable {
+                path.file_name()
+                    .and_then(|f| f.to_str())
+                    .ok_or("Invalid DBC file name.")?
+                    .to_owned()
+            } else {
+                relative(base, path)?
+            };
+            if portable && map.files.len() > 1 {
+                name = format!("{}-{name}", i + 1);
+            }
+            links.push(Reference {
+                bus: *bus,
+                path: name,
+                version: parser.dbc().unwrap().version.0.clone(),
+                sha256: parser.digest.clone(),
+            });
+        }
+        let mut links = links.into_iter();
+        let size = ctx
+            .input(|i| i.viewport().inner_rect.map(|r| r.size()))
+            .unwrap_or_else(|| ctx.screen_rect().size());
+        // Interface prefixes are local. Keep the candump rules for whichever
+        // interface the user explicitly connects in the destination project.
+        let mut trace = self.trace.applied.clone();
+        let (prefix, rest) = trace.split_once(',').unwrap_or((&trace, ""));
+        if !prefix.contains([':', '~', '#']) && !matches!(prefix.trim(), "j" | "J" | "any") {
+            trace = rest.to_owned();
+        }
+        Ok(Project {
+            imu: self.project.imu.clone(),
+            version: VERSION,
+            dbc: links.next(),
+            additional: links.collect(),
+            bus: map.draft.active,
+            resolutions: map
+                .draft
+                .choices
+                .iter()
+                .map(|(&key, &choice)| (key, choice))
+                .collect(),
+            watches: self.project.watches.clone(),
+            selection: self.engine.selection(),
+            trace,
+            capacity: self.engine.history_limit,
+            layout: self.live.layout(),
+            tab: self.tab,
+            split: self.project.split.clone(),
+            window: [size.x.clamp(760., 32768.), size.y.clamp(560., 32768.)],
+            panel: self.project.panel.max(170.),
+            scope: self.engine.recording_scope,
+            epoch: self.engine.timeline.epoch,
+            mode: self.trace.mode,
+            mf4: self.trace.mf4,
+            expectations: self.engine.expectations(),
+            triggers: self.trace.triggers.clone(),
+            templates: self.tx.templates(),
+        })
+    }
+
+    fn save_project(
+        &self,
+        ctx: &Context,
+        path: &Path,
+        portable: Option<bool>,
+    ) -> Result<(), String> {
+        let base = path.parent().ok_or("Choose a project folder.")?;
+        if path
+            .extension()
+            .is_none_or(|s| !s.eq_ignore_ascii_case("cydervis"))
+        {
+            return Err("Choose a .cydervis project file.".into());
+        }
+        let project = self.snapshot(ctx, base, portable.is_some())?;
+        let bytes = serde_json::to_vec_pretty(&project).map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > MAX_SIZE {
+            return Err("Project exceeds 4 MiB.".into());
+        }
+        let mut out = tempfile::NamedTempFile::new_in(base).map_err(|e| e.to_string())?;
+        out.write_all(&bytes)
+            .and_then(|_| out.as_file().sync_all())
+            .map_err(|e| e.to_string())?;
+        // Validate the serialized form too. An invalid draft must never
+        // replace a previous working project.
+        read_project(out.path())?;
+        if portable.is_some() {
+            let mut created = Vec::new();
+            let result = (|| {
+                for (link, (_, original)) in project
+                    .dbc
+                    .iter()
+                    .chain(&project.additional)
+                    .zip(&self.engine.databases.draft.files)
+                {
+                    if portable != Some(true) && !self.project.include.contains(original) {
+                        continue;
+                    }
+                    let dest = resolve(base, &link.path)?;
+                    let mut copy =
+                        tempfile::NamedTempFile::new_in(base).map_err(|e| e.to_string())?;
+                    let mut input = fs::File::open(original).map_err(|e| e.to_string())?;
+                    std::io::copy(&mut input, &mut copy).map_err(|e| e.to_string())?;
+                    let mut parser = crate::can_parser::CanParser::new();
+                    parser
+                        .open_dbc(copy.path().to_string_lossy().into_owned())
+                        .map_err(|e| format!("Invalid linked DBC: {e}"))?;
+                    if parser.digest != link.sha256 {
+                        return Err(format!(
+                            "{} changed. Review it before exporting.",
+                            link.path
+                        ));
+                    }
+                    copy.persist_noclobber(&dest)
+                        .map_err(|e| format!("Choose a new destination for {}: {e}", link.path))?;
+                    created.push(dest);
+                }
+                out.persist_noclobber(path)
+                    .map_err(|e| format!("Choose a new project destination: {e}"))?;
+                Ok(())
+            })();
+            if result.is_err() {
+                for p in created {
+                    let _ = fs::remove_file(p);
+                }
+            }
+            result?;
+        } else {
+            out.persist(path)
+                .map_err(|e| format!("Could not save project: {e}"))?;
+        }
+        Ok(())
+    }
+
+    fn open_project(
+        &mut self,
+        ctx: &Context,
+        path: PathBuf,
+        relink: Option<PathBuf>,
+    ) -> Result<(), String> {
+        if self.other.is_some() {
+            return Err("Return to single bus mode before opening a project.".into());
+        }
+        if self.engine.connected().is_some() || self.engine.recording || self.picker.is_some() {
+            return Err("Finish filtering and disconnect before opening a project.".into());
+        }
+        let p = read_project(&path)?;
+        let mut engine = Engine::new().map_err(|e| e.to_string())?;
+        let mut warning = None;
+        let mut mapping = super::databases::Editor::default();
+        let mut draft = crate::databases::Draft {
+            active: p.bus,
+            choices: p.resolutions.iter().copied().collect(),
+            ..Default::default()
+        };
+        let links = p.dbc.iter().chain(&p.additional);
+        for (i, link) in links.clone().enumerate() {
+            let local = resolve(path.parent().unwrap(), &link.path)?;
+            draft.files.push((
+                link.bus,
+                if i == 0 {
+                    relink.clone().unwrap_or(local)
+                } else {
+                    local
+                },
+            ));
+        }
+        match draft.stage().and_then(|stage| stage.finish()) {
+            Ok(map) => {
+                let changes: Vec<_> = links
+                    .zip(&map.files)
+                    .filter(|(link, parser)| link.sha256 != parser.digest)
+                    .map(|(link, _)| {
+                        format!(
+                            "Changed DBC {}. Expected version {} and fingerprint {}.",
+                            link.path, link.version, link.sha256
+                        )
+                    })
+                    .collect();
+                if changes.is_empty() {
+                    if map.draft.choices.len() != p.resolutions.len() {
+                        return Err("Invalid saved conflict choices.".into());
+                    }
+                    engine.apply_map(map)?;
+                } else {
+                    warning = Some(changes.join("\n"));
+                }
+            }
+            Err(e) => warning = Some(format!("Missing, invalid or conflicting DBC. {e}")),
+        }
+        let changed = warning.is_some();
+        if changed {
+            mapping.edit(draft);
+        }
+        if !changed && engine.parser.dbc().is_some() {
+            for watch in p.watches.values() {
+                engine.select_messages(watch.clone())?;
+            }
+            engine.select_messages(p.selection)?;
+        }
+        engine.filter_trace(&p.trace)?;
+        engine.resize_history(p.capacity);
+        engine.set_epoch(p.epoch);
+        engine.recording_scope = p.scope;
+        engine.load_expectations(p.expectations)?;
+        if p.imu.is_some() && !changed {
+            engine.enable_imu();
+        }
+        let mut trace = Trace::new();
+        trace.directory.clone_from(&self.trace.directory);
+        trace.filter.clone_from(&p.trace);
+        trace.applied = p.trace;
+        trace.triggers = p.triggers;
+        if changed {
+            trace.triggers.level = None;
+        }
+        trace.mode = p.mode;
+        trace.mf4 = p.mf4;
+        let live = Live::restore(&mut engine, p.layout, changed)?;
+        let tx = Transmit::restore(&mut engine, p.templates, changed)?;
+        self.engine.replace_offline(engine);
+        self.imu_armed = None;
+        self.mapping = mapping;
+        self.tx = tx;
+        self.trace = trace;
+        self.live = live;
+        self.tab = p.tab;
+        self.dragging_tab = None;
+        self.project = State {
+            imu: p.imu,
+            path: Some(path),
+            split: p.split,
+            panel: p.panel,
+            watches: if changed { BTreeMap::new() } else { p.watches },
+            warning,
+            ..Default::default()
+        };
+        if changed {
+            self.activate(Tab::Dbc);
+        }
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(
+            p.window[0].max(760.),
+            p.window[1].max(560.),
+        )));
+        Ok(())
+    }
+
+    pub(super) fn project_menu(&mut self, ui: &mut Ui) {
+        if ui.button("Open project…").clicked() {
+            ui.close();
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("CyderVis project", &["cydervis"])
+                .pick_file()
+            {
+                self.project.pending = Some((path, None));
+            }
+        }
+        if ui.button("Save project as…").clicked() {
+            ui.close();
+            if let Some(mut path) = rfd::FileDialog::new()
+                .set_file_name("bench.cydervis")
+                .add_filter("CyderVis project", &["cydervis"])
+                .save_file()
+            {
+                if path.extension().is_none() {
+                    path.set_extension("cydervis");
+                }
+                match self.save_project(ui.ctx(), &path, None) {
+                    Ok(()) => self.project.path = Some(path),
+                    Err(e) => self.engine.error(e),
+                }
+            }
+        }
+        ui.menu_button("Export portable copy", |ui| {
+            ui.weak("Include only selected files. Choose an empty folder.");
+            let mut shown = std::collections::HashSet::new();
+            for (_, path) in &self.engine.databases.draft.files {
+                if !shown.insert(path) {
+                    continue;
+                }
+                let mut include = self.project.include.contains(path);
+                if ui
+                    .checkbox(&mut include, path.display().to_string())
+                    .changed()
+                {
+                    if include {
+                        self.project.include.insert(path.clone());
+                    } else {
+                        self.project.include.remove(path);
+                    }
+                }
+            }
+            if ui.button("Choose folder…").clicked() {
+                ui.close();
+                if let Some(dir) = rfd::FileDialog::new().pick_folder()
+                    && let Err(e) =
+                        self.save_project(ui.ctx(), &dir.join("bench.cydervis"), Some(false))
+                {
+                    self.engine.error(e);
+                }
+            }
+        });
+    }
+    pub(super) fn project_dialog(&mut self, ctx: &Context) {
+        if self.project.pending.is_some()
+            && let Some(open)=self.project.confirmation.show(ctx,"open-project","Open project",
+                "Replace the offline view, dashboard and transmit drafts with the saved settings? All rows will be disarmed. Choose a local interface yourself before connecting.","Cancel","Open"){
+            let (path,relink)=self.project.pending.take().unwrap();
+            if open && let Err(e)=self.open_project(ctx,path,relink){self.engine.error(e);}
+        }
+    }
+
+    pub(super) fn project_panel(&mut self, ui: &mut Ui) {
+        if let Some(path) = &self.project.path {
+            ui.label(format!(
+                "Project · {}",
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ));
+            if let Some(warning) = &self.project.warning {
+                ui.colored_label(ui.visuals().warn_fg_color, warning);
+                ui.label("DBC transmit templates are invalid. Relink the original file to restore saved views.");
+                if ui.button("Relink first DBC and reopen…").clicked()
+                    && let Some(file) = rfd::FileDialog::new()
+                        .add_filter("DBC", &["dbc"])
+                        .pick_file()
+                {
+                    self.project.pending = Some((path.clone(), Some(file)));
+                }
+            }
+        }
+        if self.engine.parser.dbc().is_some() {
+            ui.collapsing("Message watchlists", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(
+                        TextEdit::singleline(&mut self.project.watch_name)
+                            .hint_text("Watchlist name"),
+                    );
+                    let name = self.project.watch_name.trim();
+                    if ui
+                        .add_enabled(
+                            !name.is_empty()
+                                && name.len() <= 128
+                                && self.project.watches.len() < 256,
+                            Button::new("Save current selection"),
+                        )
+                        .clicked()
+                    {
+                        self.project
+                            .watches
+                            .insert(name.to_string(), self.engine.selection());
+                    }
+                });
+                let mut remove = None;
+                for (name, selection) in &self.project.watches {
+                    ui.horizontal(|ui| {
+                        if ui.button(name).clicked()
+                            && let Err(e) = self.engine.select_messages(selection.clone())
+                        {
+                            self.engine.error(e);
+                        }
+                        if ui.button("Remove").clicked() {
+                            remove = Some(name.clone());
+                        }
+                    });
+                }
+                if let Some(name) = remove {
+                    self.project.watches.remove(&name);
+                }
+            });
+        }
+    }
+}
+
+pub(crate) struct RecordingProfile {
+    pub parser: crate::can_parser::CanParser,
+    pub trace: String,
+    pub selection: Selection,
+    pub triggers: Config,
+    pub scope: Scope,
+    pub epoch: Epoch,
+    pub mode: i32,
+    pub format: &'static str,
+    pub expectations: Vec<(Id, Option<Rule>)>,
+}
+pub(crate) fn recording_profile(path: &Path) -> Result<RecordingProfile, String> {
+    let p = read_settings(path, true)?;
+    let mut draft = crate::databases::Draft {
+        active: p.bus,
+        choices: p.resolutions.iter().copied().collect(),
+        ..Default::default()
+    };
+    let links = p.dbc.iter().chain(&p.additional);
+    for link in links.clone() {
+        draft.files.push((
+            link.bus,
+            resolve(path.parent().unwrap_or(Path::new(".")), &link.path)?,
+        ));
+    }
+    let map = draft.stage()?.finish()?;
+    if map.draft.choices.len() != p.resolutions.len() {
+        return Err("Invalid saved conflict choices.".into());
+    }
+    for (link, parser) in links.zip(&map.files) {
+        if parser.digest != link.sha256 {
+            return Err(format!(
+                "Changed DBC {}. Update the project first.",
+                link.path
+            ));
+        }
+    }
+    let parser = map.parser();
+    if parser.dbc().is_none()
+        && (p.mode != 0 || p.selection.messages.is_some() || !p.selection.non_decoded)
+    {
+        return Err("A database is required for these recording rules.".into());
+    }
+    Ok(RecordingProfile {
+        parser,
+        trace: p.trace,
+        selection: p.selection,
+        triggers: p.triggers,
+        scope: p.scope,
+        epoch: p.epoch,
+        mode: p.mode,
+        format: if p.mf4 { "mf4" } else { "csv" },
+        expectations: p.expectations,
+    })
+}

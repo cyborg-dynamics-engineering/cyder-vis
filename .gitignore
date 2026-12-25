@@ -1,8 +1,6 @@
 # Rust build artifacts
-target/
+/target/
 
-# Godot export templates
-export_presets.cfg
-
-# DBC files inside the godot project
-godot/*.dbc
+# Local validation files and auxiliary checkouts
+/.tools/
+/.worktrees/
