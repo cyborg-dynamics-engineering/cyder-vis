@@ -51,19 +51,27 @@ impl App {
             self.two_bus_button(ui);
         });
         ui.add_space(16.);
-        Frame::new().fill(BAR).corner_radius(7).inner_margin(18).show(ui,|ui|{
-    let width = ui.available_width();
-    ui.set_min_width(width);
-    ui.horizontal(|ui| {
-        ui.allocate_ui_with_layout(vec2(width-196.,0.),Layout::top_down(Align::Min), |ui|{
-            ui.heading("Explore a dashboard");
-            ui.label("Inspect 12 seconds of simulated motion, then follow a sample back to its CAN frame.");
-            ui.add_space(3.);
-            self.example_button(ui);
-        });
-        preview(ui);
-    });
-});
+        Frame::new()
+            .fill(BAR)
+            .corner_radius(7)
+            .inner_margin(18)
+            .show(ui, |ui| {
+                let width = ui.available_width();
+                ui.set_min_width(width);
+                ui.horizontal(|ui| {
+                    let size = vec2(width - 196., 0.);
+                    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                        ui.heading("Explore a dashboard");
+                        ui.label(
+                            "Inspect 12 seconds of simulated motion, then follow a sample \
+                             back to its CAN frame.",
+                        );
+                        ui.add_space(3.);
+                        self.example_button(ui);
+                    });
+                    preview(ui);
+                });
+            });
         ui.add_space(5.);
         ui.horizontal_wrapped(|ui| {
             if ui.button("Open project…").clicked() {

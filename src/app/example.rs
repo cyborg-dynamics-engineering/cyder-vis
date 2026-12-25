@@ -29,7 +29,8 @@ fn install_example(root: &Path) -> std::io::Result<PathBuf> {
             if e.error.kind() != std::io::ErrorKind::AlreadyExists {
                 return Err(e.error);
             }
-            if fs::read(&path)? != data {
+            let meta = fs::symlink_metadata(&path)?;
+            if !meta.is_file() || meta.len() != data.len() as u64 || fs::read(&path)? != data {
                 return Err(std::io::Error::other(format!(
                     "An edited example exists at {}. Move it to keep your changes and try again.",
                     path.display()
@@ -134,6 +135,11 @@ mod tests {
                 );
             }
         }
+        let installed = install_example(root.path()).unwrap();
+        app.open_project(&ctx, installed, None).unwrap();
+        assert!(!app.project.example);
+        assert!(app.engine.rows.is_empty() && app.engine.history.is_empty());
+        assert_eq!(app.live.layout().plots.len(), 8);
         let path = app.engine.dbc_path.clone().unwrap();
         fs::write(&path, b"user data").unwrap();
         assert!(app.open_example(&ctx, root.path()).is_err());
