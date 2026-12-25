@@ -2,6 +2,8 @@
 
 ## Run a portable build
 
+The portable release targets Ubuntu 24.04 with glibc 2.39 or a compatible newer system. Run `getconf GNU_LIBC_VERSION` to check your version. If the executable reports a missing `GLIBC_2.39`, [build from source](#build-and-launch) on the machine you intend to use.
+
 Download the Linux x86-64 executable from [Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases) into a writable folder. In that folder, make the file executable and open it. Match the filename to the version you downloaded.
 
 ```sh

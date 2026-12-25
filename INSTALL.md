@@ -7,6 +7,8 @@ The Rust desktop release targets **Windows x86-64** and **Linux x86-64**. Downlo
 | [Windows](docs/src/getting_started_windows.md) | `cydervis-0.1.1-windows-x86_64.exe` | Classic CAN via a compatible protocol v1 canserver |
 | [Linux](docs/src/getting_started_linux.md) | `cydervis-0.1.1-linux-x86_64` | SocketCAN, including virtual CAN and [CAN FD](docs/src/can-fd.md) on compatible links |
 
+The Linux portable build targets the Ubuntu 24.04 runtime (glibc 2.39). Check your system with `getconf GNU_LIBC_VERSION`. For an older distribution, [build locally](docs/src/getting_started_linux.md#build-and-launch).
+
 ## Start without an adapter
 
 1. Save the executable in a folder you can write to. For an Actions ZIP, extract it first and read `START-HERE.txt`. The `examples` folder contains the sample projects, database and log. The `.sig` files on a signed release are detached updater signatures.
