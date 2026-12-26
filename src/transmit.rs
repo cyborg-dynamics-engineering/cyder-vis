@@ -454,7 +454,7 @@ impl Transmit {
                                 remove = Some(index);
                             }
                             let mut checked = row.scheduled.is_some();
-                            if ui
+                            let send = ui
                                 .add_enabled(
                                     !row.obsolete && engine.tx_enabled() && !engine.tx_stopping(),
                                     egui::Checkbox::without_text(&mut checked),
@@ -470,9 +470,8 @@ impl Transmit {
                                     "Stop this row"
                                 } else {
                                     "Send this frame"
-                                })
-                                .changed()
-                            {
+                                });
+                            if send_toggled(&send) {
                                 if checked {
                                     if let Err(e) = row.start(engine) {
                                         engine.error(e);
@@ -571,6 +570,27 @@ impl Transmit {
     }
 }
 
+fn send_toggled(response: &egui::Response) -> bool {
+    // egui treats repeat key presses as clicks on a focused checkbox. Require
+    // a fresh press so a held key cannot queue sends or rearm a cyclic row.
+    response.changed()
+        && (response.clicked_by(egui::PointerButton::Primary)
+            || response.ctx.input(|input| {
+                input.has_accesskit_action_request(response.id, egui::accesskit::Action::Click)
+                    || input.events.iter().any(|event| {
+                        matches!(
+                            event,
+                            egui::Event::Key {
+                                key: Key::Space | Key::Enter,
+                                pressed: true,
+                                repeat: false,
+                                ..
+                            }
+                        )
+                    })
+            }))
+}
+
 fn field_id(row: u64, col: usize) -> Id {
     Id::new(("tx", row, col))
 }
@@ -578,6 +598,48 @@ fn field_id(row: u64, col: usize) -> Id {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn send_checkbox_ignores_held_activation_keys() {
+        let ctx = Context::default();
+        let frame = |events, focus| {
+            let mut send = false;
+            let _ = ctx.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let response = ui.checkbox(&mut false, "Send");
+                        if focus {
+                            response.request_focus();
+                        }
+                        send = send_toggled(&response);
+                    });
+                },
+            );
+            send
+        };
+        frame(vec![], true);
+        for key in [Key::Space, Key::Enter] {
+            let event = |pressed| {
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]
+            };
+            assert!(frame(event(true), false));
+            assert!(!frame(event(true), false));
+            assert!(!frame(event(false), false));
+            assert!(frame(event(true), false));
+            frame(event(false), false);
+        }
+    }
+
     #[test]
     fn project_round_trip_cannot_restore_scheduled_state() {
         let mut engine = Engine::new().unwrap();
