@@ -81,6 +81,37 @@ fn validate(interface: &str, bitrate: u32) -> Result<(), String> {
     Ok(())
 }
 
+fn run_linux_batch(pkexec: &Path, ip: &Path, commands: &[Vec<String>]) -> Result<(), String> {
+    use std::io::Write;
+
+    // The command arguments come from linux_commands, which validates the interface name and bitrate.
+    let mut batch = String::new();
+    for args in commands {
+        batch.push_str(&args.join(" "));
+        batch.push('\n');
+    }
+
+    let mut child = Command::new(pkexec)
+        .arg("--disable-internal-agent")
+        .arg(ip)
+        .args(["-batch", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let write_result = child.stdin.take().unwrap().write_all(batch.as_bytes());
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "Interface operation failed ({}): {}. Check authorization and that the device exists.",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        ));
+    }
+    write_result.map_err(|e| e.to_string())
+}
+
 impl InterfaceManager {
     pub fn owns(&self, name: &str) -> bool {
         self.servers.contains_key(name)
@@ -127,22 +158,7 @@ impl InterfaceManager {
                 .ok_or("Install polkit (pkexec) and enable a desktop authentication agent.")?;
             let commands = linux_commands(interface, bitrate, virtual_bus, create)?;
             self.job = Some(std::thread::spawn(move || {
-                for args in commands {
-                    let output = Command::new(&pkexec)
-                        .arg("--disable-internal-agent")
-                        .arg(&ip)
-                        .args(&args)
-                        .output()
-                        .map_err(|e| e.to_string())?;
-                    if !output.status.success() {
-                        return Err(format!(
-                            "Interface operation failed ({}): {}. Check authorization and that the device exists.",
-                            output.status,
-                            String::from_utf8_lossy(&output.stderr)
-                        ));
-                    }
-                }
-                Ok(())
+                run_linux_batch(&pkexec, &ip, &commands)
             }));
         } else if cfg!(target_os = "windows") {
             if !["gsusb", "slcan", "pcan"].contains(&driver) {
@@ -359,6 +375,7 @@ mod tests {
             "",
             "can0;reboot",
             "a b",
+            "can0\nlink",
             "../../can0",
             "this_name_is_too_long",
         ] {
@@ -367,6 +384,48 @@ mod tests {
         assert!(linux_commands("can0", 0, false, false).is_err());
         assert!(linux_commands("can0", 1_000_001, false, false).is_err());
         assert!(linux_commands("can0", 500_000, false, true).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn authorizes_all_start_commands_in_one_batch() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let pkexec = directory.path().join("pkexec");
+        let ip = directory.path().join("ip with spaces");
+        fs::write(
+            &pkexec,
+            r#"#!/bin/sh
+set -euC
+printf '%s\n' "$@" > "${0%/*}/arguments"
+cat > "${0%/*}/batch"
+if [ -f "${0%/*}/fail" ]; then
+    echo 'Cannot find device' >&2
+    exit 1
+fi
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&pkexec, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let commands = linux_commands("can0", 500_000, false, false).unwrap();
+        run_linux_batch(&pkexec, &ip, &commands).unwrap();
+        assert_eq!(
+            fs::read_to_string(directory.path().join("arguments")).unwrap(),
+            format!("--disable-internal-agent\n{}\n-batch\n-\n", ip.display())
+        );
+        assert_eq!(
+            fs::read_to_string(directory.path().join("batch")).unwrap(),
+            "link set dev can0 down\nlink set dev can0 type can bitrate 500000\nlink set dev can0 up\n"
+        );
+
+        fs::remove_file(directory.path().join("arguments")).unwrap();
+        fs::remove_file(directory.path().join("batch")).unwrap();
+        fs::write(directory.path().join("fail"), "").unwrap();
+        let error = run_linux_batch(&pkexec, &ip, &commands).unwrap_err();
+        assert!(error.contains("Cannot find device"), "{error}");
     }
 
     #[cfg(windows)]

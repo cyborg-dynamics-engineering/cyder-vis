@@ -42,7 +42,7 @@ cargo build --release --locked
 
 Install **can-utils** and **iproute2** from your distribution. Interface changes also need polkit and a running authentication agent. On Debian or Ubuntu, the arrow beside `sudo apt install can-utils` opens a terminal with the command filled in. Review it and press Enter to run it. If your terminal is unsupported, paste the command into a terminal yourself. Restart CyderVis after installation.
 
-On **Interface**, choose **Add interface…** and select a SocketCAN device or **Create virtual CAN**. Choose the bitrate for a physical device and click **Start**. Approve the interface operation in the system authentication dialog, then choose **Connect** on the running row.
+On **Interface**, choose **Add interface…** and select a SocketCAN device or **Create virtual CAN**. Choose the bitrate for a physical device and click **Start**. If the system asks for authentication, one approval covers the start operation. Then choose **Connect** on the running row.
 
 If you already manage the adapter outside CyderVis, bring it up with `ip`. This example uses `can0` at 1 Mbit/s. Use the name and bitrate for your own network.
 
