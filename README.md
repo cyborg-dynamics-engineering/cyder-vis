@@ -25,7 +25,7 @@
   <a href="#licence"><img src="https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-518516" alt="MIT OR Apache-2.0" /></a>
 </p>
 
-![CyderVis dashboard with simulated pitch and roll gauges, stacked motion charts, vertical acceleration, Gyro Z and a roll indicator.](docs/src/images/cydervis_dashboard.png)
+![CyderVis connects to a virtual CAN bus in Interface, then shows live simulated traffic in Dashboard, Receive, Timing, Transmit, DBC and Trace.](assets/cydervis-tour.gif)
 
 ## First dashboard
 
