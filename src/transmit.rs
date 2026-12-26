@@ -36,11 +36,10 @@ fn hex(data: &[u8]) -> String {
 }
 
 fn float_bytes(input: &str, big: bool) -> Option<String> {
-    let n = input.trim().parse::<f64>().ok()?;
-    if !n.is_finite() || n.abs() > f32::MAX as f64 {
+    let value = input.trim().parse::<f32>().ok()?;
+    if !value.is_finite() {
         return None;
     }
-    let value = n as f32;
     Some(hex(&if big {
         value.to_be_bytes()
     } else {
@@ -645,6 +644,8 @@ mod tests {
             ("-1", false, "00 00 80 bf"),
             ("-0", false, "00 00 00 80"),
             ("1e0", true, "3f 80 00 00"),
+            ("3.4028235e38", false, "ff ff 7f 7f"),
+            ("1.0000000596046447753906250001", false, "01 00 80 3f"),
         ] {
             assert_eq!(float_bytes(value, big).unwrap(), expected);
         }
