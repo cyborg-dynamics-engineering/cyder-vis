@@ -959,6 +959,12 @@ async fn run_bus(
         let event = io.next(&mut socket).await;
         let mut state = capture.lock().unwrap();
         state.update_health(socket.metrics_snapshot());
+        #[cfg(target_os = "linux")]
+        if matches!(event, Event::Maintenance | Event::Closed) {
+            socket
+                .check_link()
+                .map_err(|e| format!("Disconnected from {interface}: {e}"))?;
+        }
         match event {
             Event::Closed => return Ok(()),
             Event::Sent(frame) => state.write_event(&interface, start, frame, Kind::Accepted),

@@ -300,9 +300,13 @@ impl Run {
     async fn live(&mut self, mut socket: crate::socket_can::LinuxCan) -> Result<()> {
         let start = Instant::now();
         let mut clock = Clock::default();
+        let mut next_link_check = 0;
+        let interface = self.options.interface.clone();
+        let disconnected = |error| format!("Disconnected from {interface}: {error}");
         loop {
             let now = start.elapsed().as_micros() as u64;
             if self.done(now) {
+                socket.check_link().map_err(disconnected)?;
                 return Ok(());
             }
             let incoming =
@@ -314,10 +318,14 @@ impl Run {
                     Some(frame)
                 }
                 Ok(Err(e)) => {
-                    return Err(format!("Disconnected from {}: {e}", self.options.interface).into());
+                    return Err(disconnected(e).into());
                 }
                 Err(_) => None,
             };
+            if now >= next_link_check {
+                socket.check_link().map_err(disconnected)?;
+                next_link_check = now + 100_000;
+            }
             self.step(now, frame, socket.metrics_snapshot())?;
         }
     }
