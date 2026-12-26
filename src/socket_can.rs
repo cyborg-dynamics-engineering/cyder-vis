@@ -153,7 +153,7 @@ fn parse(bytes: &[u8]) -> io::Result<CanFrame> {
         .ok_or_else(|| invalid("Invalid CAN payload length"))?;
     let id = raw & libc::CAN_EFF_MASK;
     let extended = raw & libc::CAN_EFF_FLAG != 0;
-    if bytes.len() == 72 {
+    let frame = if bytes.len() == 72 {
         if raw & (libc::CAN_ERR_FLAG | libc::CAN_RTR_FLAG) != 0 {
             return Err(invalid("Invalid flags for CAN FD"));
         }
@@ -167,7 +167,12 @@ fn parse(bytes: &[u8]) -> io::Result<CanFrame> {
     } else {
         CanFrame::new(id, data)
     }
-    .map_err(invalid)
+    .map_err(invalid)?;
+    if bytes.len() == 16 && length == 8 && (9..=15).contains(&bytes[7]) && !frame.is_error() {
+        frame.with_raw_dlc(bytes[7]).map_err(invalid)
+    } else {
+        Ok(frame)
+    }
 }
 
 impl LinuxCan {
@@ -600,6 +605,21 @@ fn concurrent_netlink_queries_each_get_link_details() {
             });
         }
     });
+}
+
+#[test]
+fn classical_packets_keep_raw_dlc_for_data_and_remote() {
+    for (flags, raw) in [(0, 12), (libc::CAN_RTR_FLAG, 15)] {
+        let mut bytes = [0; 16];
+        bytes[..4].copy_from_slice(&(flags | 0x123).to_ne_bytes());
+        bytes[4] = 8;
+        bytes[7] = raw;
+        let frame = parse(&bytes).unwrap();
+        assert_eq!(frame.dlc(), usize::from(raw));
+        assert_eq!(frame.is_rtr(), flags != 0);
+        bytes[4] = 7;
+        assert_eq!(parse(&bytes).unwrap().dlc(), 7);
+    }
 }
 
 #[test]

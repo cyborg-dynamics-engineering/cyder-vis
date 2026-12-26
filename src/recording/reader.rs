@@ -1009,7 +1009,7 @@ impl Group {
                 if fd && dlc <= 15 {
                     CanFrame::LENGTHS[dlc as usize] as u64
                 } else {
-                    dlc
+                    dlc.min(8)
                 },
             )? as usize
         };
@@ -1042,7 +1042,7 @@ impl Group {
             change: Change::read(number("CyderChange", 0)?),
         };
         let mut frame = if remote {
-            CanFrame::new_remote(id, dlc as usize, extended)
+            CanFrame::new_remote(id, dlc.min(8) as usize, extended)
         } else if error {
             CanFrame::error(id, payload)
         } else if fd {
@@ -1059,6 +1059,9 @@ impl Group {
         } else {
             CanFrame::new(id, payload)
         }?;
+        if !fd && dlc > 8 {
+            frame = frame.with_raw_dlc(dlc as u8)?;
+        }
         frame.meta = meta;
         if fd && field("CyderNominalBitrate").is_some() {
             let rates = crate::fd::Rates {
