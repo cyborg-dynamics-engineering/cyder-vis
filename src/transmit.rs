@@ -36,11 +36,10 @@ fn hex(data: &[u8]) -> String {
 }
 
 fn float_bytes(input: &str, big: bool) -> Option<String> {
-    let n = input.trim().parse::<f64>().ok()?;
-    if !n.is_finite() || n.abs() > f32::MAX as f64 {
+    let value = input.trim().parse::<f32>().ok()?;
+    if !value.is_finite() {
         return None;
     }
-    let value = n as f32;
     Some(hex(&if big {
         value.to_be_bytes()
     } else {
@@ -455,7 +454,7 @@ impl Transmit {
                                 remove = Some(index);
                             }
                             let mut checked = row.scheduled.is_some();
-                            if ui
+                            let send = ui
                                 .add_enabled(
                                     !row.obsolete && engine.tx_enabled() && !engine.tx_stopping(),
                                     egui::Checkbox::without_text(&mut checked),
@@ -471,9 +470,8 @@ impl Transmit {
                                     "Stop this row"
                                 } else {
                                     "Send this frame"
-                                })
-                                .changed()
-                            {
+                                });
+                            if send_toggled(&send) {
                                 if checked {
                                     if let Err(e) = row.start(engine) {
                                         engine.error(e);
@@ -572,6 +570,27 @@ impl Transmit {
     }
 }
 
+fn send_toggled(response: &egui::Response) -> bool {
+    // egui treats repeat key presses as clicks on a focused checkbox. Require
+    // a fresh press so a held key cannot queue sends or rearm a cyclic row.
+    response.changed()
+        && (response.clicked_by(egui::PointerButton::Primary)
+            || response.ctx.input(|input| {
+                input.has_accesskit_action_request(response.id, egui::accesskit::Action::Click)
+                    || input.events.iter().any(|event| {
+                        matches!(
+                            event,
+                            egui::Event::Key {
+                                key: Key::Space | Key::Enter,
+                                pressed: true,
+                                repeat: false,
+                                ..
+                            }
+                        )
+                    })
+            }))
+}
+
 fn field_id(row: u64, col: usize) -> Id {
     Id::new(("tx", row, col))
 }
@@ -579,6 +598,48 @@ fn field_id(row: u64, col: usize) -> Id {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn send_checkbox_ignores_held_activation_keys() {
+        let ctx = Context::default();
+        let frame = |events, focus| {
+            let mut send = false;
+            let _ = ctx.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let response = ui.checkbox(&mut false, "Send");
+                        if focus {
+                            response.request_focus();
+                        }
+                        send = send_toggled(&response);
+                    });
+                },
+            );
+            send
+        };
+        frame(vec![], true);
+        for key in [Key::Space, Key::Enter] {
+            let event = |pressed| {
+                vec![egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }]
+            };
+            assert!(frame(event(true), false));
+            assert!(!frame(event(true), false));
+            assert!(!frame(event(false), false));
+            assert!(frame(event(true), false));
+            frame(event(false), false);
+        }
+    }
+
     #[test]
     fn project_round_trip_cannot_restore_scheduled_state() {
         let mut engine = Engine::new().unwrap();
@@ -645,6 +706,8 @@ mod tests {
             ("-1", false, "00 00 80 bf"),
             ("-0", false, "00 00 00 80"),
             ("1e0", true, "3f 80 00 00"),
+            ("3.4028235e38", false, "ff ff 7f 7f"),
+            ("1.0000000596046447753906250001", false, "01 00 80 3f"),
         ] {
             assert_eq!(float_bytes(value, big).unwrap(), expected);
         }

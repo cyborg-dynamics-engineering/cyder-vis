@@ -56,6 +56,15 @@ fn parse(line: &[u8]) -> Result<(&str, &str, CanFrame), &'static str> {
     let extended = id.len() == 8;
     let id = u32::from_str_radix(id, 16).map_err(|_| "Invalid identifier")?;
     let error = id & 0x20000000 != 0;
+    let (body, raw_dlc) = if let Some((body, raw)) = body.split_once('_') {
+        let raw = (raw.len() == 1)
+            .then(|| u8::from_str_radix(raw, 16).ok())
+            .flatten()
+            .ok_or("Invalid raw DLC")?;
+        (body, Some(raw))
+    } else {
+        (body, None)
+    };
     let mut frame = if let Some(dlc) = body.strip_prefix(['R', 'r']) {
         if error || dlc.len() > 1 {
             return Err("Invalid remote request");
@@ -99,6 +108,9 @@ fn parse(line: &[u8]) -> Result<(&str, &str, CanFrame), &'static str> {
             CanFrame::new(id, &data)?
         }
     };
+    if let Some(raw) = raw_dlc {
+        frame = frame.with_raw_dlc(raw)?;
+    }
     frame.meta.event = match fields.next() {
         Some("R" | "RX") => Event::Rx,
         Some("T" | "TX") => Event::Tx,

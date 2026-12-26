@@ -263,6 +263,13 @@ impl Browser {
             Ok(Reply::Page(page)) => {
                 self.status = if page.rows.is_empty() {
                     "No samples in this group for the current selection."
+                } else if self
+                    .index
+                    .info
+                    .as_ref()
+                    .is_some_and(|info| info.version == "candump")
+                {
+                    "Read-only capture · Times are as recorded in the candump log."
                 } else {
                     "Read-only capture · Times are relative to the file’s start time."
                 }

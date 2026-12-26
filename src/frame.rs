@@ -9,6 +9,7 @@ pub struct CanFrame {
     pub rates: Option<crate::fd::Rates>,
     classic: Classic,
     payload: Option<Box<[u8]>>,
+    raw_dlc: Option<u8>,
 }
 
 impl From<Classic> for CanFrame {
@@ -20,6 +21,7 @@ impl From<Classic> for CanFrame {
             meta: Default::default(),
             classic,
             payload: None,
+            raw_dlc: None,
         }
     }
 }
@@ -56,6 +58,7 @@ impl CanFrame {
             meta: Default::default(),
             classic: Classic::new_error(id)?,
             payload: Some(bytes.into()),
+            raw_dlc: None,
         })
     }
     pub const LENGTHS: [usize; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 20, 24, 32, 48, 64];
@@ -114,9 +117,23 @@ impl CanFrame {
                 .position(|&len| len == self.data().len())
                 .unwrap();
         }
+        if let Some(raw) = self.raw_dlc {
+            return usize::from(raw);
+        }
         self.payload
             .as_ref()
             .map_or(self.classic.dlc(), |bytes| bytes.len())
+    }
+    pub fn with_raw_dlc(mut self, raw: u8) -> Result<Self, &'static str> {
+        if self.fd_flags.is_some()
+            || self.is_error()
+            || self.classic.dlc() != 8
+            || !(9..=15).contains(&raw)
+        {
+            return Err("Raw DLC must be 9–15 on a Classical CAN frame with length 8");
+        }
+        self.raw_dlc = Some(raw);
+        Ok(self)
     }
     pub fn set_timestamp(&mut self, value: Option<u64>) {
         self.classic.set_timestamp(value);

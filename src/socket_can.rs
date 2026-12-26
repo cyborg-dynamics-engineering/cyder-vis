@@ -9,15 +9,16 @@ use crate::{
 };
 
 use socketcan::{
-    CanSocket, Socket, SocketOptions,
+    CanAddr, CanSocket, Socket, SocketOptions,
     nl::{self, CanState},
 };
-use std::{io, os::fd::AsRawFd, path::Path};
+use std::{io, os::fd::AsRawFd, path::Path, sync::Mutex};
 use tokio::io::unix::AsyncFd;
 
 pub struct LinuxCan {
     socket: AsyncFd<CanSocket>,
     name: String,
+    index: u32,
     monitor: Monitor,
     pub fd: Option<Rates>,
     pub fd_tx: bool,
@@ -25,14 +26,22 @@ pub struct LinuxCan {
     drops: Option<u64>,
 }
 
-fn metrics(name: &str) -> Metrics {
-    let Some(details) = nl::CanInterface::open(name)
-        .ok()
-        .and_then(|iface| iface.details().ok())
-    else {
-        return Metrics::default();
-    };
-    let can = details.can;
+fn link_details(index: u32) -> io::Result<nl::InterfaceDetails> {
+    // socketcan 3.5 binds each route query to the process ID. Discovery,
+    // health polling and FD validation must share that port sequentially.
+    static ROUTE_QUERY: Mutex<()> = Mutex::new(());
+    let _query = ROUTE_QUERY.lock().unwrap();
+    nl::CanInterface::open_iface(index)
+        .details()
+        .map_err(io::Error::other)
+}
+
+fn metrics(index: u32) -> Metrics {
+    link_details(index).map_or_else(|_| Metrics::default(), |details| link_metrics(&details))
+}
+
+fn link_metrics(details: &nl::InterfaceDetails) -> Metrics {
+    let can = &details.can;
     Metrics {
         bus: can.state.map(|state| match state {
             CanState::ErrorActive => "error-active",
@@ -144,7 +153,7 @@ fn parse(bytes: &[u8]) -> io::Result<CanFrame> {
         .ok_or_else(|| invalid("Invalid CAN payload length"))?;
     let id = raw & libc::CAN_EFF_MASK;
     let extended = raw & libc::CAN_EFF_FLAG != 0;
-    if bytes.len() == 72 {
+    let frame = if bytes.len() == 72 {
         if raw & (libc::CAN_ERR_FLAG | libc::CAN_RTR_FLAG) != 0 {
             return Err(invalid("Invalid flags for CAN FD"));
         }
@@ -158,7 +167,12 @@ fn parse(bytes: &[u8]) -> io::Result<CanFrame> {
     } else {
         CanFrame::new(id, data)
     }
-    .map_err(invalid)
+    .map_err(invalid)?;
+    if bytes.len() == 16 && length == 8 && (9..=15).contains(&bytes[7]) && !frame.is_error() {
+        frame.with_raw_dlc(bytes[7]).map_err(invalid)
+    } else {
+        Ok(frame)
+    }
 }
 
 impl LinuxCan {
@@ -170,8 +184,12 @@ impl LinuxCan {
     }
 
     pub async fn open(name: &str) -> io::Result<Self> {
-        let (bitrate, fd, fd_tx) = configuration(name)?;
-        let socket = CanSocket::open(name)?;
+        let addr = CanAddr::from_iface(name)?;
+        let index = addr.as_ref().can_ifindex as u32;
+        let details = link_details(index)?;
+        let initial = link_metrics(&details);
+        let (bitrate, fd, fd_tx) = capabilities(details, Path::new("/sys/class/net"))?;
+        let socket = CanSocket::open_addr(&addr)?;
         if fd.is_some() {
             socket
                 .set_socket_option(libc::SOL_CAN_RAW, libc::CAN_RAW_FD_FRAMES, &1_i32)
@@ -190,25 +208,56 @@ impl LinuxCan {
             .set_socket_option(libc::SOL_SOCKET, libc::SO_RXQ_OVFL, &1_i32)
             .ok()
             .map(|_| 0);
-        let name = name.to_owned();
-        let device = name.clone();
-        let monitor = Monitor::start(metrics(&name), move || {
-            let device = device.clone();
-            async move {
-                tokio::task::spawn_blocking(move || metrics(&device))
-                    .await
-                    .unwrap_or_default()
-            }
+        let monitor = Monitor::start(initial, move || async move {
+            tokio::task::spawn_blocking(move || metrics(index))
+                .await
+                .unwrap_or_default()
         });
-        Ok(Self {
+        let connection = Self {
             socket: AsyncFd::new(socket)?,
-            name,
+            name: name.to_owned(),
+            index,
             monitor,
             fd,
             fd_tx,
             bitrate,
             drops,
-        })
+        };
+        connection.check_link()?;
+        Ok(connection)
+    }
+
+    pub fn check_link(&self) -> io::Result<()> {
+        let replaced = || {
+            io::Error::new(
+                io::ErrorKind::NotConnected,
+                "Interface disappeared or was replaced",
+            )
+        };
+        let addr = CanAddr::from_iface(&self.name).map_err(|_| replaced())?;
+        if addr.as_ref().can_ifindex as u32 != self.index {
+            return Err(replaced());
+        }
+        // SAFETY: a zeroed ifreq is a valid request. The interface name was
+        // accepted by if_nametoindex, and the borrowed socket and request live
+        // through the ioctl. On success the kernel writes ifru_flags.
+        let up = unsafe {
+            let mut request: libc::ifreq = std::mem::zeroed();
+            for (out, byte) in request.ifr_name.iter_mut().zip(self.name.bytes()) {
+                *out = byte as libc::c_char;
+            }
+            if libc::ioctl(self.socket.as_raw_fd(), libc::SIOCGIFFLAGS, &mut request) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            i32::from(request.ifr_ifru.ifru_flags) & libc::IFF_UP != 0
+        };
+        if !up {
+            return Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "Interface is down",
+            ));
+        }
+        Ok(())
     }
     pub async fn get_bitrate(&mut self) -> io::Result<Option<u32>> {
         Ok(Some(self.bitrate))
@@ -243,13 +292,6 @@ impl Packet {
         frame.set_timestamp(self.stamp);
         Ok(frame)
     }
-}
-
-fn configuration(name: &str) -> io::Result<(u32, Option<Rates>, bool)> {
-    let details = nl::CanInterface::open(name)?
-        .details()
-        .map_err(|e| io::Error::other(e.to_string()))?;
-    capabilities(details, Path::new("/sys/class/net"))
 }
 
 // socketcan 3.5 only decodes MTUs of 16 and 72. Newer vcan links default
@@ -345,7 +387,9 @@ impl crate::can_io::Transport for LinuxCan {
     async fn write_bus(&mut self, frame: &CanFrame) -> io::Result<()> {
         if frame.fd_flags.is_some() {
             // Re-read before a one-shot write in case the link was reconfigured.
-            let (_, current, writable) = configuration(&self.name)?;
+            self.check_link()?;
+            let (_, current, writable) =
+                capabilities(link_details(self.index)?, Path::new("/sys/class/net"))?;
             if !self.fd_tx || !writable || current != self.fd {
                 return Err(io::Error::other(
                     "FD configuration changed or TX unavailable. Reconnect and verify both rates.",
@@ -544,6 +588,38 @@ fn socketcan_ancillary_timestamp_survives_delayed_delivery_and_missing_clock() {
         parse(&packet.bytes[..16]).unwrap(),
         parse(&fallback.bytes[..16]).unwrap()
     );
+}
+
+#[test]
+fn concurrent_netlink_queries_each_get_link_details() {
+    use std::sync::Barrier;
+    let index = CanAddr::from_iface("lo").unwrap().as_ref().can_ifindex as u32;
+    let ready = &Barrier::new(8);
+    std::thread::scope(|threads| {
+        for _ in 0..8 {
+            threads.spawn(move || {
+                ready.wait();
+                for _ in 0..16 {
+                    assert_eq!(link_details(index).unwrap().name.as_deref(), Some("lo"));
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn classical_packets_keep_raw_dlc_for_data_and_remote() {
+    for (flags, raw) in [(0, 12), (libc::CAN_RTR_FLAG, 15)] {
+        let mut bytes = [0; 16];
+        bytes[..4].copy_from_slice(&(flags | 0x123).to_ne_bytes());
+        bytes[4] = 8;
+        bytes[7] = raw;
+        let frame = parse(&bytes).unwrap();
+        assert_eq!(frame.dlc(), usize::from(raw));
+        assert_eq!(frame.is_rtr(), flags != 0);
+        bytes[4] = 7;
+        assert_eq!(parse(&bytes).unwrap().dlc(), 7);
+    }
 }
 
 #[test]
