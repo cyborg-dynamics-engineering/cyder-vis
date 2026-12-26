@@ -47,9 +47,11 @@
 | [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64) |
 | [macOS Apple Silicon and Intel](docs/src/getting_started_macos.md) | [Universal app ZIP](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-macos-universal.zip) | — |
 
-**macOS** — Extract the ZIP and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization. Install [Cyder CAN Utils v0.2.2](https://github.com/cyborg-dynamics-engineering/cyder-can-utils/releases/tag/v0.2.2) separately for live classic CAN.
+**macOS** — Extract the ZIP and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization.
 
-See the [installation guide](INSTALL.md) for verification, system requirements and removal. Windows uses a protocol v1 canserver for live CAN. Linux uses SocketCAN, including [CAN FD on compatible links](docs/src/can-fd.md#can-fd).
+The Mac app, Windows installer and Windows portable executable include `canserver` for live classic CAN. No separate Cyder CAN Utils installation is required. Hardware-specific drivers may still be needed.
+
+See the [installation guide](INSTALL.md) for verification, system requirements and removal. Linux uses SocketCAN, including [CAN FD on compatible links](docs/src/can-fd.md#can-fd).
 
 Click the version number for [release notes and update controls](docs/src/updates.md#updating-cydervis). Use APT to upgrade the Debian package.
 

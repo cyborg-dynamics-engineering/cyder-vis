@@ -58,6 +58,7 @@ def check():
     assert run("draft", "draft", "article", CYDERVIS_UPDATE_SIGNING_KEY=pem.decode()) == TAG
     assert Path("article").read_bytes() == Path("notes").read_bytes()
     notes = Path("notes").read_text()
+    assert "include canserver v" in notes and "install [Cyder CAN Utils" not in notes
     assert "Old features" not in notes and all(name in notes for name in NAMES)
     assert len(list(Path("verified").iterdir())) == 11
     assets = []

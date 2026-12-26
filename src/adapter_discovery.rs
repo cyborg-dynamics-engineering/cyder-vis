@@ -1,5 +1,4 @@
 //! Read-only hardware discovery. Probes run off the UI thread.
-use std::path::PathBuf;
 use std::thread::JoinHandle;
 
 #[derive(Clone, Debug)]
@@ -43,63 +42,12 @@ impl AdapterDiscovery {
     }
 }
 
-/// Finder does not normally inherit the login shell's search path.
-#[cfg(target_os = "macos")]
-pub fn canserver_executable() -> Result<PathBuf, String> {
-    use crate::system_tools::find_in_path;
-    if let Some(path) = std::env::var_os("CYDERVIS_CANSERVER") {
-        let path = PathBuf::from(path);
-        use std::os::unix::fs::PermissionsExt;
-        return path
-            .metadata()
-            .ok()
-            .filter(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-            .map(|_| path)
-            .ok_or_else(|| "CYDERVIS_CANSERVER must point to an executable canserver.".into());
-    }
-    let cargo = std::env::var_os("CARGO_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")));
-    find_in_path("canserver", &std::env::var_os("PATH").unwrap_or_default())
-        .or_else(|| find_in_path("canserver", "/Library/CyderCANUtils/bin".as_ref()))
-        .or_else(|| find_in_path("canserver", cargo?.join("bin").as_os_str()))
-        .ok_or_else(|| "Install Cyder CAN Utils for macOS or set CYDERVIS_CANSERVER to the canserver executable.".into())
-}
-
-/// Explicit override, adjacent development checkout, then installed tools.
-#[cfg(not(target_os = "macos"))]
-pub fn canserver_executable() -> Result<PathBuf, String> {
-    if let Some(path) = std::env::var_os("CYDERVIS_CANSERVER") {
-        let path = PathBuf::from(path);
-        return path
-            .is_file()
-            .then_some(path)
-            .ok_or_else(|| "CYDERVIS_CANSERVER must point to an existing canserver.exe.".into());
-    }
-    if let Ok(directory) = std::env::current_dir() {
-        let development = directory.join("../win-can-utils/target/debug/canserver.exe");
-        if directory.join("Cargo.toml").is_file()
-            && directory.join("src/interfaces.rs").is_file()
-            && development.is_file()
-        {
-            return Ok(development);
-        }
-    }
-    crate::system_tools::find_in_path(
-        "canserver.exe",
-        &std::env::var_os("PATH").unwrap_or_default(),
-    )
-    .ok_or_else(|| {
-        "Install current win-can-utils and put canserver.exe on PATH, or set CYDERVIS_CANSERVER."
-            .into()
-    })
-}
-
 fn discover(driver: &str) -> Result<Vec<Adapter>, String> {
     #[cfg(any(windows, target_os = "macos"))]
     match driver {
         "gsusb" => {
-            let mut command = std::process::Command::new(canserver_executable()?);
+            let server = crate::canserver::resolve()?;
+            let mut command = std::process::Command::new(&server.path);
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;

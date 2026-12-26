@@ -3,7 +3,8 @@
 ## v0.2.1
 
 - Run CyderVis on Apple Silicon and Intel Macs with one universal app. The Mac app is ad-hoc signed and has no Apple notarization.
-- Install Cyder CAN Utils v0.2.2 separately for live classic CAN on macOS. CyderVis uses CrossCAN v0.2.0 to connect to running channels, start gs_usb and SLCAN interfaces and record from Terminal. Offline dashboards and capture review work without the tools.
+- The Mac app and both Windows downloads include `canserver`. Choose an adapter and start it in CyderVis without installing Cyder CAN Utils separately. The Mac helper fixes first-frame loss when reopening gs_usb adapters.
+- Developers can still point `CYDERVIS_CANSERVER` at an external executable. CyderVis checks the selected version locally and warns about incompatible overrides.
 - On Linux, starting a CAN interface now requires only one authorization prompt.
 
 ## v0.2.0

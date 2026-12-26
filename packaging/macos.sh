@@ -22,7 +22,8 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/CyderVis.app"
 resources="$app/Contents/Resources"
 icons="$stage/CyderVis.iconset"
-mkdir -p "$app/Contents/MacOS" "$resources" "$icons"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$resources" "$icons"
+python3 packaging/build-canserver.py "$app/Contents/Helpers/canserver"
 exe="$app/Contents/MacOS/cydervis"
 lipo -create "$binary" "$CARGO_TARGET_DIR/$other/release/cydervis" -output "$exe"
 lipo "$exe" -verify_arch arm64 x86_64
@@ -54,7 +55,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$app"
-codesign --verify --strict --verbose=2 "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
+unset CYDERVIS_CANSERVER
+test "$("$exe" canserver --version)" = "canserver $(tail -1 packaging/cyder-can-utils-versions.txt)"
 test "$("$exe" --version)" = "CyderVis $version"
 archive="cydervis-$version-macos-universal.zip"
 ditto -c -k --keepParent "$app" "$stage/$archive"

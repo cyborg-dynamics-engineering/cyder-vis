@@ -77,13 +77,14 @@ def finish(folder, notes, hashes, signatures):
                 if part.startswith(TAG + "\n")]
     require(len(sections) == 1 and sections[0], f"Missing or repeated notes for {TAG}.")
     root = f"https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/{TAG}/"
+    tools = (Path(__file__).resolve().parents[1] / "packaging/cyder-can-utils-versions.txt").read_text().splitlines()[-1]
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", tools), "Invalid Cyder CAN Utils release.")
     links = [f"[{label}]({root}{name})" for label, name in DOWNLOADS.items()]
     Path(notes).write_text(
         "## Install CyderVis\n\n" + " · ".join(links[:3]) +
         "\n\n**Portable downloads**  \n" + " · ".join(links[3:]) +
         "\n\nThe universal Mac app runs on Apple Silicon and Intel. It is ad-hoc signed and has no Apple notarization. "
-        "For live CAN on macOS, install [Cyder CAN Utils v0.2.2]"
-        "(https://github.com/cyborg-dynamics-engineering/cyder-can-utils/releases/tag/v0.2.2) separately.\n\n"
+        f"Windows and macOS include canserver v{tools}. No separate Cyder CAN Utils installation is required.\n\n"
         "The Linux builds target Ubuntu 24.04 or compatible systems. Windows Setup installs "
         "for the current user. Windows may show an unknown publisher warning. "
         "The detached Ed25519 signatures are separate from operating system code signing. "

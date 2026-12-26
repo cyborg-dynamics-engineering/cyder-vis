@@ -19,7 +19,11 @@ fn main() -> eframe::Result {
     let help = |s: &OsStr| s == "--help" || s == "-h";
     match args.as_slice() {
         [] => return cydervis::run(),
-        [arg] if help(arg) => println!("{HELP}"),
+        [arg] if help(arg) => {
+            println!("{HELP}");
+            #[cfg(any(windows, target_os = "macos"))]
+            println!("\nRun the bundled CAN server with cydervis canserver --help");
+        }
         [arg] if arg == "--version" || arg == "-V" => {
             println!("CyderVis {}", env!("CARGO_PKG_VERSION"))
         }
@@ -37,6 +41,13 @@ fn main() -> eframe::Result {
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("cydervis")) =>
         {
             return cydervis::open(Document::Project(arg.into()));
+        }
+        #[cfg(any(windows, target_os = "macos"))]
+        [op, rest @ ..] if op == "canserver" => {
+            if let Err(e) = cydervis::run_canserver(rest) {
+                eprintln!("Cannot run canserver: {e}");
+                std::process::exit(1);
+            }
         }
         [op, arg] if op == "record" && help(arg) => println!("{}", cydervis::RECORD_USAGE),
         [op, arg] if op == "compare" && help(arg) => println!("{}", cydervis::COMPARE_USAGE),
