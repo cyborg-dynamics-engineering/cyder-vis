@@ -27,13 +27,13 @@ pub(super) fn show(ctx: &Context, dialog: &mut Confirm, prompt: &InstallPrompt) 
             "",
             "OK",
         ),
-        InstallPrompt::Mac => dialog.show(
+        InstallPrompt::External { title, message } => dialog.show(
             ctx,
             KEY,
-            "Install Cyder CAN Utils",
-            "Install Cyder CAN Utils v0.2.2 to start a CAN adapter on this Mac. You can use the dashboard example and open recordings without it.",
+            title,
+            message,
             "Later",
-            "Open Cyder CAN Utils downloads",
+            "Open compatible release",
         ),
     }
 }

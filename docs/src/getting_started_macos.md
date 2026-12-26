@@ -1,6 +1,6 @@
 # CyderVis on macOS
 
-The desktop runs on Apple Silicon and Intel Macs. You can explore the example dashboard, edit databases and review recordings offline. For live classic CAN, install [Cyder CAN Utils v0.2.2](https://github.com/cyborg-dynamics-engineering/cyder-can-utils/releases/tag/v0.2.2).
+The desktop runs on Apple Silicon and Intel Macs. You can explore the example dashboard, edit databases and review recordings offline. The universal app includes its own CAN server for live classic CAN.
 
 ## Install CyderVis
 
@@ -15,7 +15,7 @@ git lfs pull
 cargo run --release --locked -- --demo
 ```
 
-For a Finder app, install both Rust targets and build a universal ZIP.
+For live CAN, build the full app with its universal helper. The packaging script uses Git and Python 3 to build the pinned server source.
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -26,19 +26,19 @@ Double-click the ZIP in `dist` and move **CyderVis.app** to Applications. The sc
 
 ## Connect to CAN
 
-1. Install the separate Cyder CAN Utils v0.2.2 PKG for your Mac. Open a new Terminal window and check `canserver --version`. For a USB adapter with candleLight firmware, check `canserver gsusb --list-adapters`.
+1. Plug in your adapter. To list compatible USB devices from Terminal, run `/Applications/CyderVis.app/Contents/MacOS/cydervis canserver gsusb --list-adapters`.
 2. Choose **Interface → Add interface…**. Select **gsusb** for a compatible USB interface or **slcan** for a serial adapter such as `/dev/cu.usbmodem1234`. Refresh after plugging in a device.
 3. Select your adapter, match the bus bitrate and choose **Start**. Choose **Connect** on the running row. Open **Receive** or **Trace** to inspect traffic. Only transmit on an authorised, isolated bench.
 4. **Disconnect** leaves the server running. **Stop** closes a server started by CyderVis. CyderVis also closes those servers on exit. Rows marked **External** stay under the control of the app or Terminal that started them.
 
-CyderVis uses CrossCAN v0.2.0 to connect to channels provided by the separately installed `canserver`. It looks for the executable on PATH, in `/Library/CyderCANUtils/bin` and in Cargo's bin directory. Set `CYDERVIS_CANSERVER` to an executable path to override the search when launching from Terminal. The macOS client supports classic CAN. CAN FD, PCAN and controller drop counters are unavailable through this connection.
+The app starts its signed helper in `Contents/Helpers`. No changes to your shell or PATH are required. See [external overrides](interfaces.md#external-canserver-override) for development builds. The macOS client supports classic CAN. CAN FD, PCAN and controller drop counters are unavailable through this connection.
 
 ## Record from Terminal
 
 If you already run a server, use its channel name. Otherwise, on a bench with one gs_usb adapter at 500 kbit/s, run the following command in one Terminal window.
 
 ```sh
-canserver gsusb --name can0 --bitrate 500000
+/Applications/CyderVis.app/Contents/MacOS/cydervis canserver gsusb --name can0 --bitrate 500000
 ```
 
 Use the same macOS user for both processes. Running channels appear automatically in the app. For a receive-only recording, run the following from the checkout in another Terminal window.

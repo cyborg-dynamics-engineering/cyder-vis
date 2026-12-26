@@ -29,6 +29,7 @@ jobs:
           sparse-checkout: |
             scripts/sign-updates.py
             packaging/desktop-release.pub
+            packaging/cyder-can-utils-versions.txt
             Cargo.toml
             CHANGELOG.md
           sparse-checkout-cone-mode: false

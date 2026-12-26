@@ -5,6 +5,7 @@ use std::thread::JoinHandle;
 
 struct ManagedServer {
     child: Child,
+    _executable: crate::canserver::Executable,
     log: PathBuf,
     #[cfg(target_os = "macos")]
     driver: String,
@@ -207,13 +208,14 @@ impl InterfaceManager {
             if !matches!(driver, "gsusb" | "slcan") && !(cfg!(windows) && driver == "pcan") {
                 return Err("Unsupported CAN driver.".into());
             }
-            let executable = crate::adapter_discovery::canserver_executable()?;
+            let executable = crate::canserver::resolve()?;
             if self.servers.contains_key(interface) {
                 return Err("This interface is already started.".into());
             }
             let output = std::fs::File::create(log)
                 .map_err(|e| format!("Cannot open canserver log: {e}"))?;
-            let mut command = canserver_command(&executable, driver, interface, bitrate, channel);
+            let mut command =
+                canserver_command(&executable.path, driver, interface, bitrate, channel);
             command
                 .stdin(Stdio::null())
                 .stdout(output.try_clone().map_err(|e| e.to_string())?)
@@ -227,6 +229,7 @@ impl InterfaceManager {
                 interface.into(),
                 ManagedServer {
                     child: command.spawn().map_err(|e| e.to_string())?,
+                    _executable: executable,
                     log: log.into(),
                     #[cfg(target_os = "macos")]
                     driver: driver.into(),

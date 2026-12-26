@@ -8,7 +8,9 @@ Choose one download from [CyderVis v0.2.1](https://github.com/cyborg-dynamics-en
 | [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64) |
 | [macOS Apple Silicon and Intel](docs/src/getting_started_macos.md) | [Universal app ZIP](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-macos-universal.zip) | — |
 
-**macOS** — Extract the ZIP and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization. Install [Cyder CAN Utils v0.2.2](https://github.com/cyborg-dynamics-engineering/cyder-can-utils/releases/tag/v0.2.2) separately for live classic CAN.
+**macOS** — Extract the ZIP and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization.
+
+The Mac app, Windows installer and Windows portable executable include `canserver` for live classic CAN. No separate Cyder CAN Utils installation is required. Hardware-specific drivers may still be needed.
 
 **Windows** — Run `cydervis-0.2.1-windows-x86_64-setup.exe` to install for the current user. Setup adds a Start menu shortcut, offers a desktop shortcut and registers both file types under **Open with**. Windows may report an unknown publisher because the installer does not have an Authenticode certificate.
 

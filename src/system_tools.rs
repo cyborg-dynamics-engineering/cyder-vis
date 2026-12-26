@@ -1,3 +1,5 @@
+pub(crate) mod compat;
+
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
@@ -52,7 +54,10 @@ fn missing_tools<'a>(tools: &[&'a str], path: &OsStr) -> Vec<&'a str> {
 pub enum InstallPrompt {
     LinuxApt,
     LinuxOther,
-    Mac,
+    External {
+        title: &'static str,
+        message: String,
+    },
 }
 
 impl InstallPrompt {
@@ -65,8 +70,14 @@ impl InstallPrompt {
                 Self::LinuxOther
             });
         }
-        if cfg!(target_os = "macos") && crate::adapter_discovery::canserver_executable().is_err() {
-            return Some(Self::Mac);
+        // Packaged copies ship a tested pair. Only inspect explicit overrides.
+        if cfg!(any(target_os = "macos", windows))
+            && std::env::var_os("CYDERVIS_CANSERVER").is_some()
+        {
+            return match crate::canserver::resolve() {
+                Ok(server) => compat::check(&server.path),
+                Err(_) => Some(compat::invalid_override()),
+            };
         }
         None
     }
@@ -75,10 +86,8 @@ impl InstallPrompt {
         match self {
             Self::LinuxApt => open_apt_terminal(&std::env::var_os("PATH").unwrap_or_default()),
             Self::LinuxOther => Ok(()),
-            Self::Mac => {
-                ctx.open_url(egui::OpenUrl::new_tab(
-                    "https://github.com/cyborg-dynamics-engineering/cyder-can-utils/releases/tag/v0.2.2",
-                ));
+            Self::External { .. } => {
+                ctx.open_url(egui::OpenUrl::new_tab(compat::download_url()));
                 Ok(())
             }
         }

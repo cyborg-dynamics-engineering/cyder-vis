@@ -1,4 +1,7 @@
 mod adapter_discovery;
+mod canserver;
+#[cfg(any(windows, target_os = "macos"))]
+pub use canserver::run as run_canserver;
 mod can_io;
 mod can_parser;
 mod databases;

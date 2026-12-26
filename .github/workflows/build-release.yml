@@ -58,6 +58,14 @@ jobs:
           CYDERVIS_MF4_VERIFY_PYTHON: ${{ steps.python.outputs.python-path }}
           CYDERVIS_MUX_VERIFY_PYTHON: ${{ steps.python.outputs.python-path }}
         run: cargo test --locked --all-targets
+      - name: Build the private Windows CAN server
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $server = Join-Path $env:RUNNER_TEMP 'canserver.exe'
+          python packaging/build-canserver.py $server
+          if ($LASTEXITCODE -ne 0) { throw 'CAN server build failed' }
+          "CYDERVIS_BUNDLED_CANSERVER=$server" >> $env:GITHUB_ENV
       - name: Build portable CyderVis
         shell: bash
         run: |
@@ -168,7 +176,8 @@ jobs:
           ditto -x -k "dist/$name.zip" "$RUNNER_TEMP"
           app="$RUNNER_TEMP/CyderVis.app"
           codesign --verify --deep --strict "$app"
-          test -z "$(find "$app" -iname '*canserver*' -print)"
+          lipo "$app/Contents/Helpers/canserver" -verify_arch arm64 x86_64
+          codesign --verify --strict "$app/Contents/Helpers/canserver"
           lipo "$app/Contents/MacOS/cydervis" -verify_arch arm64 x86_64
           python scripts/check-desktop.py "$app/Contents/MacOS/cydervis"
           echo "name=$name" >> "$GITHUB_OUTPUT"

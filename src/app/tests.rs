@@ -152,6 +152,47 @@ impl Desktop {
 }
 
 #[test]
+fn external_server_prompt_opens_recommended_release_only_on_confirmation() {
+    use crate::system_tools::compat;
+
+    for (choice, open) in [("Later", false), ("Open compatible release", true)] {
+        let mut desktop = Desktop::new();
+        desktop.ctx.set_embed_viewports(false);
+        desktop.app.tools_prompt = Some(compat::invalid_override());
+        let root = desktop.frame(vec![]);
+        let id = egui::ViewportId::from_hash_of("install-can-tools");
+        let draw = |events| child_frame(&desktop.ctx, &root, id, events, false);
+        let button = button_pos(&draw(vec![]), choice);
+        draw(pointer_input(button, true));
+        draw(pointer_input(button, false));
+        let output = desktop.frame(vec![]);
+        assert!(desktop.app.tools_prompt.is_none());
+        let urls: Vec<_> = output
+            .platform_output
+            .commands
+            .iter()
+            .filter_map(|cmd| {
+                if let egui::OutputCommand::OpenUrl(link) = cmd {
+                    Some(link.url.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if open {
+            assert_eq!(
+                urls,
+                [
+                    "https://github.com/cyborg-dynamics-engineering/cyder-can-utils/releases/tag/v0.2.4"
+                ]
+            );
+        } else {
+            assert!(urls.is_empty());
+        }
+    }
+}
+
+#[test]
 fn install_dialog_draws_a_clickable_arrow_beside_the_command() {
     use crate::system_tools::{APT_INSTALL_COMMAND, InstallPrompt};
     let ctx = Context::default();

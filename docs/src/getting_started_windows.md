@@ -12,17 +12,19 @@ If you downloaded a portable build, skip to [Connect a CAN adapter](#connect-a-c
 
 ## Build and launch
 
-Install stable Rust, Visual Studio C++ Build Tools with a Windows SDK, and Git LFS. The build uses the SDK resource compiler to embed the company icon and the version from `Cargo.toml`. From the root of the CyderVis checkout, run the following in PowerShell.
+Install stable Rust, Visual Studio C++ Build Tools with a Windows SDK, Python 3 and Git LFS. The build uses the SDK resource compiler to embed the company icon and the version from `Cargo.toml`. From the root of the CyderVis checkout, run the following in PowerShell.
 
 ```powershell
 git lfs pull
+$env:CYDERVIS_BUNDLED_CANSERVER = Join-Path $PWD "target\helper\canserver.exe"
+python packaging/build-canserver.py $env:CYDERVIS_BUNDLED_CANSERVER
 cargo build --release --locked
 .\target\release\cydervis.exe
 ```
 
 ## Connect a CAN adapter
 
-Use a [Cyder CAN Utils](https://github.com/cyborg-dynamics-engineering/cyder-can-utils) build with service protocol v1 and support for `--name`, `--device` and `--list-adapters`. Older win-can-utils builds may lack these options. Put `canserver.exe` on `PATH` or set `CYDERVIS_CANSERVER` to its full path before launching CyderVis.
+Windows Setup and the portable download include `canserver.exe`. CyderVis runs its own copy when you scan or start an adapter. You may still need the USB driver for your adapter or PCAN-Basic for PEAK devices. See [external overrides](interfaces.md#external-canserver-override) for development builds.
 
 The Windows service supports live classic CAN. You can [inspect recorded CAN FD frames](can-fd.md) offline.
 
@@ -33,9 +35,9 @@ The Windows service supports live classic CAN. You can [inspect recorded CAN FD 
 Alternatively, start an external service. For a single gsusb device on a 1 Mbit/s bus, run the following command.
 
 ```powershell
-canserver gsusb --name can0 -b 1000000
+& "$env:LOCALAPPDATA\Programs\CyderVis\cydervis.exe" canserver gsusb --name can0 -b 1000000
 ```
 
-Keep that service running and select **Connect** on the `can0` row. With multiple adapters, use `canserver gsusb --list-adapters` and supply `--device SERIAL/0` when starting the service.
+Keep that service running and select **Connect** on the `can0` row. With multiple adapters, use `cydervis.exe canserver gsusb --list-adapters` and supply `--device SERIAL/0` when starting the service.
 
 See the [user guide](cydervis_user_guide.md) for adapter nicknames, filters, recording and transmission.
