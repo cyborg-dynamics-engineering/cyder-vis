@@ -35,7 +35,7 @@ fn can_utils_warning_on_path(path: &OsStr) -> String {
         String::new()
     } else {
         format!(
-            "Missing Linux can-utils tools: {}. Install can-utils (Debian/Ubuntu: sudo apt install can-utils) and ensure its tools are on PATH.",
+            "Missing Linux can-utils tools: {}. Install can-utils (Debian/Ubuntu: {APT_INSTALL_COMMAND}) and ensure its tools are on PATH.",
             missing.join(", ")
         )
     }
@@ -140,7 +140,7 @@ fn open_apt_terminal(path: &OsStr) -> Result<(), String> {
     }
     let reason = failure.unwrap_or_else(|| "No supported terminal was found.".into());
     Err(format!(
-        "Could not open a terminal. {reason} Open one manually and run sudo apt install can-utils."
+        "Could not open a terminal. {reason} Open one manually and run {APT_INSTALL_COMMAND}."
     ))
 }
 
@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(capture).unwrap(),
             format!(
-                "--\n/bin/bash\n-c\n{APT_TERMINAL_SCRIPT}\ncydervis-install\n{APT_INSTALL_COMMAND}\n"
+                "--\n/bin/bash\n-c\n{APT_TERMINAL_SCRIPT}\ncydervis-install\nsudo apt install can-utils\n"
             )
         );
     }
