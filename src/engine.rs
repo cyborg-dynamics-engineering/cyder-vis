@@ -912,6 +912,8 @@ async fn run_bus(
     commands: mpsc::UnboundedReceiver<Command>,
     stops: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
 ) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    use crate::mac_can::MacBus as Socket;
     #[cfg(windows)]
     use crate::service_can::ServiceCan as Socket;
     #[cfg(target_os = "linux")]

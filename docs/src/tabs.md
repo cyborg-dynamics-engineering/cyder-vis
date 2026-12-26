@@ -23,7 +23,7 @@ Choose which CAN interface to monitor. The disconnected start screen offers **Tr
 
 | Control | What it does |
 | --- | --- |
-| **Add interface…** | Choose an adapter and **Bitrate**. **Refresh** rescans devices. On Linux, **Create virtual CAN** makes a test bus. On Windows, select the **Driver** first. **Save name** stores a nickname for supported adapters. |
+| **Add interface…** | Choose an adapter and **Bitrate**. **Refresh** rescans devices. On Linux, **Create virtual CAN** makes a test bus. On Windows and macOS, select the **Driver** first. **Save name** stores a nickname for supported adapters. |
 | **Workspace interfaces** | Choose an [imported preset](interfaces.md#use-a-workspace-preset) to fill in the setup window. Review the local device and bitrate before starting it. |
 | **Start** / **Cancel** | Start the selected interface or leave setup. Hover over a disabled **Start** for the reason. |
 | **Connect** / **Disconnect** | Begin or end monitoring on a running row. Check the mode, bitrate and estimated load here. Disconnect leaves the interface running. |

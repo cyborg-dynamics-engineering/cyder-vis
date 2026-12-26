@@ -1,20 +1,20 @@
 # Build CyderVis for release
 
-This guide covers the Rust desktop app on Windows and Linux x86-64. To install an existing build, see [INSTALL.md](INSTALL.md). Android development is separate.
+This guide covers the Rust desktop app on Windows and Linux x86-64 and on Apple Silicon and Intel Macs. To install an existing build, see [INSTALL.md](INSTALL.md). Android development is separate.
 
 ## Check a candidate
 
 1. Choose a fresh stable version. Update the package version in [Cargo.toml](Cargo.toml), refresh the lockfile with `cargo check` and review the diff. Update the examples of versioned filenames in the installation guides. Add one matching `## vX.Y.Z` section to [CHANGELOG.md](CHANGELOG.md). Its contents appear in the app and on the release page.
-2. Pull Git LFS objects. Run the [local checks](CONTRIBUTING.md#check-your-work), [manual checks](CONTRIBUTING.md#update-the-manual) and `python3 scripts/desktop-licences.py --check`. Confirm that the [Windows and Linux checks](.github/workflows/test.yml) pass for the intended commit, including independent MF4 read-back.
-3. Try the portable packages on both platforms in clean, writable folders. Compare **? → Copy diagnostic information** with the expected revision. Open the version panel, review its notes and check the offline library and font notices.
+2. Pull Git LFS objects. Run the [local checks](CONTRIBUTING.md#check-your-work), [manual checks](CONTRIBUTING.md#update-the-manual) and `python3 scripts/desktop-licences.py --check`. Confirm that the [Windows, macOS and Linux checks](.github/workflows/test.yml) pass for the intended commit, including independent MF4 read-back.
+3. Try the portable packages on all three platforms in clean, writable folders. Compare **? → Copy diagnostic information** with the expected revision. Open the version panel, review its notes and check the offline library and font notices.
 4. Choose **Try dashboard example → Open**. Check 10° pitch and 20° roll, edit one chart, split **Receive** below **Dashboard** and save a project. Reopen it offline. Verify that the layout and DBC are present, the recorded snapshot is gone and transmission is disarmed.
 5. Follow the [recorder and comparison exercises](examples/README.md) and the [platform checks](tests/README.md) on an authorised bench. Inspect the final capture and drop counters. Record which adapters, clocks and drivers were tested. Disclose any gaps before approving publication.
 
 ## Download a portable build
 
 1. Open [Build CyderVis for release](https://github.com/cyborg-dynamics-engineering/cyder-vis/actions/workflows/build-release.yml) in GitHub Actions. Choose **Run workflow**, select the branch or tag and start the run.
-2. After the checks and release builds finish, open the run summary. Under **Artifacts**, download the Windows or Linux x86-64 ZIP. Both downloads are available for 14 days.
-3. Extract the ZIP. Each contains an installer, the versioned portable executable, their SHA-256 checksums in `SHA256SUMS`, the source revision in `BUILD.txt`, the [quick start](packaging/START-HERE.txt), three [example files](examples/README.md), the changelog and licence notices. On Linux, run `sha256sum -c SHA256SUMS` and `chmod +x cydervis-*-linux-x86_64` in the extracted folder. On Windows, compare `Get-FileHash .\cydervis-*.exe` with `SHA256SUMS`.
+2. After the checks and release builds finish, open the run summary. Under **Artifacts**, download the Windows or Linux x86-64 artifact or the universal macOS artifact. All three are available for 14 days.
+3. Extract the artifact. The macOS artifact includes a universal app ZIP, `SHA256SUMS` and `BUILD.txt`. Check the ZIP with `shasum -a 256 -c SHA256SUMS`, extract it and verify the app with `codesign --verify --deep --strict CyderVis.app`. Install Cyder CAN Utils separately for live CAN. Each Windows and Linux artifact contains an installer, the versioned portable executable, their SHA-256 checksums in `SHA256SUMS`, the source revision in `BUILD.txt`, the [quick start](packaging/START-HERE.txt), three [example files](examples/README.md), the changelog and licence notices. On Linux, run `sha256sum -c SHA256SUMS` and `chmod +x cydervis-*-linux-x86_64` in the extracted folder. On Windows, compare `Get-FileHash .\cydervis-*.exe` with `SHA256SUMS`.
 
 The build needs no signing credentials and creates no tags or releases. The Windows job installs and uninstalls the per-user Inno Setup package in a disposable profile. The Linux job checks the Debian payload, dependencies, launcher and project associations. Both packages use the same executable as the corresponding portable download.
 
@@ -26,8 +26,8 @@ The build needs no signing credentials and creates no tags or releases. The Wind
 
 ### Publish a reviewed main build
 
-1. Set the version, update the [installation links](INSTALL.md) and [manual](docs/src/updates.md), and complete the candidate checks. Merge into `main` and identify the successful [Test](.github/workflows/test.yml) **push** run for the exact commit on `main`. Keep the artifact ZIPs and test both platforms.
-2. Extract the ZIPs into separate directories. Check the two `SHA256SUMS` files against their downloads and combine the four entries in a single file. Run `python3 -I scripts/test-release.py` with Python 3.11 or later and the cryptography package. The tests use a disposable key.
+1. Set the version, update the [installation links](INSTALL.md) and [manual](docs/src/updates.md), and complete the candidate checks. Merge into `main` and identify the successful [Test](.github/workflows/test.yml) **push** run for the exact commit on `main`. Keep the artifact ZIPs and test all three platforms.
+2. Extract the ZIPs into separate directories. Check the three `SHA256SUMS` files against their downloads and combine the five entries in a single file. Run `python3 -I scripts/test-release.py` with Python 3.11 or later and the cryptography package. The tests use a disposable key.
 3. On the signing machine check out the tested main commit. Set `VERSION` without the v, `RUN_ID` to the numeric Test run ID, `SUMS` to the combined file and `SIGNING_KEY_FILE` to the private PEM path. Review the notes and the target commit. Run the following commands in Bash.
 
 ```bash
@@ -38,12 +38,12 @@ git tag -a "v$VERSION" -F "$message" HEAD
 git tag -n20 "v$VERSION"
 ```
 
-4. **Pushing the annotated tag publishes the release.** When ready, run `git push origin "refs/tags/v$VERSION"`. The annotation contains the run ID and four detached signatures. [Publish verified desktop release](.github/workflows/publish-release.yml) checks the tagged source, run, signatures and draft uploads, publishes the release as latest and verifies GitHub's asset digests. The four downloads, four signature files and `SHA256SUMS` must all be present.
+4. **Pushing the annotated tag publishes the release.** When ready, run `git push origin "refs/tags/v$VERSION"`. The annotation contains the run ID and five detached signatures. [Publish verified desktop release](.github/workflows/publish-release.yml) checks the tagged source, run, signatures and draft uploads, publishes the release as latest and verifies GitHub's asset digests. The five downloads, five signature files and `SHA256SUMS` must all be present.
 5. If a transient error occurred before draft creation, retry with the same annotated tag via **Run workflow** on main while the artifacts remain available. If a draft exists, inspect and verify its uploads before publishing it. Never move a published tag.
 
 ### Optional draft with environment signing
 
-Create a protected GitHub environment named `desktop-release` restricted to main. Store the matching private PEM as its `CYDERVIS_UPDATE_SIGNING_KEY` secret. Run [Prepare signed desktop release](.github/workflows/desktop-release.yml) manually on main. This alternative builds, signs and creates a draft for review. Verify the nine files, installation, update and removal before publishing it as latest. A lightweight tag does not authorise automatic publication.
+Create a protected GitHub environment named `desktop-release` restricted to main. Store the matching private PEM as its `CYDERVIS_UPDATE_SIGNING_KEY` secret. Run [Prepare signed desktop release](.github/workflows/desktop-release.yml) manually on main. This alternative builds, signs and creates a draft for review. Verify the eleven files, installation, update and removal before publishing it as latest. A lightweight tag does not authorise automatic publication.
 
 ### Publish the manual and check recovery
 
@@ -54,7 +54,7 @@ If a check fails, leave the draft unpublished. For a fault found after publicati
 ### What the updater verifies
 
 [The signer](scripts/sign-updates.py) checks the key pair and signs one
-message per installer or executable. The message contains the exact release filename, a line
+message per installer, executable or universal app ZIP. The message contains the exact release filename, a line
 feed, the standard base64 encoding of the file's SHA-256 digest, and a
 final line feed. The adjacent `.sig` contains the raw 64-byte Ed25519 signature.
 [The updater](src/updates/install.rs) checks that signature before replacing

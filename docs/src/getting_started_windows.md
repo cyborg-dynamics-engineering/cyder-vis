@@ -2,7 +2,7 @@
 
 ## Install CyderVis
 
-Download [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-windows-x86_64-setup.exe), run it and open **CyderVis** from Start. Setup installs for the current user and registers projects and workspaces in **Open with**. The desktop shortcut is optional. Windows may report an unknown publisher. See the [verification guide](https://github.com/cyborg-dynamics-engineering/cyder-vis/blob/main/INSTALL.md#check-a-download). Remove it through **Settings → Apps → Installed apps**.
+Download [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-windows-x86_64-setup.exe), run it and open **CyderVis** from Start. Setup installs for the current user and registers projects and workspaces in **Open with**. The desktop shortcut is optional. Windows may report an unknown publisher. See the [verification guide](https://github.com/cyborg-dynamics-engineering/cyder-vis/blob/main/INSTALL.md#check-a-download). Remove it through **Settings → Apps → Installed apps**.
 
 ## Run a portable build
 

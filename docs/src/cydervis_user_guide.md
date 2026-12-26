@@ -4,7 +4,7 @@ Look up a control in [Tabs and controls](tabs.md), work through the [guided exam
 
 ## Get started
 
-- <a id="setup"></a>[Windows and Linux setup](index.md)
+- <a id="setup"></a>[Windows, macOS and Linux setup](index.md)
 - <a id="updating-cydervis"></a>[Updating CyderVis](updates.md#updating-cydervis)
 - <a id="title-bar"></a>[Title bar](workspace.md#title-bar)
 - <a id="working-with-separate-windows"></a>[Working with separate windows](workspace.md#working-with-separate-windows)

@@ -26,7 +26,7 @@ Follow the [build instructions](README.md#for-developers). Use a branch based on
 
 ## Check your work
 
-The [desktop workflow](.github/workflows/test.yml) builds on Windows and Linux. For a code change, use stable Rust with rustfmt and Clippy.
+The [desktop workflow](.github/workflows/test.yml) builds on Windows, macOS and Linux. For the universal Mac bundle, follow the [macOS instructions](docs/src/getting_started_macos.md#build-and-launch). For a code change, use stable Rust with rustfmt and Clippy.
 
 ```sh
 cargo fmt --all -- --check

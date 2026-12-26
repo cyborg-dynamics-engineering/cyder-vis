@@ -27,7 +27,7 @@ embedded in the application.
 
 ## Desktop dependencies
 
-[Cargo.lock](Cargo.lock) records exact package versions. The [offline inventory](licenses/desktop.json) contains the licence expressions and notices for the normal dependencies of the Windows (MSVC and GNU) and Linux GNU x86-64 builds. The desktop app embeds this file and the [font notices](licenses/third-party/egui-default-fonts/). The Android preview has a separate dependency set.
+[Cargo.lock](Cargo.lock) records exact package versions. The [offline inventory](licenses/desktop.json) contains the licence expressions and notices for the normal dependencies of the Windows (MSVC and GNU), Linux GNU x86-64 and macOS (Apple Silicon and Intel) builds. The desktop app embeds this file and the [font notices](licenses/third-party/egui-default-fonts/). The Android preview has a separate dependency set.
 
 The inventory includes notices for ring and BoringSSL, the Mozilla root certificates supplied by webpki-roots under CDLA-Permissive-2.0, tracing-core's bundled spin code and Wayland protocols. The Rust standard library is copyright The Rust Project Developers. See [Rust contributors](https://thanks.rust-lang.org/).
 
@@ -40,8 +40,10 @@ and [clipboard-win](https://github.com/DoumanAsh/clipboard-win/blob/a71229f8eab0
 The atspi-proxies crate shares its [atspi workspace](https://github.com/odilia-app/atspi/tree/ef2b4d1b41a9d53a9bb5b484661d712e0d1964e7)
 licences. For the Windows GNU import libraries, the script reuses both
 licence files from the locked [winapi crate](https://github.com/retep998/winapi-rs).
-[Cross CAN](https://github.com/Cyborg-Dynamics-Engineering/cross-can/tree/71f14a3d4bc3601c16332de62fa72aa6688d6b8a)
+[Cross CAN](https://github.com/Cyborg-Dynamics-Engineering/cross-can/tree/781b9ab698aa2502b85f3f033dd05bcc1af6e4ee)
 provides its licence choice in the README and includes both licence files.
+
+The Apple bindings use the [objc2 MIT notice](https://github.com/madsmtm/objc2/blob/5237cbf081d04ef75a1f6a207b4018e7c1ae7438/LICENSE.txt) and [workspace licensing notes](https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md). The [dispatch 0.2.0 manifest](https://github.com/SSheldon/rust-dispatch/blob/82d6c7a5b75dc0c71c3f46f87bb6c16a476f7748/Cargo.toml) identifies Steven Sheldon and the MIT licence. The inventory includes the same author's MIT notice for that crate.
 
 ## Checking the inventory
 

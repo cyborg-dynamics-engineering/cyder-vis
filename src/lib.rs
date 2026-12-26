@@ -15,6 +15,8 @@ mod incident;
 mod interface_manager;
 mod interface_registry;
 mod lanes;
+#[cfg(target_os = "macos")]
+mod mac_can;
 mod recording;
 #[cfg(windows)]
 mod service_can;

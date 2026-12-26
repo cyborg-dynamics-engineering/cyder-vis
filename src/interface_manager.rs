@@ -3,10 +3,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread::JoinHandle;
 
+struct ManagedServer {
+    child: Child,
+    log: PathBuf,
+    #[cfg(target_os = "macos")]
+    driver: String,
+    #[cfg(target_os = "macos")]
+    device: String,
+}
+
 #[derive(Default)]
 pub struct InterfaceManager {
     job: Option<JoinHandle<Result<(), String>>>,
-    servers: std::collections::HashMap<String, (Child, PathBuf)>,
+    servers: std::collections::HashMap<String, ManagedServer>,
 }
 
 pub struct StartOptions<'a> {
@@ -112,7 +121,37 @@ fn run_linux_batch(pkexec: &Path, ip: &Path, commands: &[Vec<String>]) -> Result
     write_result.map_err(|e| e.to_string())
 }
 
+fn canserver_command(
+    executable: &Path,
+    driver: &str,
+    name: &str,
+    bitrate: u32,
+    channel: &str,
+) -> Command {
+    let mut command = Command::new(executable);
+    command.args([driver, "--bitrate", &bitrate.to_string(), "--name", name]);
+    if !channel.trim().is_empty() {
+        let flag = if cfg!(target_os = "macos") && driver == "slcan" {
+            "--channel"
+        } else {
+            "--device"
+        };
+        command.args([flag, channel.trim()]);
+    }
+    command
+}
+
 impl InterfaceManager {
+    // The macOS config endpoint only advertises bitrate and version. Associate
+    // a device with a channel only while we own the child that started it.
+    #[cfg(target_os = "macos")]
+    pub fn identify(&self, service: &mut crate::interface_registry::RunningInterface) {
+        if let Some(server) = self.servers.get(&service.name) {
+            service.driver.clone_from(&server.driver);
+            service.device.clone_from(&server.device);
+        }
+    }
+
     pub fn owns(&self, name: &str) -> bool {
         self.servers.contains_key(name)
     }
@@ -139,7 +178,11 @@ impl InterfaceManager {
             channel,
             log,
         } = options;
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "macos")) {
+            #[cfg(target_os = "macos")]
+            if !crate::mac_can::valid_channel(interface) || interface.eq_ignore_ascii_case("auto") {
+                return Err("Choose a channel of 1–40 letters, digits, underscores or hyphens other than auto.".into());
+            }
             crosscan::protocol::validate_name(interface).map_err(|e| e.to_string())?;
             if bitrate == 0 || bitrate > 1_000_000 {
                 return Err("Bitrate must be 1–1000000 bit/s.".into());
@@ -160,28 +203,17 @@ impl InterfaceManager {
             self.job = Some(std::thread::spawn(move || {
                 run_linux_batch(&pkexec, &ip, &commands)
             }));
-        } else if cfg!(target_os = "windows") {
-            if !["gsusb", "slcan", "pcan"].contains(&driver) {
-                return Err("Select gsusb, slcan or pcan.".into());
+        } else {
+            if !matches!(driver, "gsusb" | "slcan") && !(cfg!(windows) && driver == "pcan") {
+                return Err("Unsupported CAN driver.".into());
             }
-            crosscan::protocol::validate_name(interface).map_err(|e| e.to_string())?;
             let executable = crate::adapter_discovery::canserver_executable()?;
             if self.servers.contains_key(interface) {
                 return Err("This interface is already started.".into());
             }
             let output = std::fs::File::create(log)
                 .map_err(|e| format!("Cannot open canserver log: {e}"))?;
-            let mut command = Command::new(executable);
-            command.args([
-                driver,
-                "--bitrate",
-                &bitrate.to_string(),
-                "--name",
-                interface,
-            ]);
-            if !channel.trim().is_empty() {
-                command.args(["--device", channel.trim()]);
-            }
+            let mut command = canserver_command(&executable, driver, interface, bitrate, channel);
             command
                 .stdin(Stdio::null())
                 .stdout(output.try_clone().map_err(|e| e.to_string())?)
@@ -193,10 +225,15 @@ impl InterfaceManager {
             }
             self.servers.insert(
                 interface.into(),
-                (command.spawn().map_err(|e| e.to_string())?, log.into()),
+                ManagedServer {
+                    child: command.spawn().map_err(|e| e.to_string())?,
+                    log: log.into(),
+                    #[cfg(target_os = "macos")]
+                    driver: driver.into(),
+                    #[cfg(target_os = "macos")]
+                    device: channel.into(),
+                },
             );
-        } else {
-            return Err("Interface management is supported on Windows and Linux.".into());
         }
         Ok(())
     }
@@ -212,14 +249,14 @@ impl InterfaceManager {
             );
         }
         let mut exited = None;
-        for (name, (server, log)) in &mut self.servers {
-            match server.try_wait() {
+        for (name, server) in &mut self.servers {
+            match server.child.try_wait() {
                 Ok(Some(status)) => {
                     exited = Some((
                         name.clone(),
                         format!(
-                            "canserver exited ({status}). See {}. Check adapter selection, installed win-can-utils version and driver.",
-                            log.display()
+                            "canserver exited ({status}). See {}. Check adapter selection, installed canserver version and driver.",
+                            server.log.display()
                         ),
                     ));
                     break;
@@ -236,13 +273,31 @@ impl InterfaceManager {
     }
 
     pub fn stop_named(&mut self, name: &str) -> Result<(), String> {
-        if let Some((server, _)) = self.servers.get_mut(name) {
+        if let Some(managed) = self.servers.get_mut(name) {
+            let server = &mut managed.child;
+            #[cfg(target_os = "macos")]
+            if server.try_wait().map_err(|e| e.to_string())?.is_none() {
+                // Give canserver time to close the adapter and remove its sockets.
+                // SAFETY: this is our own unreaped child, checked above.
+                if unsafe { libc::kill(server.id() as libc::pid_t, libc::SIGINT) } == 0 {
+                    for _ in 0..50 {
+                        if server.try_wait().map_err(|e| e.to_string())?.is_some() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                }
+            }
             if server.try_wait().map_err(|e| e.to_string())?.is_none() {
                 server.kill().map_err(|e| e.to_string())?;
             }
             server.wait().map_err(|e| e.to_string())?;
             self.servers.remove(name);
             return Ok(());
+        }
+        #[cfg(target_os = "macos")]
+        {
+            Err("Stop this external canserver in the application that started it.".into())
         }
         #[cfg(windows)]
         {
@@ -350,6 +405,33 @@ impl Drop for InterfaceManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_uses_explicit_adapter_selectors_and_leaves_external_servers_alone() {
+        for (driver, flag, selector) in [
+            ("gsusb", "--device", "001:002/0"),
+            ("slcan", "--channel", "/dev/cu.usbmodem1"),
+        ] {
+            let command =
+                canserver_command(Path::new("canserver"), driver, "bench", 500_000, selector);
+            assert_eq!(
+                command.get_args().collect::<Vec<_>>(),
+                [
+                    driver,
+                    "--bitrate",
+                    "500000",
+                    "--name",
+                    "bench",
+                    flag,
+                    selector
+                ]
+            );
+        }
+        let mut manager = InterfaceManager::default();
+        assert!(manager.stop_named("bench").is_err());
+        assert!(!manager.busy() && !manager.has_servers());
+    }
 
     #[test]
     fn plans_physical_restart_and_virtual_creation() {

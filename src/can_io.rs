@@ -72,7 +72,7 @@ impl CanIo {
                 .min()
                 .unwrap_or(self.maintenance)
                 .min(self.maintenance);
-            // Both supported transports have cancellation-safe reads. Commands wake
+            // All supported transports have cancellation-safe reads. Commands wake
             // an idle bus immediately; no queue mutex is held across device I/O.
             let command = tokio::select! {
                 biased;

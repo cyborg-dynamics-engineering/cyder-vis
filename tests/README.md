@@ -39,7 +39,7 @@ The application and its built-in tests run entirely in Rust. The optional intero
 python -m pip install "python-can[mf4]>=4.6,<5" "asammdf>=8,<9" "cantools>=40,<42"
 ```
 
-Set `CYDERVIS_MF4_VERIFY_PYTHON` to that interpreter's full path and run the test suite again. CI enables this on Windows and Linux. The verifier reopens 6,013 frames, checking data, flags, multiple interfaces, filtering, units, timestamps and decoded channels across chunk boundaries. It checks all three time origins. The reader tests use independently generated fixtures with uncompressed, deflate and transposed-deflate data.
+Set `CYDERVIS_MF4_VERIFY_PYTHON` to that interpreter's full path and run the test suite again. CI enables this on Windows, macOS and Linux. The verifier reopens 6,013 frames, checking data, flags, multiple interfaces, filtering, units, timestamps and decoded channels across chunk boundaries. It checks all three time origins. The reader tests use independently generated fixtures with uncompressed, deflate and transposed-deflate data.
 
 The viewer fixtures in `tests/mf4` can be regenerated with `python tests/make_mf4_fixtures.py /temporary/output`. Use `raw-2.mf4`, `signals-2.mf4` and `empty.mf4`, renamed to `raw.mf4`, `signals.mf4` and `empty.mf4`.
 
@@ -109,4 +109,4 @@ Run `cargo test --lib --test compare compare_`. The viewer worker and CLI share 
 
 ### Headless recorder
 
-Run `cargo test --lib --test headless headless_`. A local virtual CAN feed drives the actual process without a display. The tests exercise filtering, trigger parity, quota rotation, protected storage, writer failure, drops, disconnect, forced interruption, restart and Linux SIGTERM. The Windows and Linux interoperability environments run `verify_headless.py` on completed MF4 segments and incidents. A kernel vcan or physical SocketCAN deployment is a separate check.
+Run `cargo test --lib --test headless headless_`. A local virtual CAN feed drives the actual process without a display. The tests exercise filtering, trigger parity, quota rotation, protected storage, writer failure, drops, disconnect, forced interruption, restart and Linux SIGTERM. The Windows, macOS and Linux interoperability environments run `verify_headless.py` on completed MF4 segments and incidents. A kernel vcan or physical SocketCAN deployment is a separate check.

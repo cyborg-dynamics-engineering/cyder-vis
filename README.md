@@ -5,7 +5,7 @@
 <h1 align="center">CyderVis</h1>
 
 <p align="center">
-  <strong>Open-source CAN dashboards, recording and diagnostics for Windows and Linux.</strong><br />
+  <strong>Open-source CAN dashboards, recording and diagnostics for Windows, macOS and Linux.</strong><br />
   Plot live signals, capture a fault and inspect the frames around it.
 </p>
 
@@ -39,12 +39,15 @@
 
 ## Get CyderVis
 
-[CyderVis v0.2.0](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.2.0) runs offline without a CAN adapter.
+[CyderVis v0.2.1](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.2.1) runs offline without a CAN adapter.
 
 | Platform | Installer | Optional portable download |
 | --- | --- | --- |
-| [Windows x86-64](docs/src/getting_started_windows.md) | [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-windows-x86_64-setup.exe) | [Standalone EXE](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-windows-x86_64.exe) |
-| [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-linux-x86_64) |
+| [Windows x86-64](docs/src/getting_started_windows.md) | [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-windows-x86_64-setup.exe) | [Standalone EXE](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-windows-x86_64.exe) |
+| [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64) |
+| [macOS Apple Silicon and Intel](docs/src/getting_started_macos.md) | [Universal app ZIP](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-macos-universal.zip) | — |
+
+**macOS** — Extract the ZIP and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization. Install [Cyder CAN Utils v0.2.2](https://github.com/cyborg-dynamics-engineering/cyder-can-utils/releases/tag/v0.2.2) separately for live classic CAN.
 
 See the [installation guide](INSTALL.md) for verification, system requirements and removal. Windows uses a protocol v1 canserver for live CAN. Linux uses SocketCAN, including [CAN FD on compatible links](docs/src/can-fd.md#can-fd).
 
@@ -66,7 +69,7 @@ Click the version number for [release notes and update controls](docs/src/update
 
 ## For developers
 
-Install [stable Rust](https://rustup.rs/), [Git LFS](https://git-lfs.com/) and the build tools for [Windows](docs/src/getting_started_windows.md#build-and-launch) or [Linux](docs/src/getting_started_linux.md#build-and-launch). From the checkout containing [Cargo.toml](Cargo.toml), launch the offline dashboard.
+Install [stable Rust](https://rustup.rs/), [Git LFS](https://git-lfs.com/) and the build tools for [Windows](docs/src/getting_started_windows.md#build-and-launch), [macOS](docs/src/getting_started_macos.md#build-and-launch) or [Linux](docs/src/getting_started_linux.md#build-and-launch). From the checkout containing [Cargo.toml](Cargo.toml), launch the offline dashboard.
 
 ```sh
 git lfs pull
@@ -74,8 +77,8 @@ cargo run --release --locked -- --demo
 ```
 
 - **Desktop** — The [egui and eframe app](src/app.rs) uses Glow. Run `cargo run --locked` or `just run` for development. Set `CYDERVIS_TITLEBAR=system` to use the system window frame.
-- **Release builds** — Run [Build CyderVis for release](https://github.com/cyborg-dynamics-engineering/cyder-vis/actions/workflows/build-release.yml) to download [portable Windows and Linux builds](RELEASING.md#download-a-portable-build) without publishing a release.
-- **Command line** — [Record on Linux without a display](docs/src/cli.md#recording-on-linux-without-a-display) or [compare two captures](docs/src/cli.md#comparing-firmware-runs) from a script.
+- **Release builds** — Run [Build CyderVis for release](https://github.com/cyborg-dynamics-engineering/cyder-vis/actions/workflows/build-release.yml) to download [Windows, macOS and Linux builds](RELEASING.md#download-a-portable-build) without publishing a release.
+- **Command line** — [Record on Linux or macOS without a display](docs/src/cli.md#recording-on-linux-without-a-display) or [compare two captures](docs/src/cli.md#comparing-firmware-runs) from a script.
 - **Contributing** — Read [CONTRIBUTING.md](CONTRIBUTING.md) for the source layout, checks and instructions for building the manual. See [validation](tests/README.md) and [signed desktop releases](RELEASING.md).
 
 ## Support

@@ -176,6 +176,10 @@ impl Panel {
         self.stopped
             .retain(|name| services.iter().any(|s| s.name == *name));
         services.retain(|s| !self.stopped.contains(&s.name));
+        #[cfg(target_os = "macos")]
+        for service in &mut services {
+            self.manager.identify(service);
+        }
         fn key(s: &RunningInterface) -> (&str, &str, &str, &str) {
             (&s.name, &s.driver, &s.device, &s.state)
         }
@@ -211,7 +215,7 @@ impl Panel {
             }
             let mut name = adapter.selector.clone();
             let mut log = PathBuf::new();
-            if cfg!(windows) {
+            if cfg!(any(windows, target_os = "macos")) {
                 let mut occupied = self
                     .services
                     .iter()
@@ -222,7 +226,11 @@ impl Panel {
                     "" => &adapter.device_name,
                     nickname => nickname,
                 };
+                #[cfg(target_os = "macos")]
+                occupied.push("auto".into());
                 name = service_name(display_name, &adapter.identity, &occupied);
+                #[cfg(target_os = "macos")]
+                name.make_ascii_lowercase();
                 let directory = crate::local_data::directory()?;
                 std::fs::create_dir_all(&directory)
                     .map_err(|err| format!("Cannot create {}. {err}", directory.display()))?;
@@ -247,7 +255,7 @@ impl Panel {
                     log: &log,
                 })?;
             }
-            if cfg!(windows)
+            if cfg!(any(windows, target_os = "macos"))
                 && let Err(err) = self.preferences.record(&name, adapter, driver)
             {
                 self.warnings.push(err);
@@ -334,7 +342,9 @@ impl Panel {
                         ui.end_row();
                         for service in self.services.iter().filter(|s| s.state == "up") {
                             let name = self.preferences.display_name(service);
-                            if service_row(ui, engine, service, &name, width, busy) {
+                            let external =
+                                cfg!(target_os = "macos") && !self.manager.owns(&service.name);
+                            if service_row(ui, engine, service, &name, width, busy, external) {
                                 stop = Some(service.name.clone());
                             }
                             ui.end_row();
@@ -396,6 +406,7 @@ fn service_row(
     name: &str,
     width: f32,
     busy: bool,
+    external: bool,
 ) -> bool {
     let description = format!(
         "{name}\n{}\n{} · {}\n{}",
@@ -435,6 +446,8 @@ fn service_row(
         };
         ui.label(format!("Classic · {rate}")).on_hover_text(if cfg!(windows){
             "Windows service protocol v1 does not carry CAN FD."
+        }else if cfg!(target_os = "macos") {
+            "Cyder CAN Utils on macOS supports classic CAN."
         }else{
             "Configure FD mode and both bitrates on a supported SocketCAN interface before connecting."
         });
@@ -463,6 +476,11 @@ fn service_row(
         } else if let Err(err) = engine.connect(&service.name) {
             engine.error(err);
         }
+    }
+    if external {
+        ui.weak("External")
+            .on_hover_text("Stop this canserver where you started it.");
+        return false;
     }
     ui.add_enabled(
         !other && !busy,
@@ -618,11 +636,17 @@ mod tests {
             "Virtual CAN · FD receive only",
             "12.50%",
             "Connect",
-            "Stop",
+            if cfg!(target_os = "macos") {
+                "External"
+            } else {
+                "Stop"
+            },
             "Add interface…",
         ] {
             assert!(labels.contains(&text), "missing {text} in {labels:?}");
         }
+        #[cfg(target_os = "macos")]
+        assert!(!labels.contains(&"Stop"));
         for text in ["Stopped", "Failed", "Removed"] {
             assert!(!labels.contains(&text));
         }

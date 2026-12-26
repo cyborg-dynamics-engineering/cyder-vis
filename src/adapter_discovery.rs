@@ -43,7 +43,31 @@ impl AdapterDiscovery {
     }
 }
 
+/// Finder does not normally inherit the login shell's search path.
+#[cfg(target_os = "macos")]
+pub fn canserver_executable() -> Result<PathBuf, String> {
+    use crate::system_tools::find_in_path;
+    if let Some(path) = std::env::var_os("CYDERVIS_CANSERVER") {
+        let path = PathBuf::from(path);
+        use std::os::unix::fs::PermissionsExt;
+        return path
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            .map(|_| path)
+            .ok_or_else(|| "CYDERVIS_CANSERVER must point to an executable canserver.".into());
+    }
+    let cargo = std::env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")));
+    find_in_path("canserver", &std::env::var_os("PATH").unwrap_or_default())
+        .or_else(|| find_in_path("canserver", "/Library/CyderCANUtils/bin".as_ref()))
+        .or_else(|| find_in_path("canserver", cargo?.join("bin").as_os_str()))
+        .ok_or_else(|| "Install Cyder CAN Utils for macOS or set CYDERVIS_CANSERVER to the canserver executable.".into())
+}
+
 /// Explicit override, adjacent development checkout, then installed tools.
+#[cfg(not(target_os = "macos"))]
 pub fn canserver_executable() -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("CYDERVIS_CANSERVER") {
         let path = PathBuf::from(path);
@@ -72,28 +96,33 @@ pub fn canserver_executable() -> Result<PathBuf, String> {
 }
 
 fn discover(driver: &str) -> Result<Vec<Adapter>, String> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     match driver {
         "gsusb" => {
-            use std::os::windows::process::CommandExt;
-            let output = std::process::Command::new(canserver_executable()?)
+            let mut command = std::process::Command::new(canserver_executable()?);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.creation_flags(0x08000000);
+            }
+            let output = command
                 .args(["gsusb", "--list-adapters"])
-                .creation_flags(0x08000000)
                 .output()
                 .map_err(|e| format!("Cannot list gsusb adapters: {e}"))?;
             if !output.status.success() {
                 return Err(format!(
-                    "Cannot list gsusb adapters. Update win-can-utils (requires --list-adapters and protocol v1). {}",
+                    "Cannot list gsusb adapters. Check that canserver supports --list-adapters. {}",
                     String::from_utf8_lossy(&output.stderr).trim()
                 ));
             }
             parse_gsusb(&String::from_utf8_lossy(&output.stdout))
         }
         "slcan" => serial_adapters(),
+        #[cfg(windows)]
         "pcan" => pcan::adapters(),
-        _ => Err("Select gsusb, slcan or pcan.".into()),
+        _ => Err("Unsupported CAN driver.".into()),
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
         let _ = driver;
         let entries = std::fs::read_dir("/sys/class/net").map_err(|e| e.to_string())?;
@@ -120,10 +149,10 @@ fn discover(driver: &str) -> Result<Vec<Adapter>, String> {
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn parse_gsusb(output: &str) -> Result<Vec<Adapter>, String> {
     let invalid =
-        || "Unrecognized adapter list. Update win-can-utils to a compatible version.".to_owned();
+        || "Unrecognized adapter list. Update canserver to a compatible version.".to_owned();
     if output.trim() == "No gs_usb adapters are connected." {
         return Ok(vec![]);
     }
@@ -171,7 +200,7 @@ fn parse_gsusb(output: &str) -> Result<Vec<Adapter>, String> {
     Ok(adapters)
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn disambiguate(adapters: &mut [Adapter]) {
     let mut counts = std::collections::HashMap::new();
     for adapter in adapters.iter().filter(|a| !a.identity.is_empty()) {
@@ -191,11 +220,21 @@ fn disambiguate(adapters: &mut [Adapter]) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn serial_adapters() -> Result<Vec<Adapter>, String> {
     use serialport::SerialPortType;
     let mut ports =
-        serialport::available_ports().map_err(|e| format!("Cannot list COM ports: {e}"))?;
+        serialport::available_ports().map_err(|e| format!("Cannot list serial ports: {e}"))?;
+    #[cfg(target_os = "macos")]
+    {
+        // Offer the callout endpoint only, never both cu.* and tty.* for one port.
+        ports.retain(|p| {
+            p.port_name.starts_with("/dev/cu.")
+                && !matches!(p.port_type, SerialPortType::BluetoothPort)
+        });
+        ports.sort_by(|a, b| a.port_name.cmp(&b.port_name));
+    }
+    #[cfg(windows)]
     ports.sort_by_key(|p| {
         p.port_name
             .trim_start_matches("COM")

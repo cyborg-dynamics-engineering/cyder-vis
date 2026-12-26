@@ -16,6 +16,8 @@ pub(crate) fn deb_installed() -> bool {
 pub fn data_root() -> Result<PathBuf, String> {
     let root = if cfg!(windows) {
         env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        env::home_dir().map(|home| home.join("Library/Application Support"))
     } else {
         env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -27,9 +29,11 @@ pub fn data_root() -> Result<PathBuf, String> {
 }
 
 pub fn directory() -> Result<PathBuf, String> {
-    Ok(data_root()?.join(if cfg!(windows) {
-        "CyderVis"
-    } else {
-        "cydervis"
-    }))
+    Ok(
+        data_root()?.join(if cfg!(any(windows, target_os = "macos")) {
+            "CyderVis"
+        } else {
+            "cydervis"
+        }),
+    )
 }
