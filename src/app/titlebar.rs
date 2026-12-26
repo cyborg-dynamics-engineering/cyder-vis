@@ -14,8 +14,11 @@ const BUTTON_WIDTH: f32 = 43.;
 
 fn custom() -> bool {
     static CUSTOM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *CUSTOM
-        .get_or_init(|| cfg!(test) || std::env::var("CYDERVIS_TITLEBAR").as_deref() != Ok("system"))
+    *CUSTOM.get_or_init(|| {
+        cfg!(test)
+            || (!cfg!(target_os = "macos")
+                && std::env::var("CYDERVIS_TITLEBAR").as_deref() != Ok("system"))
+    })
 }
 
 pub(super) fn viewport(builder: ViewportBuilder) -> ViewportBuilder {

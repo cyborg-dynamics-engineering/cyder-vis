@@ -1,10 +1,13 @@
 //! A cancellable deadline wait. Tokio's millisecond timer wheel is too coarse
 //! for 1 ms CAN cycles. Windows uses one sleeping high-resolution timer thread;
 //! Linux registers a nonblocking monotonic timerfd with Tokio's I/O reactor.
+//! macOS uses one sleeping worker with a replaceable monotonic deadline.
 use tokio::time::Instant;
 
 #[cfg(all(target_os = "linux", not(test)))]
 use linux as platform;
+#[cfg(all(target_os = "macos", not(test)))]
+use macos as platform;
 #[cfg(all(windows, not(test)))]
 use windows as platform;
 
@@ -437,6 +440,113 @@ mod windows {
             }
             // Dropping the timer interrupts its idle wait and joins the thread.
             drop(timer);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::{
+        io,
+        sync::{Arc, Condvar, Mutex},
+        thread::{self, JoinHandle},
+        time::Instant,
+    };
+    use tokio::sync::oneshot;
+
+    #[derive(Default)]
+    struct State {
+        next: Option<(Instant, oneshot::Sender<()>)>,
+        stopped: bool,
+    }
+
+    #[derive(Default)]
+    struct Worker {
+        state: Mutex<State>,
+        changed: Condvar,
+    }
+
+    impl Worker {
+        fn run(&self) {
+            let mut state = self.state.lock().unwrap();
+            while !state.stopped {
+                if let Some((deadline, _)) = &state.next {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        let (_, wake) = state.next.take().unwrap();
+                        drop(state);
+                        let _ = wake.send(());
+                        state = self.state.lock().unwrap();
+                    } else {
+                        state = self.changed.wait_timeout(state, left).unwrap().0;
+                    }
+                } else {
+                    state = self.changed.wait(state).unwrap();
+                }
+            }
+        }
+    }
+
+    pub(super) struct Timer {
+        worker: Arc<Worker>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl Timer {
+        pub(super) fn new() -> io::Result<Self> {
+            let worker = Arc::new(Worker::default());
+            let timer = worker.clone();
+            let thread = thread::Builder::new()
+                .name("CAN deadline timer".into())
+                .spawn(move || timer.run())?;
+            Ok(Self {
+                worker,
+                thread: Some(thread),
+            })
+        }
+
+        pub(super) async fn wait(&mut self, deadline: Instant) -> io::Result<()> {
+            if deadline <= Instant::now() {
+                return Ok(());
+            }
+            // Dropping the receiver cancels this wait. A busy bus can replace
+            // the pending deadline without accumulating work or stale wakes.
+            let (wake, ready) = oneshot::channel();
+            self.worker.state.lock().unwrap().next = Some((deadline, wake));
+            self.worker.changed.notify_one();
+            ready.await.map_err(io::Error::other)
+        }
+    }
+
+    impl Drop for Timer {
+        fn drop(&mut self) {
+            self.worker.state.lock().unwrap().stopped = true;
+            self.worker.changed.notify_one();
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_and_rearming_preserve_the_new_deadline() {
+        use std::time::Duration;
+        let mut timer = Timer::new().unwrap();
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(2),
+                timer.wait(Instant::now() + Duration::from_secs(10))
+            )
+            .await
+            .is_err()
+        );
+        for _ in 0..20 {
+            let deadline = Instant::now() + Duration::from_micros(500);
+            tokio::time::timeout(Duration::from_secs(1), timer.wait(deadline))
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(Instant::now() >= deadline);
         }
     }
 }

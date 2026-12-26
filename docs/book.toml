@@ -3,7 +3,7 @@ authors = ["Ryan Marple"]
 language = "en"
 src = "src"
 title = "CyderVis Manual"
-description = "Build a CAN dashboard, capture a fault and inspect individual frames on Windows and Linux."
+description = "Build a CAN dashboard, capture a fault and inspect individual frames on Windows, macOS and Linux."
 
 [build]
 build-dir = "book"

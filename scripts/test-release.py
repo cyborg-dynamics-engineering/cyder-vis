@@ -14,7 +14,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 SCRIPT = Path(__file__).with_name("sign-updates.py").resolve()
 TAG = "v1.2.3"
 NAMES = ["cydervis-1.2.3-" + suffix for suffix in
-         ("linux-x86_64", "linux-x86_64.deb", "windows-x86_64.exe", "windows-x86_64-setup.exe")]
+         ("linux-x86_64", "linux-x86_64.deb", "windows-x86_64.exe", "windows-x86_64-setup.exe",
+          "macos-universal.zip")]
 
 
 def run(*args, success=True, **env):
@@ -48,7 +49,7 @@ def check():
     run("check", "manifest", success=False, RELEASE_TAG="v1.2.4")
     Path("sums").write_text(checksums + checksums)
     run("prepare", "123", "sums", "test.pem", success=False)
-    changed = Path("verified") / NAMES[1]
+    changed = Path("verified") / "cydervis-1.2.3-macos-universal.zip"
     changed.write_bytes(b"edited")
     run("verify", "manifest", "verified", "notes", success=False)
     assert not Path("notes").exists()
@@ -56,7 +57,9 @@ def check():
     run("verify", "manifest", "verified", "notes")
     assert run("draft", "draft", "article", CYDERVIS_UPDATE_SIGNING_KEY=pem.decode()) == TAG
     assert Path("article").read_bytes() == Path("notes").read_bytes()
-    assert "Old features" not in Path("notes").read_text()
+    notes = Path("notes").read_text()
+    assert "Old features" not in notes and all(name in notes for name in NAMES)
+    assert len(list(Path("verified").iterdir())) == 11
     assets = []
     for item in Path("verified").iterdir():
         assert item.read_bytes() == (Path("draft") / item.name).read_bytes()
@@ -78,4 +81,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         os.chdir(work)
         check()
-    print("Verified installer and portable signatures, notes and release metadata.")
+    print("Verified installer, Mac ZIP and portable signatures, notes and release metadata.")

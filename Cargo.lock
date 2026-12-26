@@ -864,10 +864,11 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 [[package]]
 name = "crosscan"
 version = "0.2.0"
-source = "git+https://github.com/Cyborg-Dynamics-Engineering/cross-can.git?rev=71f14a3d4bc3601c16332de62fa72aa6688d6b8a#71f14a3d4bc3601c16332de62fa72aa6688d6b8a"
+source = "git+https://github.com/Cyborg-Dynamics-Engineering/cross-can.git?tag=v0.2.0#781b9ab698aa2502b85f3f033dd05bcc1af6e4ee"
 dependencies = [
  "async-trait",
  "bincode",
+ "libc",
  "semver",
  "serde",
  "serde_json",
@@ -908,7 +909,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "cydervis"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

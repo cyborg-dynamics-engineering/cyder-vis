@@ -65,19 +65,8 @@ impl InstallPrompt {
                 Self::LinuxOther
             });
         }
-        if cfg!(target_os = "macos") {
-            // Finder launches may omit Cargo's bin directory from PATH.
-            let cargo_home = std::env::var_os("CARGO_HOME")
-                .map(PathBuf::from)
-                .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")));
-            let cargo_bin = cargo_home.map(|home| home.join("bin")).unwrap_or_default();
-            let missing = missing_tools(&["canserver", "candump", "cansend"], &path);
-            if missing
-                .iter()
-                .any(|name| find_in_path(name, cargo_bin.as_os_str()).is_none())
-            {
-                return Some(Self::Mac);
-            }
+        if cfg!(target_os = "macos") && crate::adapter_discovery::canserver_executable().is_err() {
+            return Some(Self::Mac);
         }
         None
     }
@@ -88,7 +77,7 @@ impl InstallPrompt {
             Self::LinuxOther => Ok(()),
             Self::Mac => {
                 ctx.open_url(egui::OpenUrl::new_tab(
-                    "https://github.com/cyborg-dynamics-engineering/cyder-can-utils#macos",
+                    "https://github.com/cyborg-dynamics-engineering/cyder-can-utils/releases/tag/v0.2.2",
                 ));
                 Ok(())
             }

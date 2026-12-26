@@ -25,6 +25,8 @@ Linux, select a SocketCAN device or **Create virtual CAN** for the next availabl
 `vcanN` name. Interface changes use `ip` via `pkexec`. Install iproute2 and polkit
 with a desktop authentication agent.
 
+On [macOS](getting_started_macos.md), choose **gsusb** or **slcan**. CyderVis discovers running channels automatically. **External** means another app started the server. Disconnect in CyderVis and stop that server where it was started.
+
 On Windows, use [Cyder CAN Utils](https://github.com/cyborg-dynamics-engineering/cyder-can-utils) with protocol v1, `--list-adapters`, `--device`
 and `--name` support. Select **gsusb**, **slcan** or **pcan**, choose a device from
 the dropdown, then click **Start**. SLCAN lists the available COM ports.
@@ -36,8 +38,8 @@ can be inspected but cannot be brought up until their owning server is stopped.
 
 For gsusb and PCAN, enter an **Adapter nickname** and click **Save name**. Clear
 and save to remove it. Names and selections are stored in
-`adapter_preferences.json` in `%APPDATA%\CyderVis` on Windows or
-`$XDG_DATA_HOME/cydervis` on Linux (default `~/.local/share/cydervis`).
+`adapter_preferences.json` in `%APPDATA%\CyderVis` on Windows,
+`~/Library/Application Support/CyderVis` on macOS or `$XDG_DATA_HOME/cydervis` on Linux (default `~/.local/share/cydervis`).
 When no JSON file exists, CyderVis reads the previous version's
 `adapter_preferences.cfg`. Saving a change writes the new file and leaves the
 old one intact.
@@ -52,7 +54,7 @@ its nickname and device details. New service names use the nickname where presen
 otherwise the device name (or COM port for SLCAN). Spaces and other characters are
 converted to underscores for crosscan's pipe names. Colliding names get a suffix.
 
-CyderVis checks `CYDERVIS_CANSERVER` for an explicit executable path, then an
+On Windows, CyderVis checks `CYDERVIS_CANSERVER` for an explicit executable path, then an
 adjacent `win-can-utils/target/debug/canserver.exe` when running from a source
 checkout, then PATH. For example, to run a local checkout from PowerShell, use the following commands.
 
@@ -63,7 +65,7 @@ cargo run --locked
 
 CyderVis can start several servers and stops only the selected server from its
 row. Servers it starts are also stopped when CyderVis exits. For externally
-started servers, **Stop** brings the CAN interface down through the service API
+started Windows servers, **Stop** brings the CAN interface down through the service API
 and leaves the external process running. Its row disappears when the interface
 is down. Use Add interface to start it again. Down, faulted and disconnected
 interfaces are excluded from the running-interface list. Server diagnostics

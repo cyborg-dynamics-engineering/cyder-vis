@@ -30,10 +30,10 @@ pub(super) fn show(ctx: &Context, dialog: &mut Confirm, prompt: &InstallPrompt) 
         InstallPrompt::Mac => dialog.show(
             ctx,
             KEY,
-            "Install cyder-can-utils",
-            "CyderVis could not find the cyder-can-utils command-line tools. Follow the macOS setup guide to build and install them.",
+            "Install Cyder CAN Utils",
+            "Install Cyder CAN Utils v0.2.2 to start a CAN adapter on this Mac. You can use the dashboard example and open recordings without it.",
             "Later",
-            "Open installation guide",
+            "Open Cyder CAN Utils downloads",
         ),
     }
 }

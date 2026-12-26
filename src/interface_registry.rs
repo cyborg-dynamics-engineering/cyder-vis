@@ -1,4 +1,6 @@
 //! Observe running interfaces without taking the UI's exclusive active connection.
+#[cfg(target_os = "macos")]
+use crate::mac_can::running_names;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -151,21 +153,32 @@ async fn monitor(name: &str, snapshot: Snapshot) {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 async fn monitor(name: &str, snapshot: Snapshot) {
-    use crate::socket_can::LinuxCan;
+    #[cfg(target_os = "linux")]
+    let (open, driver) = (crate::socket_can::LinuxCan::open, "socketcan");
+    #[cfg(target_os = "macos")]
+    let (open, driver) = (crate::mac_can::MacBus::open_reader, "canserver");
     // Keep a single status in the list between retries. Ending this task
     // removes the row until the next discovery scan.
     let mut socket = loop {
-        let error = match LinuxCan::open(name).await {
+        let error = match open(name).await {
             Ok(socket) => break socket,
             Err(e) => e,
         };
+        // A crashed server may leave socket files behind until the next start.
+        #[cfg(target_os = "macos")]
+        if matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+        ) {
+            return;
+        }
         snapshot.lock().unwrap().insert(
             name.into(),
             RunningInterface {
                 name: name.into(),
-                driver: "socketcan".into(),
+                driver: driver.into(),
                 state: "unavailable".into(),
                 error: error.to_string(),
                 ..Default::default()
@@ -182,6 +195,10 @@ async fn monitor(name: &str, snapshot: Snapshot) {
         .ok()
         .flatten()
         .unwrap_or_default();
+    #[cfg(target_os = "linux")]
+    let (fd, fd_tx) = (socket.fd, socket.fd_tx);
+    #[cfg(target_os = "macos")]
+    let (fd, fd_tx) = (None, false);
     let mut timer = tokio::time::interval(std::time::Duration::from_secs(1));
     let mut period = Instant::now();
     let mut bits = 0u64;
@@ -195,7 +212,8 @@ async fn monitor(name: &str, snapshot: Snapshot) {
                 if !running_names().iter().any(|candidate| candidate == name) { return; }
                 let elapsed = period.elapsed().as_secs_f64();
                 snapshot.lock().unwrap().insert(name.into(), RunningInterface {
-                    name: name.into(), driver: "socketcan".into(), device: name.into(), bitrate,fd:socket.fd,fd_tx:socket.fd_tx,
+                    name: name.into(), driver: driver.into(), device: name.into(), bitrate,
+                    fd, fd_tx,
                     bus_load: (elapsed >= 0.5 && bitrate > 0).then(|| (100.0 * bits as f64 / elapsed / bitrate as f64).clamp(0.0, 100.0)),
                     state: "up".into(), error: String::new(),
                 });
@@ -221,7 +239,9 @@ pub fn service_name(display: &str, identity: &str, occupied: &[String]) -> Strin
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join("_");
-    let base: String = base.chars().take(48).collect();
+    // Leave room for a collision suffix within the local protocol's 40-byte limit.
+    let limit = if cfg!(target_os = "macos") { 31 } else { 48 };
+    let base: String = base.chars().take(limit).collect();
     let base = if base.is_empty() {
         "CAN".to_owned()
     } else {
@@ -268,6 +288,16 @@ mod tests {
             service_name("Powertrain bench", "serial-b", &names)
         );
         crosscan::protocol::validate_name(&service_name(&"x".repeat(200), "serial", &[])).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_channel_names_fit_even_with_a_collision_suffix() {
+        let long = "A".repeat(100);
+        let first = service_name(&long, "one", &[]);
+        let second = service_name(&long, "two", &[first.to_ascii_lowercase()]);
+        assert_ne!(first, second);
+        assert!(crate::mac_can::valid_channel(&second));
     }
 
     #[cfg(windows)]

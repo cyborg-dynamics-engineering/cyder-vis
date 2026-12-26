@@ -8,6 +8,7 @@
 # Set up
 
 - [Windows](getting_started_windows.md)
+- [macOS](getting_started_macos.md)
 - [Linux](getting_started_linux.md)
 - [Install and update](updates.md)
 - [Workspace and projects](workspace.md)

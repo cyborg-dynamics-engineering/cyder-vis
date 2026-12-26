@@ -23,7 +23,11 @@ pub(super) struct Setup {
 impl Default for Setup {
     fn default() -> Self {
         Self {
-            driver: if cfg!(windows) { "gsusb" } else { "socketcan" },
+            driver: if cfg!(any(windows, target_os = "macos")) {
+                "gsusb"
+            } else {
+                "socketcan"
+            },
             bitrate: 1_000_000,
             open: false,
             create_virtual: false,
@@ -234,14 +238,14 @@ impl Setup {
             "Scanning…"
         } else if self.adapters.is_empty() {
             if serial {
-                "No COM ports found"
+                "No serial ports found"
             } else {
                 "No adapters found"
             }
         } else if prefs.selected(self.driver).is_some() {
             "Saved adapter unavailable. Choose an adapter…"
         } else if serial {
-            "Choose a COM port…"
+            "Choose a serial port…"
         } else {
             "Choose an adapter…"
         };
@@ -350,13 +354,16 @@ impl Setup {
         busy: bool,
     ) -> bool {
         ui.horizontal_wrapped(|ui| {
-            if cfg!(windows) {
+            if cfg!(any(windows, target_os = "macos")) {
                 ui.label("Driver");
                 let previous = self.driver;
                 ComboBox::from_id_salt("can-driver")
                     .selected_text(self.driver)
                     .show_ui(ui, |ui| {
-                        for driver in ["gsusb", "slcan", "pcan"] {
+                        for driver in ["gsusb", "slcan"]
+                            .into_iter()
+                            .chain(cfg!(windows).then_some("pcan"))
+                        {
                             ui.selectable_value(&mut self.driver, driver, driver);
                         }
                     });

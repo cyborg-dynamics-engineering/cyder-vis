@@ -16,6 +16,8 @@ The [example files and exercises](https://github.com/cyborg-dynamics-engineering
 
 ## Recording on Linux without a display
 
+On [macOS](getting_started_macos.md#record-from-terminal), the same recorder accepts a running canserver channel in place of the Linux SocketCAN interface. It opens a read-only connection.
+
 The recorder's `--project` option takes a `.cydervis` project. If you have a workspace, load it on the desktop, select the bus to record and [export a portable copy](workspace.md#sharing-a-bench-project) with its DBCs. Check the recording scope, output format, timing rules and triggers. **Follow filters** uses the DBC selection and applied Trace filter. The Receive filter only changes the desktop table.
 
 Copy the project and matching databases to the device. Configure and bring up the intended SocketCAN interface locally. Use a dedicated output directory. Run the following as the recording user.
@@ -34,7 +36,7 @@ Continuous recording uses the saved filters when **Follow filters** is selected.
 
 Use Ctrl+C, SIGTERM or `--duration-seconds 600` for a normal stop. Wait for finalization. A nonzero exit indicates an error. After an interruption, restart with the same command. The recorder reports and preserves unfinished `.writing` segments and incomplete incidents. Keep them separately for investigation. Use `.complete` segments with a final capture summary for analysis and check the recorded loss flags.
 
-For a local rehearsal, append `--simulate input.log` to feed an ordered candump log through a virtual interface matching `--interface`. No bus is opened. Add `--realtime` to pace the feed at the original timestamps. Simulation works on Windows and Linux.
+For a local rehearsal, append `--simulate input.log` to feed an ordered candump log through a virtual interface matching `--interface`. No bus is opened. Add `--realtime` to pace the feed at the original timestamps. Simulation works on Windows, macOS and Linux.
 
 ## Comparing firmware runs
 

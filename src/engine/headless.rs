@@ -5,6 +5,10 @@ mod storage;
 mod tests;
 use super::*;
 use crate::app::{RecordingProfile, recording_profile};
+#[cfg(target_os = "macos")]
+use crate::mac_can::MacBus as CaptureSocket;
+#[cfg(target_os = "linux")]
+use crate::socket_can::LinuxCan as CaptureSocket;
 use std::{
     ffi::OsString,
     sync::atomic::{AtomicBool, Ordering},
@@ -64,8 +68,16 @@ impl Options {
                 _ => return Err(usage.into()),
             }
         }
+        #[cfg(target_os = "macos")]
+        if o.simulate.is_none() && !crate::mac_can::valid_channel(&o.interface) {
+            return Err(
+                "Use a canserver channel of 1–40 ASCII letters, digits, underscores or hyphens."
+                    .into(),
+            );
+        }
+        let max_length = if cfg!(target_os = "macos") { 40 } else { 15 };
         if o.interface.is_empty()
-            || o.interface.len() > 15
+            || o.interface.len() > max_length
             || o.interface == "any"
             || o.project.as_os_str().is_empty()
             || (!o.check && o.out.as_os_str().is_empty())
@@ -296,8 +308,8 @@ impl Run {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
-    async fn live(&mut self, mut socket: crate::socket_can::LinuxCan) -> Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    async fn live(&mut self, mut socket: CaptureSocket) -> Result<()> {
         let start = Instant::now();
         let mut clock = Clock::default();
         loop {
@@ -338,7 +350,7 @@ pub fn record(args: Vec<OsString>) -> Result<()> {
     if options.check {
         return Ok(());
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         extern "C" fn stop(_: libc::c_int) {
             STOP.store(true, Ordering::Relaxed);
@@ -362,13 +374,17 @@ pub fn record(args: Vec<OsString>) -> Result<()> {
         let work = run.simulate(file);
         return run.finish(work);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         Builder::new_current_thread()
             .enable_all()
             .build()?
             .block_on(async {
-                let socket = crate::socket_can::LinuxCan::open(&options.interface)
+                #[cfg(target_os = "linux")]
+                let open = CaptureSocket::open(&options.interface);
+                #[cfg(target_os = "macos")]
+                let open = CaptureSocket::open_reader(&options.interface);
+                let socket = open
                     .await
                     .map_err(|e| format!("Cannot open {}: {e}", options.interface))?;
                 let epoch = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos() as u64;
@@ -377,9 +393,9 @@ pub fn record(args: Vec<OsString>) -> Result<()> {
                 run.finish(work)
             })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     Err(
-        "Live headless recording requires Linux SocketCAN. Use --simulate for local fixtures."
+        "Live headless recording requires Linux SocketCAN or macOS canserver. Use --simulate for local fixtures."
             .into(),
     )
 }
