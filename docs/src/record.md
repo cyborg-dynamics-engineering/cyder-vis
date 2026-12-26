@@ -7,12 +7,14 @@ the application finalizes the files. Wait for finalization before opening
 an MF4 file. **Raw + decoded** creates separate raw and decoded files with unique names.
 The controls show each path. CyderVis keeps existing recordings intact.
 
-Choose the scope before starting. The top bar shows the active scope next to **Stop recording**.
+Choose the scope before starting. The top bar shows the active scope next to **Stop recording**. [See the recording controls](tabs.md#recording-and-filters).
 
 - **Record all** is the default. A raw file includes every frame delivered by the receiver, including unknown IDs and any remote or error events the backend supplies. Neither the DBC selection nor the trace expression limits this capture.
 - **Follow filters** saves subsequent frames only when they pass both the live DBC selection and the applied trace expression. An empty expression excludes error frames. Apply a mask such as `0:0,#FFFFFFFF` to include delivered errors.
 
-Use **Pause view** on **Receive** to freeze the table, plots and trace. The recorder and bus monitor keep running. **Resume view** returns to the latest data. The bounded display history can discard older samples while the view is paused.
+Under **Follow filters**, ticking a [saved filter](receive.md#save-and-reuse-filters) in Trace changes what the recorder accepts immediately. Check the selection before starting. The Receive filter only hides rows in that table and has no effect on either scope.
+
+**Pause view** freezes the table, plots and trace. The recorder and bus monitor keep running. **Resume view** returns to the latest data. The bounded display history can discard older samples while the view is paused.
 
 Keep the companion `.capture.jsonl` file with the data files. It lists their names, interface, scope and final counts. For **Follow filters**, each selection entry includes the applied trace text, DBC selection, treatment of non-decoded frames, microseconds since capture began and the number of frames already delivered. The selection applies from the next frame. A null message list means all defined messages. An empty list selects none.
 
@@ -84,6 +86,8 @@ in bounded chunks directly to the recording folder, with periodic flushes during
 capture. Stop recording or close CyderVis normally to save the final chunk.
 
 ## Triggered recording
+
+[Capture a missing heartbeat on Linux](guided-examples.md#capture-a-missing-heartbeat) to practise setting a timeout, creating a gap in traffic and checking the resulting MF4.
 
 On **Trace**, select a recording folder and time origin. Connect, open **Triggered recording** and set the intervals, maximum history in frames, number of clips to keep and whether to rearm automatically. **Arm triggered recording** begins buffering all raw events on this connection, including frames hidden by either filter. This works independently of the continuous recorder and view pause. The time origin stays fixed for this run. **Restart on recording** uses the instant of arming.
 

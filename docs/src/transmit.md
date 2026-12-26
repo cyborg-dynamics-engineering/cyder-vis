@@ -5,11 +5,13 @@
 
 ## Transmitting frames
 
+To practise without a connection, [prepare two drafts of the same message](guided-examples.md#prepare-a-message-offline) and compare the bytes with a simulated frame.
+
 1. Open the **Transmit** tab.
 2. Press **+ Add new** to create a new message.
-3. Fill out the Cycle (ms), CAN ID (hex) and Data (hex) fields.
-4. For extended IDs, select the EXT checkbox.
-5. Connect to an interface, then click **Send** to begin transmitting.
+3. Enter **Cycle (ms)** from `0` to `9999`. Use `0` for a single send. A positive cycle repeats at the selected interval.
+4. Select **EXT** for an extended ID. Enter **CAN ID (hex)** and up to eight bytes of **Data (hex)**. For FD, use the [CAN FD panel](can-fd.md) instead.
+5. Connect to the intended interface. In [two-bus mode](interfaces.md#following-a-gateway-across-two-can-buses), select the bus for TX. Verify the row, then click **Send**.
 
 > **Sending behaviour**
 >

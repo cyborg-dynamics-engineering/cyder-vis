@@ -12,6 +12,8 @@
 <p align="center">
   <a href="#get-cydervis">Get CyderVis</a> ·
   <a href="#first-dashboard">First dashboard</a> ·
+  <a href="docs/src/tabs.md">Tabs and controls</a> ·
+  <a href="docs/src/guided-examples.md">Guided examples</a> ·
   <a href="docs/src/cydervis_user_guide.md">User guide</a> ·
   <a href="CHANGELOG.md">Release notes</a> ·
   <a href="https://github.com/cyborg-dynamics-engineering/cyder-vis/issues/new">Report an issue</a>
@@ -33,7 +35,7 @@
 2. Choose **Edit** on **Attitude & angular velocity**, set **Time span** to **5 seconds**, then choose **Done**. Only this chart changes. Pitch and roll share the upper scale. The three gyro signals share the lower one.
 3. Right-click **Receive → Split below** to keep the source frames in view. Use **Main menu → Save project as…** to keep your layout.
 
-[Follow the measurements into Trace](docs/src/index.md#open-your-first-dashboard), [try a virtual CAN bus](docs/src/index.md#try-the-dashboard-on-linux) or [rehearse a recording](examples/README.md#rehearse-a-recording). Opening an example project by itself restores the layout and leaves transmission disarmed. The samples come from **Try dashboard example**.
+[Follow a pitch peak into Trace](docs/src/guided-examples.md#measure-two-pitch-peaks), [try a virtual CAN bus](docs/src/index.md#try-the-dashboard-on-linux) or [rehearse a recording](examples/README.md#rehearse-a-recording). Opening an example project by itself restores the layout and leaves transmission disarmed. The samples come from **Try dashboard example**.
 
 ## Get CyderVis
 
@@ -48,7 +50,9 @@ The adjacent `.sig` files are detached signatures. Click the version number in C
 
 ## Features
 
-- **[Dashboards](docs/src/dashboard.md#dashboard)** — Arrange gauges, values, bars, indicators and charts on a grid. Overlay signals, stack axes and use the timeline to find a sample in **Trace**.
+- **[Dashboards](docs/src/dashboard.md#keep-two-layouts-for-one-bus)** — Create, duplicate and switch named layouts on the same bus. Overlay signals, stack axes and use the timeline to find a sample in **Trace**.
+- **[Saved filters](docs/src/guided-examples.md#filter-two-views-independently)** — Save and reorder labelled expressions. Choose separate combinations for Receive and Trace.
+- **[Workspaces](docs/src/workspace.md#choose-what-to-save)** — Carry both bus setups, dashboards, filters and linked DBCs in one file. [Try the offline two-bus example](docs/src/guided-examples.md#reopen-a-two-bus-workspace).
 - **[DBC tools](docs/src/databases.md#using-several-databases)** — Edit signal definitions, resolve conflicting IDs by bus and [test a raw bit field](docs/src/trace.md#investigating-a-raw-field) before saving it as a signal.
 - **[Two buses](docs/src/interfaces.md#following-a-gateway-across-two-can-buses)** — Follow traffic on both sides of a gateway, monitor [missing heartbeats](docs/src/timing.md#monitoring-message-timing) and record both channels in one MF4.
 - **[Recording](docs/src/record.md#recording-csv-or-mf4)** — Save raw frames or decoded values to CSV or MF4. Keep the seconds before and after a fault with [triggered recording](docs/src/record.md#triggered-recording).

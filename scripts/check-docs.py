@@ -85,13 +85,15 @@ def check():
             fragment = unquote(urlsplit(url).fragment)
             if fragment and dest in pages and fragment not in pages[dest].ids:
                 errors.add(f"Missing anchor in {location}")
-            if dest.suffix.lower() in (".png", ".jpg", ".svg"):
+            if dest.suffix.lower() in (".png", ".jpg", ".svg", ".gif"):
                 assets.add(dest)
     for path in assets:
         with path.open("rb") as stream:
             header = stream.read(64)
         if not header or header.startswith(b"version https://git-lfs.github.com"):
             errors.add(f"Missing image data in {path.relative_to(ROOT)}. Run git lfs pull.")
+        elif path.suffix.lower() == ".gif" and not header.startswith((b"GIF87a", b"GIF89a")):
+            errors.add(f"Invalid GIF header in {path.relative_to(ROOT)}")
     for image in (SOURCE / "images").iterdir():
         if image.is_file() and BOOK / "images" / image.name not in assets:
             errors.add(f"Unused manual image {image.name}")

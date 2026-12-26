@@ -4,9 +4,9 @@
 
 To practise offline, choose **Try dashboard example → Open**. The last row is frame 1,803 on the simulated bus. Its two floating-point values are 10° pitch and 20° roll.
 
-Select **Trace** to see the frame table. Expand **Recording & filters** to change recording options or filter the table. Select **Receive** for the latest values grouped by ID.
+Select **Trace** to see the frame table. Use the filter bar at the top to limit events. Expand **Recording & filters** at the bottom for [recording and triggers](record.md). Select [Receive](receive.md) for the latest values grouped by ID.
 
-Set **Capacity** on **Trace** to keep between 1 and 100,000 matching frames. The default is 8,192. The count and elapsed time cover the first through last retained timestamps. Only frames passing the DBC selection and applied trace filter take space. Changing either filter removes excluded rows. Widening a filter includes future matches and cannot restore discarded traffic.
+Set **Capacity** on **Trace** to keep between 1 and 100,000 matching frames. The default is 8,192. The count and elapsed time cover the first through last retained timestamps. Only frames passing the DBC selection and applied trace filter take space. Widening a live filter includes future matches and cannot restore discarded traffic. The built-in snapshot can rebuild Trace from its fixed samples when you clear the trace expression.
 
 **Follow** selects the newest arrival. Click a row or search to inspect a fixed event. **Pause view** freezes the visible history while acquisition and recording continue. **Resume view** returns to the latest traffic. Search by hex ID, consecutive payload bytes such as `0A FF`, or both. **Next** and **Previous** wrap within the retained history.
 
@@ -14,20 +14,28 @@ The table gives each event a number, timestamp in seconds and signed delta in mi
 
 **Bookmark** saves a reference to the selected event. Keep up to 64 in the **Bookmarks** menu. An expired reference explains that the row left the history. **Pin frame** holds a separate copy of one frame, which **Copy pin** can still copy after eviction.
 
-![The last simulated TiltAngles frame selected in Trace with its timestamp, changed bytes and two decoded values](images/trace.png)
+[![The last simulated TiltAngles frame selected in Trace with its timestamp, changed bytes and two decoded values](images/trace.png)](images/trace.png)
 
 ## Trace filters
 
-Use **Apply filter** on the Trace tab to select traffic with candump syntax. An
-empty field shows all data frames. Comma-separated rules use OR. Add `j` to use
-AND. Invalid input leaves the previous filter active. Filtering does not change
-the receive table or plots.
+To locate a frame without removing other events, [use Find and pin the result](guided-examples.md#compare-two-tiltangles-frames). To limit traffic, enter an expression at the top and choose **Apply filter**. **Clear** returns to all data frames. Invalid input leaves the previous filter active. The trace expression also limits recordings with **Follow filters**. The [Receive filter and saved selections](receive.md#save-and-reuse-filters) work independently.
 
-Examples: `123:7FF` selects ID 123 (including extended and remote frames).
-`123:C00007FF` selects only standard data frames with that ID.
-`00000123:DFFFFFFF` selects only extended ID 123; `400~700` excludes IDs matching
-that mask. `0~0,#FFFFFFFF` selects error frames only, when supplied by the CAN
-backend. An optional interface prefix such as `can0,123:7FF` is accepted.
+For an exact match, enter three hex digits for a standard ID (`000` to `7FF`) or eight for an extended ID (`00000000` to `1FFFFFFF`). Keep the leading zeros and omit `0x`. A bare ID can match both data and remote frames of that format.
+
+| Expression | What passes |
+| --- | --- |
+| `123` | Standard ID 123. |
+| `00000123` | Extended ID 123. |
+| `00080302 \| 00080102` | Either TiltAngles or GyroData in the example. |
+| `123:7FF` | Any frame matching the low 11 bits, including extended and remote frames. |
+| `123:C00007FF` | Standard data frames with ID 123. |
+| `00000123:DFFFFFFF` | Extended data frames with ID 123. |
+| `400~700` | Frames outside the masked range. |
+| `0~0,#FFFFFFFF` | Only error events delivered by the backend. |
+
+Use `|` for alternatives. For example, `can0,@brs,300:700 | can1,500:700` applies the bitrate-switching requirement only to the first branch. Within a branch, comma-separated ID rules use OR. Add `j` to require all of them. The combined expression allows up to 128 non-empty alternatives and 64 KiB of text.
+
+**Save filter** stores a labelled expression. **Saved filters** combines checked entries with `|`. [Try it with the simulated frames](guided-examples.md#filter-two-views-independently). If you move to another machine, check how [projects and workspaces handle interface names](workspace.md#choose-what-to-save).
 
 See the [candump manual](https://manpages.debian.org/testing/can-utils/candump.1.en.html)
 for ID, mask, inversion, error-mask and join semantics.

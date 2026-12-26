@@ -13,7 +13,7 @@ chmod +x cydervis-0.1.1-linux-x86_64
 
 Use **Try dashboard example → Open** for the [offline dashboard](index.md#open-your-first-dashboard). The dashboard, DBC editor and MF4 viewer work without a CAN interface. If a file chooser fails to appear, check the desktop portal and its backend for your desktop environment.
 
-![Disconnected Interface tab with offline tools and the dashboard example](images/cydervis_opened.png)
+[![Disconnected Interface tab with offline tools and the dashboard example](images/cydervis_opened.png)](images/cydervis_opened.png)
 
 ## Build and launch
 

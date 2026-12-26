@@ -2,6 +2,9 @@
 
 [Start here](index.md)
 
+- [Tabs and controls](tabs.md)
+- [Guided examples](guided-examples.md)
+
 # Set up
 
 - [Windows](getting_started_windows.md)
@@ -9,15 +12,15 @@
 - [Install and update](updates.md)
 - [Workspace and projects](workspace.md)
 
-# Inspect a bus
+# Workspace tabs
 
-- [Interfaces and two buses](interfaces.md)
-- [Decode and edit a DBC](databases.md)
+- [Interface and two buses](interfaces.md)
 - [Dashboard and charts](dashboard.md)
-- [Trace and raw fields](trace.md)
+- [Receive and display options](receive.md)
 - [Timing and bus health](timing.md)
 - [Transmit messages](transmit.md)
-- [CAN FD](can-fd.md)
+- [DBC files and decoding](databases.md)
+- [Trace and raw fields](trace.md)
 
 # Capture and analyse
 
@@ -27,6 +30,7 @@
 
 # Reference
 
+- [Classic CAN and CAN FD](can-fd.md)
 - [Troubleshooting and support](support.md)
 - [User guide by task](cydervis_user_guide.md)
 - [Manual credits](site-notices.md)

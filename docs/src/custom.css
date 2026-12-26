@@ -5,16 +5,31 @@
 .content main h3 { margin: 1.25em 0 .45em; }
 .content main li + li { margin-top: .4em; }
 .content main img { max-width: 100%; height: auto; border-radius: 6px; }
+.content main a[href^="images/"] img { cursor: zoom-in; }
+.content main details {
+    border: 1px solid var(--table-border-color);
+    border-radius: 6px;
+    margin: 1em 0;
+}
+.content main summary {
+    color: var(--links);
+    cursor: pointer;
+    font-weight: 600;
+    padding: .75em 1em;
+}
+.content main summary:hover { text-decoration: underline; }
+.content main details p { margin: 0 .75em .75em; }
+.content main details img { display: block; }
 .content main table { margin: 1em 0; }
 .content main td, .content main th { text-align: left; vertical-align: top; padding: .55em .75em; }
 .content main blockquote { border-inline-start: .25rem solid #27998c; margin: 1.5em 0; padding: .1em 1em; }
 .content main pre { overflow-x: auto; }
-.content main :target { scroll-margin-top: 4rem; }
 @media (max-width: 720px) {
     .content main table { display: block; overflow-x: auto; }
-    .content main td, .content main th { min-width: 8em; }
+    .content main td, .content main th { min-width: 7em; padding: .5em; }
 }
 @media print {
+    .content main details { display: none; }
     .content main img, .content main tr { break-inside: avoid; }
     .content main pre code { white-space: pre-wrap; }
 }

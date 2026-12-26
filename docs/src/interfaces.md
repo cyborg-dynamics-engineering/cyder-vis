@@ -6,7 +6,7 @@
 2. If your device is not running, choose **Add interface…**, select its adapter and bitrate, then click **Start** in the new window.
 3. Click **Connect** on its row to begin receiving frames. By default, use **Disconnect** before selecting another interface.
 
-If other devices are active on the bus, incoming CAN frames will begin streaming into CyderVis and appear in the viewing table.
+Open [Receive](receive.md) to see the latest payload for each ID, or [Trace](trace.md) to follow individual arrivals. On Linux you can [test both views with a virtual CAN pair](index.md#try-the-dashboard-on-linux).
 
 ## Interface controls
 
@@ -78,9 +78,19 @@ preferences. Opening the window refreshes discovery. External service starts
 and stops also refresh it while open. Busy adapters show their reason in a
 tooltip and become available again after the other interface releases them.
 
+## Use a workspace preset
+
+When a [loaded workspace](workspace.md#transfer-a-workspace) contains interface presets, **Workspace interfaces** appears beside the running count. Hover over a preset to see its driver and device. Select it to open **Add interface…** with the saved settings. A disabled entry means its driver is unavailable on this platform.
+
+If the requested adapter is missing, plug it in and choose **Refresh**. CyderVis waits for a match. To use a replacement, select it explicitly and verify its bitrate. Check the actual link settings for [CAN FD](can-fd.md). If the device is already running, use **Connect** on its row. Otherwise review the settings, choose **Start**, then **Connect**.
+
 ## Following a gateway across two CAN buses
 
+[![Two offline buses with Bus 1 selected, View both maps, Record both, Single bus and the disabled TX target control](images/two-buses.png)](images/two-buses.png)
+
 Choose **Interface → Enable two buses**. Select either bus button and connect a different adapter on each. You can assign both DBCs in a project first, or load each DBC while its slot is selected. Later DBC edits affect only the focused slot. The receive table, history, filters, timing, plots, triggers and recording controls follow that slot. Both receivers keep running. Hover a bus for health counters. To return to **Single bus**, stop any joint recording, disconnect the unwanted adapter and select the slot to keep. The other slot's session is discarded.
+
+The new bus starts with the same saved filter names and no checks. Each bus has its own **Receive** and **Trace** selections. [Export a workspace](workspace.md#choose-what-to-save) before leaving two-bus mode to keep both setups.
 
 **Record both…** creates one raw MF4 with stable channels 1 and 2, including frames hidden by filters. It can run alongside per-interface recordings. Disconnecting a device leaves the other receiver running. Reconnect the same adapter to resume its channel. Keep the adjacent `.trigger.json` for drop and reconnect markers. The first event after reconnect also carries a clock restart flag. Choose **Stop joint recording**, then **View both maps** and open the raw file. This uses the current DBC snapshots by numbered channel. Check the assignments against the capture before decoding. Use structured CSV to retain the interface, channel and ID format on every row.
 

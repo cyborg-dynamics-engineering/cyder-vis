@@ -43,7 +43,11 @@ For dependency or font changes, follow the [inventory instructions](ATTRIBUTION.
 
 ## Update the manual
 
-Edit [the manual sources](docs/src/) and add new pages to [SUMMARY.md](docs/src/SUMMARY.md). Keep root guides and linked headings in sync. Git LFS tracks PNG, JPG and SVG files. Capture current screenshots with simulated data. Check the result on wide and narrow screens with `mdbook serve docs`.
+Edit [the manual sources](docs/src/) and add new pages to [SUMMARY.md](docs/src/SUMMARY.md). When a tab or control changes, update [Tabs and controls](docs/src/tabs.md) and check the [guided examples](docs/src/guided-examples.md) against the app. Keep root guides and linked headings in sync.
+
+Git LFS tracks PNG, JPG, SVG and GIF files. Capture the current app with simulated data or the [virtual CAN pair](docs/src/index.md#try-the-dashboard-on-linux). Use a short GIF for gestures, put it in a collapsible section and include the steps in text. Check the result on wide and narrow screens with `mdbook serve docs`.
+
+When refreshing the [two-bus sample](docs/src/examples/two-bus.cyderworkspace), use a clean profile with no running CAN interfaces. Start with the built-in dashboard, duplicate it as **Pitch study** and give its upper chart a five-second span. Follow the [filter exercise](docs/src/guided-examples.md#filter-two-views-independently) through step 4, leaving the selections active. Enable two buses, leave Bus 1 on **Dashboard** and export with Bus 2 on **Timing**. Check that the export contains only the example DBC and no device identifiers or transmit drafts. [Reopen it](docs/src/guided-examples.md#reopen-a-two-bus-workspace) in a fresh profile before sharing.
 
 Use [mdBook 0.5.3](https://github.com/rust-lang/mdBook/releases/tag/v0.5.3) and Python 3.11 or later. Run these from the repository root.
 

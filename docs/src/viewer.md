@@ -31,7 +31,7 @@ The viewer supports up to 256 leaf channels per group, 65,536-byte records,
 128 MiB decompressed blocks and 16 million indexed records in unsorted files.
 Sorted recordings use direct access without a per-record index.
 
-Without a DBC, use **Apply filter** with candump syntax to select CAN frames.
+Without a DBC, use **Apply filter** with the [same ID and candump expressions as Trace](trace.md#trace-filters). For example, `00080302 | 00080102` selects either of two extended IDs. This filter belongs to the open file.
 With a DBC loaded, **Filter messages…** lists decoded message types present in
 the capture. Use the checkboxes, **Select all**, **Deselect all**, and
 **Non-Decoded Frames** to choose what to display. Stored signal groups are

@@ -4,7 +4,9 @@
 
 Open **Timing**. To see the latest payloads at the same time, [split the workspace](workspace.md#arrange-tabs) and keep **Receive** in the other pane. The count on the button includes timed-out and never-seen IDs even when the DBC selection hides them. Monitoring keeps running while the view is paused. Data frames on the connected interface are tracked separately by numeric ID and standard or extended format. Remote requests and error events cannot satisfy a heartbeat.
 
-Click an ID or enter a hexadecimal ID and set **EXT** for extended frames. Enter the expected period, timeout and startup grace in milliseconds, then click **Set**. For example, try a 10 ms period, 30 ms timeout and 100 ms grace. The supplied IMU DBC needs explicit expectations such as extended ID `80002` for GyroData. Use the actual device configuration to choose periods.
+Click an ID or enter a hexadecimal ID and set **EXT** for extended frames. Enter the expected period, timeout and startup grace in milliseconds, then click **Set**. For a device that sends every 10 ms, try a 10 ms period, 30 ms timeout and 100 ms grace. The supplied IMU DBC needs explicit expectations. For **GyroData**, use extended ID `00080102` and the period configured on the device.
+
+The built-in snapshot has no arriving frames, so its Timing controls are disabled. [Capture a missing heartbeat](guided-examples.md#capture-a-missing-heartbeat) on a virtual Linux bus to see **Missing**, **Timeout** and **Recovery** in action.
 
 - **Use DBC** restores the message's positive `GenMsgCycleTime` period. The default timeout and grace are three periods. Without a cycle attribute the message is event-driven. **Event-driven** disables deadline checks explicitly.
 - **Waiting** applies until the first arrival or the end of the grace period. **Never seen** means the grace expired. After an arrival the status changes to **Late** after one period and **Missing** at the timeout. The receive table replaces stale rates with the status. Open **Events** to review the latest 256 timeout and recovery transitions in application time.

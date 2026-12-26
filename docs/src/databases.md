@@ -2,10 +2,7 @@
 
 ## Adjust display options
 
-Choose **Display** or right-click any heading in the receive table to change **CAN ID**
-(hexadecimal or decimal), **Data** (hexadecimal or decimal), or
-**Time** (frequency in Hz or period in ms). The menu marks the current
-selection and changes apply immediately. Right-click a row to clear its ID or use **Clear all** to reset the table.
+Use [Receive → Display](receive.md#change-the-display) for ID and byte formats, frequency and period. Use **DBC → Filter…** to choose which messages to decode and display. [Save a watchlist](guided-examples.md#save-a-watchlist) to switch between selections.
 
 ## Load a `.dbc` file to decode frames
 

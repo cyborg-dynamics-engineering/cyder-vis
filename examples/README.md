@@ -2,6 +2,8 @@
 
 All traffic here is synthetic. For a self-contained tour, choose **Try dashboard example → Open** in the desktop app, or run `cydervis --demo`. You should see 10° pitch and 20° roll. Switch to **Trace** for the frames behind the charts.
 
+Follow the [guided examples](../docs/src/guided-examples.md) to match a gauge to a frame, measure the time between pitch peaks and prepare a message offline. The [tab guide](../docs/src/tabs.md) shows the controls in each view.
+
 ## Files
 
 Keep the dashboard project in the same directory as [imu.dbc](imu.dbc). Opening a project leaves transmission disarmed and does not start an interface.
@@ -11,6 +13,7 @@ Keep the dashboard project in the same directory as [imu.dbc](imu.dbc). Opening 
 | [imu-dashboard.cydervis](imu-dashboard.cydervis) | Open the editable layout in **Dashboard**. The project alone has no measurements. Use the built-in example to see a populated snapshot, or feed the [virtual bus exercise](../docs/src/index.md#try-the-dashboard-on-linux). |
 | [imu.dbc](imu.dbc) | Decode the log below in the MF4 viewer or inspect the message and signal definitions in the DBC editor. |
 | [imu-simulator.log](imu-simulator.log) | Open with **MF4 viewer → Open log…**. The 15 events include product identification and configuration traffic. |
+| [two-bus.cyderworkspace](../docs/src/examples/two-bus.cyderworkspace) | Choose **Load workspace…** and [check both offline bus setups](../docs/src/guided-examples.md#reopen-a-two-bus-workspace). The workspace includes the DBC, two dashboard layouts and labelled filters. |
 
 ## Rehearse a recording
 

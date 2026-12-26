@@ -8,6 +8,7 @@ Run these commands from a terminal with CyderVis on your path, or substitute the
 | --- | --- |
 | `cydervis --demo` | Open a [simulated motion snapshot](index.md#open-your-first-dashboard) in the desktop app. |
 | `cydervis bench.cydervis` | Open a saved project offline. |
+| `cydervis bench.cyderworkspace` | Load a [workspace](workspace.md#transfer-a-workspace) with embedded DBCs and interface settings. Both buses stay disconnected. |
 | `cydervis --version` | Print the release version. |
 | `cydervis --help`, `cydervis record --help`, `cydervis compare --help` | Show usage for the selected command. |
 
@@ -15,7 +16,9 @@ The [example files and exercises](https://github.com/cyborg-dynamics-engineering
 
 ## Recording on Linux without a display
 
-Save a project on the desktop with the recording scope, output format, DBC references, timing rules and optional triggers. Copy the project and matching databases to the device. Configure and bring up the intended SocketCAN interface locally. Use a dedicated output directory. Run the following as the recording user.
+The recorder's `--project` option takes a `.cydervis` project. If you have a workspace, load it on the desktop, select the bus to record and [export a portable copy](workspace.md#sharing-a-bench-project) with its DBCs. Check the recording scope, output format, timing rules and triggers. **Follow filters** uses the DBC selection and applied Trace filter. The Receive filter only changes the desktop table.
+
+Copy the project and matching databases to the device. Configure and bring up the intended SocketCAN interface locally. Use a dedicated output directory. Run the following as the recording user.
 
 ```sh
 cydervis record --interface can0 --project bench.cydervis --triggers --check
