@@ -278,6 +278,8 @@ pub struct Engine {
     pub dbc_path: Option<PathBuf>,
     pub rows: Vec<Sample>,
     pub history: history::Rows,
+    pub preview: history::Rows,
+    pub receive_filter: Option<TraceFilter>,
     pub history_limit: usize,
     pub last_rx: Option<u64>,
     pub trace_filter: TraceFilter,
@@ -332,6 +334,8 @@ impl Engine {
             dbc_path: None,
             rows: Vec::new(),
             history: VecDeque::new(),
+            preview: Default::default(),
+            receive_filter: None,
             history_limit: history::DEFAULT_LIMIT,
             last_rx: None,
             trace_filter: TraceFilter::default(),
@@ -622,6 +626,7 @@ impl Engine {
         state.pending.clear();
         state.received = 0;
         self.history.clear();
+        self.preview.clear();
         self.received = 0;
         self.plot_frames.clear();
     }
@@ -760,7 +765,16 @@ impl Engine {
         self.rows.retain(|s| dbc_filter.matches(&s.frame));
         history.retain(|f| dbc_filter.matches(f));
         self.history.retain(|f| dbc_filter.matches(f));
-        if !self.display_paused {
+        if !self.preview.is_empty() {
+            self.history = self
+                .preview
+                .iter()
+                .filter(|e| dbc_filter.matches(e) && self.trace_filter.matches(e, &e.bus))
+                .cloned()
+                .collect();
+            self.history
+                .drain(..self.history.len().saturating_sub(self.history_limit));
+        } else if !self.display_paused {
             history.sync(&mut self.history);
         }
         state.pending.clear();
@@ -782,7 +796,17 @@ impl Engine {
         let mut state = self.capture.lock().unwrap();
         state.trace_filter = filter.clone();
         state.history.retain(|e| filter.matches(e, &e.bus));
+        if !self.preview.is_empty() {
+            self.history = self
+                .preview
+                .iter()
+                .filter(|e| state.dbc_filter.matches(e))
+                .cloned()
+                .collect();
+        }
         self.history.retain(|e| filter.matches(e, &e.bus));
+        self.history
+            .drain(..self.history.len().saturating_sub(self.history_limit));
         state.trace_expression = text.to_owned();
         state.selection_changed();
         self.trace_filter = filter;

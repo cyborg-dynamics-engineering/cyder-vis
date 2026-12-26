@@ -17,9 +17,9 @@ pub(super) enum Tab {
 
 const TABS: [Tab; 7] = [
     Tab::Interface,
+    Tab::Dashboard,
     Tab::Receive,
     Tab::Timing,
-    Tab::Dashboard,
     Tab::Transmit,
     Tab::Dbc,
     Tab::Trace,
@@ -376,7 +376,11 @@ impl App {
                 }
                 self.interfaces.ui(ui, &mut self.engine);
             }
-            Tab::Receive => self.live.table(ui, &mut self.engine),
+            Tab::Receive => {
+                self.trace
+                    .filter_bar(ui, &mut self.engine, filters::Target::Receive);
+                self.live.table(ui, &mut self.engine);
+            }
             Tab::Timing => self.live.timing(ui, &mut self.engine),
             Tab::Dashboard => {
                 self.live.dashboard(ui, &mut self.engine);
@@ -392,7 +396,9 @@ impl App {
     }
 
     fn trace_pane(&mut self, ui: &mut Ui) {
-        let rect = ui.max_rect();
+        self.trace
+            .filter_bar(ui, &mut self.engine, filters::Target::Trace);
+        let rect = ui.available_rect_before_wrap();
         let mut table = rect;
         let mut open = self.trace.settings_open.unwrap_or(rect.height() >= 415.);
         let height = if open {

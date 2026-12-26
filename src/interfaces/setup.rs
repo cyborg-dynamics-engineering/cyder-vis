@@ -17,6 +17,7 @@ pub(super) struct Setup {
     nickname: String,
     refresh_pending: bool,
     reuse_after_stop: bool,
+    pub(super) requested: Option<(String, String)>,
 }
 
 impl Default for Setup {
@@ -33,6 +34,7 @@ impl Default for Setup {
             nickname: String::new(),
             refresh_pending: false,
             reuse_after_stop: false,
+            requested: None,
         }
     }
 }
@@ -93,9 +95,14 @@ impl Setup {
             .filter(|id| !id.is_empty())
             .or_else(|| preferences.selected(self.driver));
         self.adapters = adapters;
+        let requested = &self.requested;
         let mut candidates = self.adapters.iter().enumerate().filter(|(index, adapter)| {
             !self.is_running(*index, services)
-                && saved.map_or(adapter.available, |id| id == adapter.identity)
+                && match requested {
+                    Some((identity, device)) if identity.is_empty() => adapter.selector == *device,
+                    Some((identity, _)) => adapter.identity == *identity,
+                    None => saved.map_or(adapter.available, |id| id == adapter.identity),
+                }
         });
         let first = candidates.next().map(|(index, _)| index);
         // Never substitute another adapter for a missing persistent identity.
@@ -142,6 +149,7 @@ impl Setup {
         let adapter = &mut self.adapters[index];
         adapter.available = true;
         adapter.reason.clear();
+        self.requested = None;
         self.selected = Some(index);
         self.update_nickname(preferences);
         // The child has already exited. Avoid re-probing its just-released
@@ -291,6 +299,7 @@ impl Setup {
             }
         });
         if selection != self.selected {
+            self.requested = None;
             self.selected = selection;
             self.update_nickname(prefs);
             self.status.clear();
@@ -352,6 +361,7 @@ impl Setup {
                         }
                     });
                 if previous != self.driver {
+                    self.requested = None;
                     self.adapters.clear();
                     self.selected = None;
                     self.nickname.clear();
@@ -432,6 +442,22 @@ mod tests {
             state: state.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn workspace_waits_for_the_requested_adapter_across_rescans() {
+        let mut setup = Setup {
+            driver: "gsusb",
+            requested: Some(("gsusb:SERIAL/0".into(), "SERIAL/0".into())),
+            ..Default::default()
+        };
+        let prefs = Preferences::default();
+        for _ in 0..2 {
+            setup.accept(vec![adapter("OTHER/0", &[])], &[], &prefs);
+            assert!(setup.adapter().is_none());
+        }
+        setup.accept(vec![adapter("SERIAL/0", &[])], &[], &prefs);
+        assert_eq!(setup.adapter().unwrap().selector, "SERIAL/0");
     }
 
     #[test]

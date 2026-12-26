@@ -74,6 +74,9 @@ impl App {
             });
         ui.add_space(5.);
         ui.horizontal_wrapped(|ui| {
+            if ui.button("Load workspace…").clicked() {
+                self.choose_workspace();
+            }
             if ui.button("Open project…").clicked() {
                 self.choose_project();
             }

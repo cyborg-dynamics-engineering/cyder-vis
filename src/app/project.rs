@@ -12,6 +12,7 @@ use std::{
 
 const VERSION: u32 = 1;
 const MAX_SIZE: u64 = 4 * 1024 * 1024;
+mod bundle;
 #[cfg(test)]
 mod tests;
 
@@ -57,6 +58,8 @@ struct Project {
     watches: BTreeMap<String, Selection>,
     selection: Selection,
     trace: String,
+    #[serde(default)]
+    filters: Option<filters::Library>,
     capacity: usize,
     layout: Layout,
     tab: Tab,
@@ -142,8 +145,16 @@ fn read_settings(path: &Path, record_only: bool) -> Result<Project, String> {
     if data.len() as u64 > MAX_SIZE {
         return Err("The project exceeds 4 MiB.".into());
     }
-    let mut value: serde_json::Value =
+    let value: serde_json::Value =
         serde_json::from_slice(&data).map_err(|e| format!("Malformed project: {e}"))?;
+    parse_settings(value, path, record_only)
+}
+
+fn parse_settings(
+    mut value: serde_json::Value,
+    path: &Path,
+    record_only: bool,
+) -> Result<Project, String> {
     if value.get("version").and_then(|v| v.as_u64()) != Some(u64::from(VERSION)) {
         return Err("Unsupported project version. Open a CyderVis version 1 project.".into());
     }
@@ -155,6 +166,9 @@ fn read_settings(path: &Path, record_only: bool) -> Result<Project, String> {
         serde_json::from_value(value).map_err(|e| format!("Invalid project settings: {e}"))?;
     if !record_only {
         workspace::validate(p.tab, p.split.as_ref())?;
+    }
+    if let Some(filters) = &p.filters {
+        filters.validate(&p.trace)?;
     }
     p.triggers.validate_bounds()?;
     crate::trace_filter::TraceFilter::parse(&p.trace)?;
@@ -187,12 +201,65 @@ fn read_settings(path: &Path, record_only: bool) -> Result<Project, String> {
     Ok(p)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Destination {
+    Linked,
+    Portable,
+    Workspace,
+}
+
+struct BusRef<'a> {
+    engine: &'a Engine,
+    live: &'a Live,
+    trace: &'a Trace,
+    tx: &'a Transmit,
+    tab: Tab,
+    project: &'a State,
+}
+
 impl App {
     fn snapshot(&self, ctx: &Context, base: &Path, portable: bool) -> Result<Project, String> {
-        let map = &self.engine.databases;
+        self.snapshot_for(
+            ctx,
+            base,
+            if portable {
+                Destination::Portable
+            } else {
+                Destination::Linked
+            },
+            None,
+        )
+    }
+
+    fn snapshot_for(
+        &self,
+        ctx: &Context,
+        base: &Path,
+        destination: Destination,
+        peer: Option<&dual::Other>,
+    ) -> Result<Project, String> {
+        let bus = match peer {
+            Some(b) => BusRef {
+                engine: &b.engine,
+                live: &b.live,
+                trace: &b.trace,
+                tx: &b.tx,
+                tab: b.tab,
+                project: &b.project,
+            },
+            None => BusRef {
+                engine: &self.engine,
+                live: &self.live,
+                trace: &self.trace,
+                tx: &self.tx,
+                tab: self.tab,
+                project: &self.project,
+            },
+        };
+        let map = &bus.engine.databases;
         let mut links = Vec::new();
         for (i, ((bus, path), parser)) in map.draft.files.iter().zip(&map.files).enumerate() {
-            let mut name = if portable {
+            let mut name = if destination != Destination::Linked {
                 path.file_name()
                     .and_then(|f| f.to_str())
                     .ok_or("Invalid DBC file name.")?
@@ -200,7 +267,7 @@ impl App {
             } else {
                 relative(base, path)?
             };
-            if portable && map.files.len() > 1 {
+            if destination == Destination::Portable && map.files.len() > 1 {
                 name = format!("{}-{name}", i + 1);
             }
             links.push(Reference {
@@ -214,13 +281,17 @@ impl App {
         let size = ctx
             .input(|i| i.viewport().inner_rect.map(|r| r.size()))
             .unwrap_or_else(|| ctx.screen_rect().size());
-        // Interface prefixes are local. Keep the candump rules for whichever
-        // interface the user explicitly connects in the destination project.
-        let mut trace = self.trace.applied.clone();
-        let (prefix, rest) = trace.split_once(',').unwrap_or((&trace, ""));
-        if !prefix.contains([':', '~', '#']) && !matches!(prefix.trim(), "j" | "J" | "any") {
-            trace = rest.to_owned();
-        }
+        // Workspaces carry interface presets, while a project follows the
+        // adapter explicitly selected on the destination machine.
+        let (trace, library) = if destination == Destination::Workspace {
+            (bus.trace.applied.clone(), bus.trace.filters.library.clone())
+        } else {
+            (
+                filters::portable(&bus.trace.applied),
+                bus.trace.filters.library.portable(),
+            )
+        };
+
         Ok(Project {
             version: VERSION,
             dbc: links.next(),
@@ -232,22 +303,23 @@ impl App {
                 .iter()
                 .map(|(&key, &choice)| (key, choice))
                 .collect(),
-            watches: self.project.watches.clone(),
-            selection: self.engine.selection(),
+            watches: bus.project.watches.clone(),
+            selection: bus.engine.selection(),
             trace,
-            capacity: self.engine.history_limit,
-            layout: self.live.layout(),
-            tab: self.tab,
-            split: self.project.split.clone(),
+            filters: Some(library),
+            capacity: bus.engine.history_limit,
+            layout: bus.live.layout(),
+            tab: bus.tab,
+            split: bus.project.split.clone(),
             window: [size.x.clamp(760., 32768.), size.y.clamp(560., 32768.)],
-            panel: self.project.panel.max(170.),
-            scope: self.engine.recording_scope,
-            epoch: self.engine.timeline.epoch,
-            mode: self.trace.mode,
-            mf4: self.trace.mf4,
-            expectations: self.engine.expectations(),
-            triggers: self.trace.triggers.clone(),
-            templates: self.tx.templates(),
+            panel: bus.project.panel.max(170.),
+            scope: bus.engine.recording_scope,
+            epoch: bus.engine.timeline.epoch,
+            mode: bus.trace.mode,
+            mf4: bus.trace.mf4,
+            expectations: bus.engine.expectations(),
+            triggers: bus.trace.triggers.clone(),
+            templates: bus.tx.templates(),
         })
     }
 
@@ -337,6 +409,18 @@ impl App {
             return Err("Finish filtering and disconnect before opening a project.".into());
         }
         let p = read_project(&path)?;
+        let window = p.window;
+        let ready = self.prepare_project(p, path, relink)?;
+        self.install_project(ctx, ready, window);
+        Ok(())
+    }
+
+    fn prepare_project(
+        &self,
+        p: Project,
+        path: PathBuf,
+        relink: Option<PathBuf>,
+    ) -> Result<dual::Other, String> {
         let mut engine = Engine::new().map_err(|e| e.to_string())?;
         let mut warning = None;
         let mut mapping = super::databases::Editor::default();
@@ -390,7 +474,6 @@ impl App {
             }
             engine.select_messages(p.selection)?;
         }
-        engine.filter_trace(&p.trace)?;
         engine.resize_history(p.capacity);
         engine.set_epoch(p.epoch);
         engine.recording_scope = p.scope;
@@ -399,6 +482,12 @@ impl App {
         trace.directory.clone_from(&self.trace.directory);
         trace.filter.clone_from(&p.trace);
         trace.applied = p.trace;
+        if let Some(library) = p.filters {
+            trace.restore_filters(&mut engine, library)?;
+        } else {
+            engine.filter_trace(&trace.applied)?;
+            trace.inherit_filters(&self.trace);
+        }
         trace.triggers = p.triggers;
         if changed {
             trace.triggers.level = None;
@@ -407,14 +496,7 @@ impl App {
         trace.mf4 = p.mf4;
         let live = Live::restore(&mut engine, p.layout, changed)?;
         let tx = Transmit::restore(&mut engine, p.templates, changed)?;
-        self.engine.replace_offline(engine);
-        self.mapping = mapping;
-        self.tx = tx;
-        self.trace = trace;
-        self.live = live;
-        self.tab = p.tab;
-        self.dragging_tab = None;
-        self.project = State {
+        let project = State {
             path: Some(path),
             split: p.split,
             panel: p.panel,
@@ -422,14 +504,34 @@ impl App {
             warning,
             ..Default::default()
         };
-        if changed {
+        Ok(dual::Other {
+            engine,
+            live,
+            tx,
+            trace,
+            mapping,
+            project,
+            tab: p.tab,
+        })
+    }
+
+    fn install_project(&mut self, ctx: &Context, ready: dual::Other, window: [f32; 2]) {
+        self.engine.replace_offline(ready.engine);
+        self.mapping = ready.mapping;
+        self.tx = ready.tx;
+        self.trace = ready.trace;
+        self.live = ready.live;
+        self.tab = ready.tab;
+        self.project = ready.project;
+        self.dragging_tab = None;
+        self.probe = Default::default();
+        if self.project.warning.is_some() {
             self.activate(Tab::Dbc);
         }
         ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(
-            p.window[0].max(760.),
-            p.window[1].max(560.),
+            window[0].max(760.),
+            window[1].max(560.),
         )));
-        Ok(())
     }
 
     pub(super) fn load_document(
@@ -440,6 +542,8 @@ impl App {
     ) {
         let result = match document {
             Document::Project(path) => self.open_project(ctx, path, relink),
+            Document::Workspace(path) => crate::local_data::directory()
+                .and_then(|root| self.load_workspace(ctx, &path, &root)),
             Document::Example => {
                 crate::local_data::directory().and_then(|root| self.open_example(ctx, &root))
             }
@@ -473,6 +577,8 @@ impl App {
         if self.example_button(ui) {
             ui.close();
         }
+        self.workspace_menu(ui);
+        ui.separator();
         if ui.button("Open project…").clicked() {
             ui.close();
             self.choose_project();
@@ -524,12 +630,17 @@ impl App {
         });
     }
     pub(super) fn project_dialog(&mut self, ctx: &Context) {
-        if self.project.pending.is_some()
-            && let Some(open) = self.project.confirmation.show(
-                ctx, "open-project", "Open project",
-                "Replace the offline view, dashboard and transmit drafts? The project opens disconnected with all sends disarmed.",
-                "Cancel", "Open",
-            )
+        let title = match &self.project.pending {
+            Some((Document::Workspace(_), _)) => "Load workspace",
+            Some(_) => "Open project",
+            None => return,
+        };
+        let warning = "Replace the offline layout, dashboards, filters and transmit drafts? \
+                       Interfaces stay disconnected and sends remain disarmed.";
+        if let Some(open) =
+            self.project
+                .confirmation
+                .show(ctx, "open-project", title, warning, "Cancel", "Open")
         {
             let (document, relink) = self.project.pending.take().unwrap();
             if open {

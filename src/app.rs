@@ -2,6 +2,7 @@ mod about;
 mod databases;
 mod dual;
 mod example;
+mod filters;
 mod install;
 #[cfg(target_os = "linux")]
 mod linux_icon;
@@ -40,6 +41,7 @@ const BAR: Color32 = Color32::from_rgb(27, 35, 46);
 
 pub enum Document {
     Project(PathBuf),
+    Workspace(PathBuf),
     Example,
 }
 
@@ -81,6 +83,9 @@ fn launch(document: Option<Document>) -> eframe::Result {
                 },
                 ..App::new(&cc.egui_ctx)?
             };
+            if let Err(e) = app.trace.local_filters() {
+                app.engine.error(e);
+            }
             if let Some(document) = document {
                 app.load_document(&cc.egui_ctx, document, None);
             }
@@ -367,6 +372,12 @@ impl App {
     }
 
     fn dialogs(&mut self, ctx: &Context) {
+        if self.trace.filter_window(ctx, &mut self.engine)
+            && let Some(peer) = &mut self.other
+            && let Err(e) = peer.trace.sync_local_filters(&mut peer.engine, &self.trace)
+        {
+            self.engine.error(e);
+        }
         self.project_dialog(ctx);
         self.about.show(ctx);
         if self.updates.is_open()
@@ -497,6 +508,7 @@ struct Trace {
     mode: i32,
     mf4: bool,
     files: Vec<PathBuf>,
+    filters: filters::Controls,
     filter: String,
     applied: String,
     table: trace::Table,
@@ -511,6 +523,7 @@ impl Trace {
             mode: 0,
             mf4: true,
             files: Vec::new(),
+            filters: Default::default(),
             filter: String::new(),
             applied: String::new(),
             table: trace::Table::new(),
@@ -559,30 +572,7 @@ impl Trace {
                         );
                     }
                 });
-                ui.horizontal(|ui| {
-                    let field = ui.add(
-                        TextEdit::singleline(&mut self.filter)
-                            .hint_text("candump filter, e.g. 123:7FF,400:700")
-                            .desired_width(310.),
-                    );
-                    if ui.button("Apply filter").clicked()
-                        || field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                    {
-                        match engine.filter_trace(&self.filter) {
-                            Ok(()) => {
-                                self.applied = self.filter.clone();
-                            }
-                            Err(e) => engine.error(e),
-                        }
-                    }
-                    ui.weak(if self.filter != self.applied {
-                        "Unapplied changes"
-                    } else if self.applied.is_empty() {
-                        "All data frames"
-                    } else {
-                        "Filter applied"
-                    });
-                });
+
                 ui.horizontal(|ui| {
                     ui.add_enabled_ui(!engine.recording && !engine.incident.armed, |ui| {
                         ui.add(

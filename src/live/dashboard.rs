@@ -1,5 +1,7 @@
 //! Dashboard widgets share a single decoded history per CAN signal.
 mod canvas;
+mod drawer;
+pub(super) use drawer::Deck;
 mod chart;
 mod editor;
 
@@ -138,14 +140,21 @@ impl Widget {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sheet {
+    #[serde(default = "first_name")]
+    name: String,
     grid: u32,
     snap: bool,
     widgets: Vec<Widget>,
 }
 
+fn first_name() -> String {
+    "Dashboard 1".into()
+}
+
 impl Default for Sheet {
     fn default() -> Self {
         Self {
+            name: first_name(),
             grid: 16,
             snap: true,
             widgets: vec![],
@@ -155,7 +164,10 @@ impl Default for Sheet {
 
 impl Sheet {
     pub(super) fn validate(&self) -> Result<(), String> {
-        if !(8..=64).contains(&self.grid)
+        if self.name.trim().is_empty()
+            || self.name.chars().count() > 64
+            || self.name.chars().any(char::is_control)
+            || !(8..=64).contains(&self.grid)
             || self.widgets.len() > LIMIT
             || self.widgets.iter().flat_map(Widget::lines).count() > LIMIT
         {
@@ -367,20 +379,58 @@ fn signal(engine: &Engine, (id, name): &Source) -> Result<Signal, String> {
 
 impl Live {
     pub(super) fn sync_series(&mut self, engine: &mut Engine) -> Result<(), String> {
-        let lines = || self.board.sheet.widgets.iter().flat_map(Widget::lines);
-        self.series.retain(|s| lines().any(|line| s.matches(line)));
-        for line in lines() {
-            if self.series.iter().any(|s| s.matches(line)) {
-                continue;
+        // Retain one history per source across all sheets. Only sources on
+        // the current sheet contribute a colour to Receive and Timeline.
+        use std::collections::HashMap;
+        let mut sources = HashMap::new();
+        let lines = || {
+            self.boards.items.iter().enumerate().flat_map(|(i, board)| {
+                board
+                    .sheet
+                    .widgets
+                    .iter()
+                    .flat_map(Widget::lines)
+                    .map(move |line| (i, line))
+            })
+        };
+        for (i, line) in lines() {
+            let color = sources
+                .entry(line.source.0)
+                .or_insert_with(HashMap::new)
+                .entry(line.source.1.as_str())
+                .or_insert(None);
+            if i == self.boards.active && color.is_none() {
+                *color = Some(rgb(line.color));
             }
+        }
+        self.series.retain_mut(|s| {
+            if let Some(color) = sources
+                .get_mut(&s.id)
+                .and_then(|by_name| by_name.remove(s.name.as_str()))
+            {
+                s.active_color = color;
+                true
+            } else {
+                false
+            }
+        });
+        // Keep first-appearance order for newly added timeline lanes.
+        for (_, line) in lines() {
             let src = &line.source;
+            let Some(active_color) = sources
+                .get_mut(&src.0)
+                .and_then(|by_name| by_name.remove(src.1.as_str()))
+            else {
+                continue;
+            };
+
             let info = signal(engine, src)?;
             let mut series = Series {
                 id: src.0,
                 name: src.1.clone(),
                 signal: info.index,
                 unit: info.unit,
-                color: rgb(line.color),
+                active_color,
                 points: Default::default(),
                 latest: None,
             };
@@ -399,11 +449,7 @@ impl Live {
             }
             self.series.push(series);
         }
-        for s in &mut self.series {
-            if let Some(line) = lines().find(|line| s.matches(line)) {
-                s.color = rgb(line.color);
-            }
-        }
+
         engine.set_plotted(self.series.iter().map(|s| s.id).collect());
         Ok(())
     }
@@ -411,22 +457,24 @@ impl Live {
     pub(super) fn add_chart(&mut self, engine: &Engine, id: Id, name: &str) -> Result<(), String> {
         let src = (id, name.to_owned());
         let info = signal(engine, &src)?;
-        let i = self
-            .board
-            .add(Kind::Chart, Some(src), info.range, name.to_owned())?;
+        let i =
+            self.boards
+                .current_mut()
+                .add(Kind::Chart, Some(src), info.range, name.to_owned())?;
         if self.view.span > 0 {
-            self.board.sheet.widgets[i].span_us = self.view.span.clamp(10_000, 30_000_000);
+            self.boards.current_mut().sheet.widgets[i].span_us =
+                self.view.span.clamp(10_000, 30_000_000);
         }
         Ok(())
     }
 
     pub(super) fn toggle(&mut self, engine: &mut Engine, id: Id, name: String) {
-        let result = if let Some(i) = self.board.sheet.widgets.iter().position(|w| {
+        let result = if let Some(i) = self.boards.current().sheet.widgets.iter().position(|w| {
             w.kind == Kind::Chart
                 && w.lines().count() == 1
                 && w.lines().any(|l| l.source.0 == id && l.source.1 == name)
         }) {
-            self.board.remove(i);
+            self.boards.current_mut().remove(i);
             self.sync_series(engine)
         } else {
             self.add_chart(engine, id, &name)
@@ -438,9 +486,11 @@ impl Live {
     }
 
     pub fn dashboard(&mut self, ui: &mut Ui, engine: &mut Engine) {
-        let board = &mut self.board;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.;
+            self.boards.menu_button(ui);
+            ui.separator();
+            let board = self.boards.current_mut();
             ui.selectable_value(&mut board.timeline, false, "Sheet");
             ui.selectable_value(&mut board.timeline, true, "Timeline");
             ui.separator();
@@ -509,12 +559,15 @@ impl Live {
             {
                 ui.label(format!("Cursor {:.6} s (app)", t as f64 / 1e6));
             }
-            if !board.timeline && ui.available_width() > 288. {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.weak("Drag a header to move · Drag a corner to resize");
-                });
-            }
         });
+        if self.boards.drawer(ui) {
+            self.source = None;
+            self.view = Default::default();
+            if let Err(e) = self.sync_series(engine) {
+                engine.error(e);
+            }
+        }
+        let board = self.boards.current_mut();
         if board.timeline {
             self.timeline(ui);
             return;

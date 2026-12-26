@@ -100,6 +100,7 @@ impl App {
             }
         }
         history.sync(&mut self.engine.history);
+        self.engine.preview.clone_from(&self.engine.history);
         self.live.update(&mut self.engine);
         Ok(())
     }

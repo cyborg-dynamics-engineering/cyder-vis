@@ -2,6 +2,8 @@
 //! of the connections used for recording, receive and transmit.
 mod preferences;
 mod setup;
+mod workspace;
+pub(crate) use workspace::Configuration;
 
 use crate::{
     engine::Engine,
@@ -42,6 +44,7 @@ impl Interfaces {
         let panel = self.state.lock();
         panel.status.is_empty()
             && panel.starting.is_none()
+            && panel.presets.is_empty()
             && !panel.manager.busy()
             && panel
                 .services
@@ -92,6 +95,7 @@ struct Panel {
     registry: InterfaceRegistry,
     manager: InterfaceManager,
     setup: Setup,
+    presets: Vec<workspace::Preset>,
     preferences: Preferences,
     services: Vec<RunningInterface>,
     stopped: HashSet<String>,
@@ -289,6 +293,7 @@ impl Panel {
         ui.horizontal(|ui| {
             ui.strong("CAN interfaces");
             ui.weak(format!("{active} running"));
+            self.preset_menu(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Add interface…").clicked() {
                     self.add(ui.ctx());

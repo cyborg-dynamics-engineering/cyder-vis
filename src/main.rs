@@ -5,7 +5,7 @@ use std::{ffi::OsStr, path::Path};
 
 const HELP: &str = "CyderVis — CAN dashboards, diagnostics and recording
 
-Usage: cydervis [PROJECT.cydervis | --demo]
+Usage: cydervis [PROJECT.cydervis | FILE.cyderworkspace | --demo]
        cydervis record --help
        cydervis compare --help
 
@@ -22,6 +22,13 @@ fn main() -> eframe::Result {
         [arg] if help(arg) => println!("{HELP}"),
         [arg] if arg == "--version" || arg == "-V" => {
             println!("CyderVis {}", env!("CARGO_PKG_VERSION"))
+        }
+        [arg]
+            if Path::new(arg)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("cyderworkspace")) =>
+        {
+            return cydervis::open(Document::Workspace(arg.into()));
         }
         [arg] if arg == "--demo" => return cydervis::open(Document::Example),
         [arg]

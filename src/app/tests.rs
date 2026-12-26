@@ -29,6 +29,7 @@ fn empty_workspace_offers_offline_tasks_at_minimum_size() {
     for name in [
         "Add interface…",
         "Open project…",
+        "Load workspace…",
         "Try dashboard example",
         "MF4 viewer",
         "Open DBC tool…",
@@ -328,9 +329,9 @@ fn stop_all_and_cyclic_count_are_visible_on_every_tab_at_minimum_width() {
     d.size = vec2(760., 560.);
     for tab in [
         "Interface",
+        "Dashboard",
         "Receive",
         "Timing",
-        "Dashboard",
         "Transmit",
         "DBC",
         "Trace",
@@ -345,7 +346,7 @@ fn stop_all_and_cyclic_count_are_visible_on_every_tab_at_minimum_width() {
 }
 
 #[test]
-fn tool_tabs_touch_the_divider_with_square_bottom_corners() {
+fn tool_tabs_follow_the_default_order_and_touch_the_divider() {
     let mut d = Desktop::new();
     let pos = d.locate("Dashboard").center();
     for events in [
@@ -354,16 +355,19 @@ fn tool_tabs_touch_the_divider_with_square_bottom_corners() {
         pointer_input(pos, true),
     ] {
         let frame = d.frame(events);
+        let mut previous_x = f32::NEG_INFINITY;
         for name in [
             "Interface",
+            "Dashboard",
             "Receive",
             "Timing",
-            "Dashboard",
             "Transmit",
             "DBC",
             "Trace",
         ] {
             let center = button_pos(&frame, name);
+            assert!(center.x > previous_x, "{name} is out of order");
+            previous_x = center.x;
             let tab = frame
                 .shapes
                 .iter()
@@ -850,4 +854,86 @@ fn chart_editor_combines_and_stacks_signals_and_controls_only_one_chart() {
     d.click("Remove");
     assert_eq!(d.widgets().as_array().unwrap().len(), 1);
     assert_eq!(d.app.live.layout().plots.len(), 3);
+}
+
+#[test]
+fn dashboard_drawer_manages_independent_sheets_and_restores_active_sheet() {
+    let mut d = Desktop::new();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("views.cyderworkspace");
+    d.click("Dashboard");
+    d.click("+ Text");
+    d.frame(vec![]);
+    d.click("Done");
+    let original = d.widgets();
+    d.click("Dashboard 1");
+    d.click("+ New dashboard");
+    d.click("Save");
+    assert_eq!(d.app.live.layout().active_dashboard, 1);
+    d.click("Dashboard 2");
+    d.click("Dashboard 1");
+    d.click("Dashboard 1");
+    d.click("Duplicate");
+    d.click("Save");
+    let layout = serde_json::to_value(d.app.live.layout()).unwrap();
+    assert_eq!(layout["active_dashboard"], 2);
+    assert_eq!(
+        layout["additional_dashboards"][0]["widgets"],
+        serde_json::json!([])
+    );
+    assert_eq!(layout["additional_dashboards"][1]["widgets"], original);
+    d.app.export_workspace(&d.ctx, &path).unwrap();
+    d.click("Dashboard 3");
+    d.click("Delete");
+    d.click("Delete");
+    assert_eq!(d.app.live.layout().additional_dashboards.len(), 1);
+    d.app.load_workspace(&d.ctx, &path, dir.path()).unwrap();
+    assert_eq!(serde_json::to_value(d.app.live.layout()).unwrap(), layout);
+}
+
+#[test]
+fn saved_filters_share_order_and_deletion_but_keep_view_selections() {
+    let mut d = Desktop::new();
+    let dir = tempfile::tempdir().unwrap();
+    d.app.open_example(&d.ctx, dir.path()).unwrap();
+    d.click("Trace");
+    for (label, id) in [("Angles", "00080302"), ("Acceleration", "00080202")] {
+        d.app.trace.filter = id.into();
+        d.click("Save filter");
+        d.frame(vec![]);
+        d.click("e.g. Motor speed");
+        d.frame(vec![Event::Text(label.into())]);
+        d.click("Save");
+        d.frame(vec![]);
+        d.click(label);
+        d.click("Done");
+    }
+    assert_eq!(d.app.trace.applied, "00080302 | 00080202");
+    assert_eq!(d.app.engine.history.len(), 1202);
+    d.click("Receive");
+    d.click("Saved filters");
+    d.frame(vec![]);
+    d.click("Angles");
+    assert_eq!(d.app.trace.filters.library.receive, "00080302");
+    assert_eq!(d.app.engine.history.len(), 1202);
+    assert_eq!(d.app.engine.rows.len(), 3);
+    let first = d.locate("Angles").center();
+    let last = d.locate("Acceleration").center();
+    let x = d.locate("Deselect all").left() - 90.;
+    d.drag(egui::pos2(x, first.y), egui::pos2(x, last.y));
+    assert!(d.locate("Angles").top() > d.locate("Acceleration").top());
+    d.click("Done");
+    d.locate("1 of 3 IDs");
+    let path = dir.path().join("signals.cyderworkspace");
+    d.app.export_workspace(&d.ctx, &path).unwrap();
+    d.app.load_workspace(&d.ctx, &path, dir.path()).unwrap();
+    assert_eq!(d.app.trace.applied, "00080202 | 00080302");
+    assert_eq!(d.app.trace.filters.library.receive, "00080302");
+    d.click("Saved filters");
+    d.frame(vec![]);
+    d.click("X");
+    assert_eq!(d.app.trace.applied, "00080302");
+    d.click("Deselect all");
+    assert!(d.app.engine.receive_filter.is_none());
+    assert_eq!(d.app.trace.applied, "00080302");
 }
