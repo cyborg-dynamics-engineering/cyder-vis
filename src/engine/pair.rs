@@ -93,6 +93,20 @@ impl Tap {
 }
 
 impl Engine {
+    /// Rejoin two offline snapshots on the same clock, with no transmit target.
+    pub(crate) fn restore_pair(&mut self, other: &mut Self, slot: u8) {
+        debug_assert!(self.connected().is_none() && other.connected().is_none());
+        other.start = self.start;
+        let epoch = other.timeline.epoch;
+        other.timeline = self.timeline;
+        other.timeline.epoch = epoch;
+        self.slot = Some(slot);
+        other.slot = Some(3 - slot);
+        self.tx_target = None;
+        other.tx_target = None;
+        self.update_peer(other);
+        other.update_peer(self);
+    }
     pub fn dual_engine(&mut self) -> Result<Self, String> {
         if self.slot.is_some() || self.pending_map.is_some() {
             return Err("Finish the current bus setup first.".into());

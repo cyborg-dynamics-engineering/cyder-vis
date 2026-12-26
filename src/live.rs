@@ -36,7 +36,7 @@ struct Series {
     id: Id,
     signal: usize,
     name: String,
-    color: Color32,
+    active_color: Option<Color32>,
     latest: Option<f64>,
     points: VecDeque<Bucket>,
 }
@@ -68,7 +68,7 @@ impl Series {
             name: format!("{} {}", self.id.text(true), self.name),
             unit: self.unit.clone(),
             reduced: true,
-            color: Some(self.color),
+            color: self.active_color,
             ..Default::default()
         };
         for b in &self.points {
@@ -105,6 +105,10 @@ pub struct Layout {
     pub plots: Vec<(Id, String)>,
     #[serde(default)]
     pub dashboard: Option<dashboard::Sheet>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_dashboards: Vec<dashboard::Sheet>,
+    #[serde(default)]
+    pub active_dashboard: usize,
     pub span_us: i64,
     pub decimal_id: bool,
     pub decimal_data: bool,
@@ -124,7 +128,7 @@ pub struct Live {
     period: bool,
     series: Vec<Series>,
     now: u64,
-    board: dashboard::Dashboard,
+    boards: dashboard::Deck,
     dbc_generation: u64,
     interface: String,
 }
@@ -167,7 +171,15 @@ impl Live {
             decimal_data: self.decimal_data,
             period: self.period,
             _legacy_timing: false,
-            dashboard: Some(self.board.sheet.clone()),
+            dashboard: Some(self.boards.items[0].sheet.clone()),
+            additional_dashboards: self
+                .boards
+                .items
+                .iter()
+                .skip(1)
+                .map(|d| d.sheet.clone())
+                .collect(),
+            active_dashboard: self.boards.active,
         }
     }
     pub fn restore(engine: &mut Engine, layout: Layout, changed: bool) -> Result<Self, String> {
@@ -182,13 +194,15 @@ impl Live {
         };
         live.update(engine);
         live.view.span = layout.span_us;
-        if let Some(sheet) = layout.dashboard {
-            sheet.validate()?;
-            live.board.sheet = sheet;
-            if changed {
-                live.board.drop_signals();
-            }
-        } else if !changed {
+        let legacy = layout.dashboard.is_none();
+        live.boards = dashboard::Deck::restore(
+            layout.dashboard,
+            layout.additional_dashboards,
+            layout.active_dashboard,
+        )?;
+        if changed {
+            live.boards.drop_signals();
+        } else if legacy {
             for (id, name) in layout.plots {
                 live.add_chart(engine, id, &name)?;
             }
@@ -199,7 +213,7 @@ impl Live {
     pub fn update(&mut self, engine: &mut Engine) {
         if engine.dbc_generation != self.dbc_generation {
             self.series.clear();
-            self.board.drop_signals();
+            self.boards.drop_signals();
             self.view = View::default();
             self.source = None;
             self.dbc_generation = engine.dbc_generation;
@@ -207,7 +221,7 @@ impl Live {
         }
         if engine.interface() != self.interface {
             self.interface = engine.interface().to_owned();
-            self.board.reset_charts();
+            self.boards.reset_charts();
             let span = self.view.span;
             self.view = View::default();
             self.view.span = span;
@@ -261,9 +275,27 @@ impl Live {
     }
     pub fn table(&mut self, ui: &mut Ui, engine: &mut Engine) {
         let mut action = None;
+        let visible = engine.receive_filter.as_ref().map(|filter| {
+            let bus = if engine.preview.is_empty() {
+                engine.interface()
+            } else {
+                "example"
+            };
+            engine
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(i, sample)| filter.matches(&sample.frame, bus).then_some(i))
+                .collect::<Vec<_>>()
+        });
+        let count = visible.as_ref().map_or(engine.rows.len(), Vec::len);
         ui.horizontal(|ui| {
             if ui.available_width() > 630. {
-                ui.weak(format!("{} IDs", engine.rows.len()));
+                if visible.is_some() {
+                    ui.weak(format!("{count} of {} IDs", engine.rows.len()));
+                } else {
+                    ui.weak(format!("{count} IDs"));
+                }
             }
             if engine.connected().is_some() {
                 let bus = engine.health.latest.bus.unwrap_or("unknown");
@@ -340,17 +372,21 @@ impl Live {
             });
             ui.separator();
         };
-        if engine.rows.is_empty() {
+        if count == 0 {
             heading(ui, self);
             ui.add_space((ui.available_height() * 0.42 - 30.).max(0.));
             ui.vertical_centered(|ui| {
-                ui.heading(if engine.connected().is_some() {
+                ui.heading(if !engine.rows.is_empty() {
+                    "No IDs match the receive filter"
+                } else if engine.connected().is_some() {
                     "Waiting for CAN frames"
                 } else {
                     "No frames received"
                 });
                 ui.add_space(5.);
-                ui.weak(if engine.connected().is_some() {
+                ui.weak(if !engine.rows.is_empty() {
+                    "Clear the filter or change the selected saved filters."
+                } else if engine.connected().is_some() {
                     "Check the bus and the active DBC filter."
                 } else {
                     "Connect on the Interface tab to start monitoring."
@@ -368,8 +404,9 @@ impl Live {
                     ScrollArea::vertical()
                         .id_salt("rx rows")
                         .auto_shrink([false, false])
-                        .show_rows(ui, 25., engine.rows.len(), |ui, range| {
+                        .show_rows(ui, 25., count, |ui, range| {
                             for index in range {
+                                let index = visible.as_ref().map_or(index, |rows| rows[index]);
                                 if let Some(next) = self.row(ui, engine, index, min_width) {
                                     action = Some(next);
                                 }
@@ -460,7 +497,7 @@ impl Live {
                                 .series
                                 .iter()
                                 .find(|s| s.id == id && s.signal == i)
-                                .map(|s| s.color);
+                                .and_then(|s| s.active_color);
                             let button = egui::Button::new(
                                 RichText::new(&sig.name).color(color.unwrap_or(COLORS[0])),
                             )
@@ -517,11 +554,16 @@ impl Live {
         self.source = Some(entry.number);
     }
     fn timeline(&mut self, ui: &mut Ui) {
-        if self.series.is_empty() {
+        let lanes = self
+            .series
+            .iter()
+            .filter(|s| s.active_color.is_some())
+            .map(Series::lane)
+            .collect::<Vec<_>>();
+        if lanes.is_empty() {
             ui.weak("Add a signal to the dashboard to inspect its history.");
             return;
         }
-        let lanes = self.series.iter().map(Series::lane).collect::<Vec<_>>();
         let end = self.now as i64;
         if let Some(p) = self.view.ui(ui, &lanes, (end - WINDOW_US as i64, end)) {
             self.source = p.source;
@@ -622,7 +664,7 @@ mod tests {
             id: Id(1, false),
             signal: 0,
             name: String::new(),
-            color: COLORS[0],
+            active_color: Some(COLORS[0]),
             points: VecDeque::new(),
             latest: None,
         };

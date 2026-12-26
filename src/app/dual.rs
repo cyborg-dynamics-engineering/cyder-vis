@@ -3,13 +3,13 @@ use crate::can_parser::CanParser;
 use std::mem::swap;
 
 pub(super) struct Other {
-    pub engine: Engine,
-    live: Live,
-    tx: Transmit,
-    trace: Trace,
-    mapping: databases::Editor,
-    project: project::State,
-    tab: Tab,
+    pub(super) engine: Engine,
+    pub(super) live: Live,
+    pub(super) tx: Transmit,
+    pub(super) trace: Trace,
+    pub(super) mapping: databases::Editor,
+    pub(super) project: project::State,
+    pub(super) tab: Tab,
 }
 
 fn caption(bus: &Engine) -> String {
@@ -30,12 +30,13 @@ impl App {
         match self.engine.dual_engine() {
             Ok(engine) => {
                 self.tx.stop_all(&mut self.engine);
-                self.imu_armed = None;
+                let mut trace = Trace::new();
+                trace.inherit_filters(&self.trace);
                 self.other = Some(Box::new(Other {
                     engine,
                     live: Default::default(),
                     tx: Default::default(),
-                    trace: Trace::new(),
+                    trace,
                     mapping: Default::default(),
                     project: Default::default(),
                     tab: Tab::Interface,
@@ -56,7 +57,6 @@ impl App {
         swap(&mut self.trace, &mut other.trace);
         swap(&mut self.mapping, &mut other.mapping);
         swap(&mut self.project, &mut other.project);
-        self.imu_armed = None;
         self.probe = Default::default();
         swap(&mut self.tab, &mut other.tab);
         self.dragging_tab = None;

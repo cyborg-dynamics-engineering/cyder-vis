@@ -3,16 +3,34 @@ use crate::frame::CanFrame;
 use can_dbc::{ByteOrder, Dbc, DbcError, Message, MultiplexIndicator as Mux, Signal};
 use std::{collections::HashMap, path::Path, sync::Arc};
 
+pub(crate) fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    let mut digest = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        write!(digest, "{byte:02x}").unwrap();
+    }
+    digest
+}
+
+pub(crate) fn dbc_digest(text: &str) -> String {
+    sha256(text.replace("\r\n", "\n").as_bytes())
+}
+
 pub fn read_dbc(path: &Path) -> std::io::Result<String> {
     let bytes = std::fs::read(path)?;
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
-    Ok(match std::str::from_utf8(bytes) {
+    Ok(decode_dbc(&bytes))
+}
+
+pub(crate) fn decode_dbc(bytes: &[u8]) -> String {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    match std::str::from_utf8(bytes) {
         Ok(text) => text.to_owned(),
         Err(_) => encoding_rs::WINDOWS_1252
             .decode_without_bom_handling(bytes)
             .0
             .into_owned(),
-    })
+    }
 }
 
 #[derive(Debug)]
@@ -177,12 +195,8 @@ impl CanParser {
     pub fn open_dbc(&mut self, file_path: String) -> Result<(), Error> {
         let text = read_dbc(Path::new(&file_path))?;
         let dbc = Dbc::try_from(text.as_str()).map_err(Error::CanDbc)?;
-        use sha2::{Digest, Sha256};
-        use std::fmt::Write;
-        let mut digest = String::new();
-        for byte in Sha256::digest(text.replace("\r\n", "\n").as_bytes()) {
-            write!(digest, "{byte:02x}").unwrap();
-        }
+        let digest = dbc_digest(&text);
+
         *self = Self::from_database(dbc, digest)?;
         Ok(())
     }

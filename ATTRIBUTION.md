@@ -6,12 +6,12 @@ On the desktop, select **? → About CyderVis** to read these credits offline. *
 
 ## Adapted code and tooling
 
-[Ryan Marple’s JacaPlan](https://github.com/Ryan6338/JacaPlan) is the source of adaptations in the [title bar](src/app/titlebar.rs), Wayland window and clipboard handling, [About view](src/app/about.rs), [update client](src/updates.rs) and [release tooling](scripts/). [NOTICE](NOTICE) preserves the MIT licence for those portions.
+[Ryan Marple’s JacaPlan](https://github.com/Ryan6338/JacaPlan) is the source of adaptations in the [title bar](src/app/titlebar.rs), Wayland window and clipboard handling, [About view](src/app/about.rs), [update client](src/updates.rs), [Windows SDK resource lookup](build.rs) and [release tooling](scripts/). [NOTICE](NOTICE) preserves the MIT licence for those portions.
 
 ## Examples and test data
 
-- The [IMU dashboard](examples/imu-dashboard.cydervis) and [IMU inspection project](examples/imu.cydervis) reference the same [Cyder IMU database](examples/imu.dbc). The [Rust generator](examples/gen_dbc.rs) reproduces its message definitions. The [dashboard screenshot](docs/src/images/cydervis_dashboard.png) shows simulated motion.
-- The [IMU simulator log](examples/imu-simulator.log) is a synthetic exchange for device 02. Its `GyroFilter.odr_div` value is deliberately 5 against the inspection project's baseline of 4. The [IMU test](src/imu/tests.rs) checks that difference.
+- The [motion dashboard](examples/imu-dashboard.cydervis) uses the [Cyder IMU database](examples/imu.dbc). The [Rust generator](examples/gen_dbc.rs) reproduces its message definitions. The [screenshot](docs/src/images/cydervis_dashboard.png) shows simulated motion.
+- The [synthetic log](examples/imu-simulator.log) contains a device 02 exchange for testing playback, recording and comparison.
 - The [MF4 reader fixtures](tests/mf4/) use synthetic frames and signals. The [fixture generator](tests/make_mf4_fixtures.py) uses [python-can](https://github.com/hardbyte/python-can) and [asammdf](https://github.com/danielhrisca/asammdf). The [independent checks](tests/README.md#independent-mf4-verification) also use [cantools](https://github.com/cantools/cantools) for DBC decoding. These Python tools are optional for contributors.
 
 ## Desktop fonts
@@ -27,7 +27,7 @@ embedded in the application.
 
 ## Desktop dependencies
 
-[Cargo.lock](Cargo.lock) records exact package versions. The [offline inventory](licenses/desktop.json) contains the licence expressions and notices for the normal dependencies of the Windows MSVC and Linux GNU x86-64 builds. The desktop app embeds this file and the [font notices](licenses/third-party/egui-default-fonts/). The Android preview has a separate dependency set.
+[Cargo.lock](Cargo.lock) records exact package versions. The [offline inventory](licenses/desktop.json) contains the licence expressions and notices for the normal dependencies of the Windows (MSVC and GNU) and Linux GNU x86-64 builds. The desktop app embeds this file and the [font notices](licenses/third-party/egui-default-fonts/). The Android preview has a separate dependency set.
 
 The inventory includes notices for ring and BoringSSL, the Mozilla root certificates supplied by webpki-roots under CDLA-Permissive-2.0, tracing-core's bundled spin code and Wayland protocols. The Rust standard library is copyright The Rust Project Developers. See [Rust contributors](https://thanks.rust-lang.org/).
 
@@ -38,7 +38,9 @@ texts come from [AccessKit](https://github.com/AccessKit/accesskit/blob/daf5fafd
 [profiling](https://github.com/aclysma/profiling/blob/8271551172eb6fa4cba47369aedd93790c623df9/LICENSE-MIT)
 and [clipboard-win](https://github.com/DoumanAsh/clipboard-win/blob/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE).
 The atspi-proxies crate shares its [atspi workspace](https://github.com/odilia-app/atspi/tree/ef2b4d1b41a9d53a9bb5b484661d712e0d1964e7)
-licences. [Cross CAN](https://github.com/Cyborg-Dynamics-Engineering/cross-can/tree/71f14a3d4bc3601c16332de62fa72aa6688d6b8a)
+licences. For the Windows GNU import libraries, the script reuses both
+licence files from the locked [winapi crate](https://github.com/retep998/winapi-rs).
+[Cross CAN](https://github.com/Cyborg-Dynamics-Engineering/cross-can/tree/71f14a3d4bc3601c16332de62fa72aa6688d6b8a)
 provides its licence choice in the README and includes both licence files.
 
 ## Checking the inventory
@@ -53,4 +55,4 @@ After changing dependencies, run `python3 scripts/desktop-licences.py` and revie
 
 ## Documentation
 
-The [manual](docs/src/) is built by [mdBook](https://github.com/rust-lang/mdBook). Its generated HTML uses the theme and assets from the version installed by the [documentation workflow](.github/workflows/deploy.yml).
+The [manual](docs/src/) is built by [mdBook](https://github.com/rust-lang/mdBook). The [documentation workflow](.github/workflows/deploy.yml) pins version 0.5.3. See [Manual credits](docs/src/site-notices.md) for the theme, fonts, scripts and icon notices included with the site. The workflow and notice inventory draw on the JacaPlan manual.

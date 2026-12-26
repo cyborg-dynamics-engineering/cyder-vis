@@ -914,6 +914,7 @@ dependencies = [
  "base64 0.22.1",
  "can-dbc",
  "can-dbc-pest",
+ "cc",
  "chrono",
  "crosscan",
  "eframe",

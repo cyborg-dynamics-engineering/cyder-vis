@@ -1,9 +1,13 @@
 mod about;
 mod databases;
 mod dual;
-mod imu;
+mod example;
+mod filters;
 mod install;
+#[cfg(target_os = "linux")]
+mod linux_icon;
 mod project;
+mod start;
 pub(crate) use project::{RecordingProfile, recording_profile};
 mod titlebar;
 mod trace;
@@ -35,10 +39,28 @@ use std::{path::PathBuf, time::Duration};
 const ACCENT: Color32 = Color32::from_rgb(74, 211, 190);
 const BAR: Color32 = Color32::from_rgb(27, 35, 46);
 
+pub enum Document {
+    Project(PathBuf),
+    Workspace(PathBuf),
+    Example,
+}
+
 pub fn run() -> eframe::Result {
+    launch(None)
+}
+
+pub fn open(document: Document) -> eframe::Result {
+    launch(Some(document))
+}
+
+fn launch(document: Option<Document>) -> eframe::Result {
     // Mesa may wait indefinitely for a frame callback from a covered Wayland
     // surface. As in JacaPlan, child windows inherit this renderer setting.
     let wayland = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
+    #[cfg(target_os = "linux")]
+    if wayland && let Err(error) = linux_icon::register() {
+        eprintln!("Could not register the CyderVis dock icon. {error}");
+    }
     let options = eframe::NativeOptions {
         viewport: titlebar::viewport(
             popup::viewport([1280., 800.], [760., 560.]).with_title("CyderVis"),
@@ -49,14 +71,24 @@ pub fn run() -> eframe::Result {
     eframe::run_native(
         "CyderVis",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             #[cfg(windows)]
             titlebar::install(cc);
-            let app = App {
+            let mut app = App {
                 updates: Updates::local(),
-                tools_prompt: crate::system_tools::InstallPrompt::detect(),
+                tools_prompt: if document.is_none() {
+                    crate::system_tools::InstallPrompt::detect()
+                } else {
+                    None
+                },
                 ..App::new(&cc.egui_ctx)?
             };
+            if let Err(e) = app.trace.local_filters() {
+                app.engine.error(e);
+            }
+            if let Some(document) = document {
+                app.load_document(&cc.egui_ctx, document, None);
+            }
             #[cfg(target_os = "linux")]
             let app = App {
                 _clipboard: popup::clipboard::install(cc),
@@ -141,7 +173,6 @@ struct App {
     other: Option<Box<dual::Other>>,
     joined: Option<PathBuf>,
     probe: crate::probe::Probe,
-    imu_armed: Option<u64>,
     mapping: databases::Editor,
     project: project::State,
     engine: Engine,
@@ -186,7 +217,6 @@ impl App {
             engine: Engine::new()?,
             project: Default::default(),
             probe: Default::default(),
-            imu_armed: None,
             mapping: Default::default(),
             about: about::About::default(),
             updates: Updates::default(),
@@ -342,6 +372,12 @@ impl App {
     }
 
     fn dialogs(&mut self, ctx: &Context) {
+        if self.trace.filter_window(ctx, &mut self.engine)
+            && let Some(peer) = &mut self.other
+            && let Err(e) = peer.trace.sync_local_filters(&mut peer.engine, &self.trace)
+        {
+            self.engine.error(e);
+        }
         self.project_dialog(ctx);
         self.about.show(ctx);
         if self.updates.is_open()
@@ -438,13 +474,6 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.updates.tick(ctx);
         self.engine.tick();
-        if self.engine.tx_stopping()
-            || self.engine.connected().is_none()
-            || self.imu_armed != Some(self.engine.generation)
-            || !self.visible(Tab::Imu)
-        {
-            self.imu_armed = None;
-        }
         let interface_visible = self.visible(Tab::Interface);
         self.interfaces
             .tick(ctx, &mut self.engine, interface_visible);
@@ -479,6 +508,7 @@ struct Trace {
     mode: i32,
     mf4: bool,
     files: Vec<PathBuf>,
+    filters: filters::Controls,
     filter: String,
     applied: String,
     table: trace::Table,
@@ -493,6 +523,7 @@ impl Trace {
             mode: 0,
             mf4: true,
             files: Vec::new(),
+            filters: Default::default(),
             filter: String::new(),
             applied: String::new(),
             table: trace::Table::new(),
@@ -541,30 +572,7 @@ impl Trace {
                         );
                     }
                 });
-                ui.horizontal(|ui| {
-                    let field = ui.add(
-                        TextEdit::singleline(&mut self.filter)
-                            .hint_text("candump filter, e.g. 123:7FF,400:700")
-                            .desired_width(310.),
-                    );
-                    if ui.button("Apply filter").clicked()
-                        || field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                    {
-                        match engine.filter_trace(&self.filter) {
-                            Ok(()) => {
-                                self.applied = self.filter.clone();
-                            }
-                            Err(e) => engine.error(e),
-                        }
-                    }
-                    ui.weak(if self.filter != self.applied {
-                        "Unapplied changes"
-                    } else if self.applied.is_empty() {
-                        "All data frames"
-                    } else {
-                        "Filter applied"
-                    });
-                });
+
                 ui.horizontal(|ui| {
                     ui.add_enabled_ui(!engine.recording && !engine.incident.armed, |ui| {
                         ui.add(

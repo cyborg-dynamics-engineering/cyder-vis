@@ -7,6 +7,7 @@ const ERR: u32 = 0x2000_0000;
 
 #[derive(Clone, Debug, Default)]
 pub struct TraceFilter {
+    alternatives: Vec<TraceFilter>,
     interface: Option<String>,
     rules: Vec<Rule>,
     join: bool,
@@ -24,8 +25,35 @@ struct Rule {
 
 impl TraceFilter {
     pub fn parse(input: &str) -> Result<Self, String> {
+        if input.len() > 64 * 1024 {
+            return Err("Filter expression exceeds 64 KiB.".into());
+        }
         let mut filter = Self::default();
+        if input.contains('|') {
+            for group in input.split('|') {
+                if group.trim().is_empty() || filter.alternatives.len() >= 128 {
+                    return Err("Use up to 128 non-empty filters separated by |.".into());
+                }
+                filter.alternatives.push(Self::parse(group)?);
+            }
+            return Ok(filter);
+        }
         if input.trim().is_empty() {
+            return Ok(filter);
+        }
+        // A bare three- or eight-digit ID is an exact standard or extended match.
+        let id = input.trim();
+        if matches!(id.len(), 3 | 8) && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let value = hex(id)?;
+            let extended = id.len() == 8;
+            if value > if extended { 0x1fff_ffff } else { 0x7ff } {
+                return Err("CAN ID is outside the selected frame format.".into());
+            }
+            filter.rules.push(Rule {
+                id: value | if extended { EFF } else { 0 },
+                mask: EFF | 0x1fff_ffff,
+                inverted: false,
+            });
             return Ok(filter);
         }
         for (index, token) in input.trim().split(',').map(str::trim).enumerate() {
@@ -70,6 +98,12 @@ impl TraceFilter {
     }
 
     pub fn matches(&self, frame: &CanFrame, interface: &str) -> bool {
+        if !self.alternatives.is_empty() {
+            return self
+                .alternatives
+                .iter()
+                .any(|item| item.matches(frame, interface));
+        }
         if self.fd.is_some_and(|fd| fd != frame.fd_flags.is_some())
             || frame.fd_flags.unwrap_or(0) & self.flags != self.flags
         {
@@ -110,6 +144,24 @@ mod tests {
 
     fn matches(filter: &str, frame: CanFrame) -> bool {
         TraceFilter::parse(filter).unwrap().matches(&frame, "can0")
+    }
+
+    #[test]
+    fn alternatives_keep_id_format_interface_and_flags_independent() {
+        let expr = "123 | 00000124 | can0,@brs,300:700 | can1,500:700";
+        assert!(matches(expr, CanFrame::new(0x123, &[]).unwrap()));
+        assert!(!matches(expr, CanFrame::new_eff(0x123, &[]).unwrap()));
+        assert!(!matches(expr, CanFrame::new(0x124, &[]).unwrap()));
+        assert!(matches(expr, CanFrame::new_eff(0x124, &[]).unwrap()));
+        assert!(matches(
+            expr,
+            CanFrame::fd(0x301, false, 1, &[0; 12]).unwrap()
+        ));
+        assert!(!matches(expr, CanFrame::new(0x301, &[]).unwrap()));
+        assert!(!matches(expr, CanFrame::new(0x500, &[]).unwrap()));
+        for invalid in ["123 | ", "| 123", "800", "20000000", "123 || 124"] {
+            assert!(TraceFilter::parse(invalid).is_err());
+        }
     }
 
     #[test]

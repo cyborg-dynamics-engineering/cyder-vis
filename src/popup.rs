@@ -11,15 +11,18 @@ pub mod clipboard;
 #[cfg(test)]
 pub mod testing;
 
+pub(crate) const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+
 pub fn viewport(size: [f32; 2], minimum: [f32; 2]) -> ViewportBuilder {
     static ICON: OnceLock<Arc<egui::IconData>> = OnceLock::new();
     let icon = ICON.get_or_init(|| {
-        Arc::new(
-            eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
-                .expect("embedded window icon"),
-        )
+        Arc::new(eframe::icon_data::from_png_bytes(ICON_PNG).expect("embedded window icon"))
     });
-    ViewportBuilder::default()
+    let builder = ViewportBuilder::default();
+    // Wayland matches every top-level window to the same desktop entry.
+    #[cfg(target_os = "linux")]
+    let builder = builder.with_app_id(env!("CARGO_PKG_NAME"));
+    builder
         .with_inner_size(size)
         .with_min_inner_size(minimum)
         .with_icon(icon.clone())

@@ -76,7 +76,6 @@ struct Capture {
     tap: Option<pair::Tap>,
     residual_us: Option<i128>,
     headless: bool,
-    imu: Option<crate::imu::Inspector>,
     intervals: HashMap<Id, Intervals>,
     updates: HashMap<Id, Sample>,
     history: History,
@@ -100,9 +99,6 @@ struct Capture {
 
 impl Capture {
     fn advance(&mut self, now: u64) {
-        if let Some(imu) = &mut self.imu {
-            imu.advance(now);
-        }
         self.trigger(now, None, false);
         self.timing.advance(now);
     }
@@ -196,9 +192,6 @@ impl Capture {
     }
 
     fn receive_at(&mut self, interface: &str, now: u64, mut frame: CanFrame) {
-        if let Some(imu) = &mut self.imu {
-            imu.observe(self.dbc_filter.parser(), &frame, now);
-        }
         if let Some(tap) = &mut self.tap
             && let Err(e) = tap.record(interface, &frame)
         {
@@ -285,6 +278,8 @@ pub struct Engine {
     pub dbc_path: Option<PathBuf>,
     pub rows: Vec<Sample>,
     pub history: history::Rows,
+    pub preview: history::Rows,
+    pub receive_filter: Option<TraceFilter>,
     pub history_limit: usize,
     pub last_rx: Option<u64>,
     pub trace_filter: TraceFilter,
@@ -339,6 +334,8 @@ impl Engine {
             dbc_path: None,
             rows: Vec::new(),
             history: VecDeque::new(),
+            preview: Default::default(),
+            receive_filter: None,
             history_limit: history::DEFAULT_LIMIT,
             last_rx: None,
             trace_filter: TraceFilter::default(),
@@ -385,48 +382,6 @@ impl Engine {
     }
     pub fn interface(&self) -> &str {
         &self.interface
-    }
-
-    pub fn enable_imu(&mut self) {
-        self.capture.lock().unwrap().imu =
-            crate::imu::Inspector::compatible(&self.parser).then(Default::default);
-    }
-    pub fn inspection(&self) -> Option<crate::imu::View> {
-        self.capture
-            .lock()
-            .unwrap()
-            .imu
-            .as_ref()
-            .map(|i| i.view.clone())
-    }
-    pub fn request_imu(
-        &self,
-        request: crate::imu::Read,
-        armed_generation: u64,
-    ) -> Result<(), String> {
-        let c = self
-            .connection
-            .as_ref()
-            .ok_or("Connect the IMU interface first.")?;
-        if self.generation != armed_generation
-            || !self.tx_enabled()
-            || !crate::imu::Inspector::compatible(&self.parser)
-        {
-            return Err(
-                "Target, database or TX state changed. Check the profile and arm again.".into(),
-            );
-        }
-        let mut state = self.capture.lock().unwrap();
-        let inspector = state
-            .imu
-            .as_mut()
-            .ok_or("Open the verified IMU project first.")?;
-        let frame = inspector.start(request, self.start.elapsed().as_micros() as u64)?;
-        if c.commands.send(Command::Send(frame)).is_err() {
-            inspector.cancel("Connection closed");
-            return Err("Connection closed.".into());
-        }
-        Ok(())
     }
 
     pub fn connect(&mut self, name: &str) -> Result<(), String> {
@@ -486,9 +441,6 @@ impl Engine {
             stopping: None,
         });
         self.generation += 1;
-        if let Some(i) = &mut self.capture.lock().unwrap().imu {
-            *i = Default::default();
-        }
         Ok(())
     }
 
@@ -498,9 +450,6 @@ impl Engine {
         if let Some(mut connection) = self.connection.take() {
             // Closing the priority channel bypasses any queued sends.
             drop(connection.stops);
-            if let Some(imu) = &mut self.capture.lock().unwrap().imu {
-                imu.cancel("Disconnected");
-            }
             let result = self.runtime.block_on(async {
                 match tokio::time::timeout(Duration::from_secs(2), &mut connection.task).await {
                     Ok(r) => r.map_err(|e| e.to_string())?,
@@ -572,9 +521,6 @@ impl Engine {
             // locked until tick observes its result and disconnects.
             c.stopping = Some(stopped);
             let _ = c.stops.send(ack);
-            if let Some(i) = &mut self.capture.lock().unwrap().imu {
-                i.cancel("Stopped");
-            }
         }
     }
     pub fn tx_stopping(&self) -> bool {
@@ -607,17 +553,6 @@ impl Engine {
         }
         if self.slot.is_some() && !self.tx_enabled() && !matches!(cmd, Command::Cancel(_)) {
             return Err("Choose this bus as the TX target first.".into());
-        }
-        if !matches!(cmd, Command::Cancel(_))
-            && self
-                .capture
-                .lock()
-                .unwrap()
-                .imu
-                .as_ref()
-                .is_some_and(|i| i.view.busy)
-        {
-            return Err("Wait for the IMU read to finish.".into());
         }
         self.connection
             .as_ref()
@@ -691,6 +626,7 @@ impl Engine {
         state.pending.clear();
         state.received = 0;
         self.history.clear();
+        self.preview.clear();
         self.received = 0;
         self.plot_frames.clear();
     }
@@ -793,7 +729,6 @@ impl Engine {
             active.database(&parser)?;
         }
         state.dbc_filter = next;
-        state.imu = None;
         state.selection_changed();
         state.plotted.clear();
         state.pending.clear();
@@ -830,7 +765,16 @@ impl Engine {
         self.rows.retain(|s| dbc_filter.matches(&s.frame));
         history.retain(|f| dbc_filter.matches(f));
         self.history.retain(|f| dbc_filter.matches(f));
-        if !self.display_paused {
+        if !self.preview.is_empty() {
+            self.history = self
+                .preview
+                .iter()
+                .filter(|e| dbc_filter.matches(e) && self.trace_filter.matches(e, &e.bus))
+                .cloned()
+                .collect();
+            self.history
+                .drain(..self.history.len().saturating_sub(self.history_limit));
+        } else if !self.display_paused {
             history.sync(&mut self.history);
         }
         state.pending.clear();
@@ -852,7 +796,17 @@ impl Engine {
         let mut state = self.capture.lock().unwrap();
         state.trace_filter = filter.clone();
         state.history.retain(|e| filter.matches(e, &e.bus));
+        if !self.preview.is_empty() {
+            self.history = self
+                .preview
+                .iter()
+                .filter(|e| state.dbc_filter.matches(e))
+                .cloned()
+                .collect();
+        }
         self.history.retain(|e| filter.matches(e, &e.bus));
+        self.history
+            .drain(..self.history.len().saturating_sub(self.history_limit));
         state.trace_expression = text.to_owned();
         state.selection_changed();
         self.trace_filter = filter;

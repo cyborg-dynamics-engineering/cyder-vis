@@ -2,23 +2,37 @@ use super::*;
 use crate::engine::MOCK_IO;
 
 #[test]
-fn imu_example_opens_passively_and_requires_the_known_database() {
+fn retired_device_tab_migrates_without_opening_a_bus() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.cydervis");
+    fs::copy("examples/imu.dbc", dir.path().join("imu.dbc")).unwrap();
     let ctx = Context::default();
     let mut app = App::new(&ctx).unwrap();
+    let mut old: serde_json::Value =
+        serde_json::from_str(include_str!("../../../examples/imu-dashboard.cydervis")).unwrap();
+    old["imu"] = json!({"baseline":{"Status.status":"0"}});
+    old["tab"] = json!("Imu");
+    old["split"] = json!({"tabs":["Receive","Trace"],"active":"Receive"});
     MOCK_IO.set(Some((0, 0)));
-    app.open_project(&ctx, "examples/imu.cydervis".into(), None)
-        .unwrap();
-    assert!(app.tab == Tab::Imu && app.project.imu.is_some());
-    assert!(app.engine.inspection().unwrap().values.is_empty());
-    assert!(
-        app.engine
-            .request_imu(crate::imu::Read::Product, 0)
-            .is_err()
-    );
-    app.engine
-        .load_dbc(Some("tests/timeline.dbc".into()))
-        .unwrap();
-    assert!(app.engine.inspection().is_none());
+    fs::write(&path, old.to_string()).unwrap();
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    assert_eq!(app.tab, Tab::Receive);
+    assert!(app.visible(Tab::Trace));
+    assert_eq!(app.live.layout().plots.len(), 8);
+    old["tab"] = json!("Dashboard");
+    old["split"] = json!({"tabs":["Imu","Timing"],"active":"Imu"});
+    fs::write(&path, old.to_string()).unwrap();
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    assert!(app.visible(Tab::Timing));
+    assert_eq!(app.tab, Tab::Dashboard);
+    old["split"] = json!({"tabs":["Imu"],"active":"Imu"});
+    fs::write(&path, old.to_string()).unwrap();
+    app.open_project(&ctx, path.clone(), None).unwrap();
+    assert!(app.project.split.is_none());
+    app.save_project(&ctx, &path, None).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert!(saved.get("imu").is_none());
     assert_eq!(MOCK_IO.replace(None), Some((0, 0)));
 }
 
@@ -349,4 +363,95 @@ fn dashboard_example_opens_offline_with_shared_signal_history() {
         .collect::<Vec<_>>();
     assert_eq!(edits.len(), 7);
     assert!(edits.iter().all(|g| g.rows.len() == 1 && !g.elided));
+}
+
+#[test]
+fn workspace_transports_databases_and_both_buses_without_connecting() {
+    let ctx = Context::default();
+    let dir = tempfile::tempdir().unwrap();
+    let incoming = tempfile::tempdir().unwrap();
+    let path = incoming.path().join("portable.cyderworkspace");
+    let mut app = bench(&ctx, dir.path());
+    let first = app.engine.dbc_path.clone().unwrap();
+    let second = dir.path().join("second.dbc");
+    fs::copy("examples/imu.dbc", &second).unwrap();
+    let mut draft = app.engine.databases.draft.clone();
+    draft.files.push((2, second));
+    app.engine
+        .apply_map(draft.stage().unwrap().finish().unwrap())
+        .unwrap();
+    app.enable_pair();
+    app.switch_bus();
+    assert_eq!(app.engine.slot, Some(2));
+    app.tab = Tab::Timing;
+    app.export_workspace(&ctx, &path).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("private-folder") && !text.contains(dir.path().to_str().unwrap()));
+    fs::write(first, b"changed").unwrap();
+    assert!(app.export_workspace(&ctx, &path).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    drop(dir);
+    let mut dest = App::new(&ctx).unwrap();
+    MOCK_IO.set(Some((0, 0)));
+    dest.load_workspace(&ctx, &path, incoming.path()).unwrap();
+    assert_eq!(dest.engine.slot, Some(2));
+    assert_eq!(dest.tab, Tab::Timing);
+    assert_eq!(dest.engine.databases.draft.active, 2);
+    assert!(dest.engine.connected().is_none());
+    dest.switch_bus();
+    assert_eq!(dest.engine.slot, Some(1));
+    assert_eq!(dest.engine.databases.draft.active, 1);
+    let dbcs = &dest.engine.databases.draft.files;
+    assert_eq!(
+        fs::read(&dbcs[0].1).unwrap(),
+        include_bytes!("../../../tests/timeline.dbc")
+    );
+    assert_eq!(
+        fs::read(&dbcs[1].1).unwrap(),
+        include_bytes!("../../../examples/imu.dbc")
+    );
+    assert_eq!(dest.engine.history_limit, 1234);
+    assert_eq!(dest.trace.applied, "localSerial7,123:7FF");
+    assert!(dest.project.watches.contains_key("Battery"));
+    assert_eq!(dest.tx.templates().len(), 1);
+    assert!(!dest.engine.recording && dest.engine.connected().is_none());
+    assert_eq!(MOCK_IO.replace(None), Some((0, 0)));
+}
+
+#[test]
+fn invalid_workspace_cannot_replace_the_open_session() {
+    let ctx = Context::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("corrupt.cyderworkspace");
+    let mut app = bench(&ctx, dir.path());
+    app.enable_pair();
+    app.export_workspace(&ctx, &path).unwrap();
+    let valid: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut dest = App::new(&ctx).unwrap();
+    dest.tab = Tab::Receive;
+    for (key, bad) in [
+        ("/version", serde_json::json!(99)),
+        (
+            "/primary/project/dbc/path",
+            serde_json::json!("../unsafe.dbc"),
+        ),
+        ("/secondary/databases/0", serde_json::json!("YWJj")),
+        (
+            "/primary/project/layout/active_dashboard",
+            serde_json::json!(3),
+        ),
+        ("/interfaces/setup/bitrate", serde_json::json!(0)),
+    ] {
+        let mut object = valid.clone();
+        *object.pointer_mut(key).unwrap() = bad;
+        fs::write(&path, serde_json::to_vec(&object).unwrap()).unwrap();
+        assert!(
+            dest.load_workspace(&ctx, &path, dir.path()).is_err(),
+            "{key}"
+        );
+        assert_eq!(dest.tab, Tab::Receive);
+        assert!(dest.other.is_none() && dest.engine.dbc_path.is_none());
+        assert!(dest.tx.templates().is_empty());
+    }
+    assert!(!dir.path().join("unsafe.dbc").exists());
 }

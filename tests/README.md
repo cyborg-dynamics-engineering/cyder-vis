@@ -10,13 +10,15 @@ cargo test --locked --all-targets
 cargo build --release --locked
 ```
 
+For a quick test of the built executable, use [the offline dashboard example](../README.md#first-dashboard) and [record and compare synthetic traffic](../examples/README.md). Before packaging a version, check the [manual](../CONTRIBUTING.md#update-the-manual) and complete the [candidate checklist](../RELEASING.md#check-a-candidate).
+
 The desktop tests drive egui with pointer and keyboard input without opening an OS window. They exercise the receive table, display formats, tab layout, live filters, DBC editing, MF4 paging, row copying and export dialogs. The examples also include a Rust DBC generator and a parser.
 
 The native window tests invoke deferred viewport callbacks while the parent receives no redraws. They check independent input, worker replies, closing one of several tools and canceling a prompt with unsaved changes. The compositor and system clipboard still need a desktop check.
 
 ## CAN FD checks
 
-Run `cargo test --locked --lib fd_` with `CYDERVIS_MF4_VERIFY_PYTHON` set to the Python executable with python-can and asammdf installed. The test invokes `verify_fd.py` on the original capture, exported interval and decoded file. Linux also checks the SocketCAN packet layout, malformed datagrams and simulated controller settings. These tests require no adapters. Follow the [isolated two-adapter procedure](../docs/src/cydervis_user_guide.md#isolated-fd-bench-check) to validate a specific controller and driver.
+Run `cargo test --locked --lib fd_` with `CYDERVIS_MF4_VERIFY_PYTHON` set to the Python executable with python-can and asammdf installed. The test invokes `verify_fd.py` on the original capture, exported interval and decoded file. Linux also checks the SocketCAN packet layout, malformed datagrams and simulated controller settings. These tests require no adapters. Follow the [isolated two-adapter procedure](../docs/src/can-fd.md#isolated-fd-bench-check) to validate a specific controller and driver.
 
 ## Wayland window check
 
@@ -34,14 +36,14 @@ For a repeatable receive-table workload, run `cargo test --release --locked --li
 The application and its built-in tests run entirely in Rust. The optional interoperability checks use python-can and asammdf as independent implementations.
 
 ```sh
-python -m pip install "python-can[mf4]>=4.6,<5" "asammdf>=8,<9"
+python -m pip install "python-can[mf4]>=4.6,<5" "asammdf>=8,<9" "cantools>=40,<42"
 ```
 
 Set `CYDERVIS_MF4_VERIFY_PYTHON` to that interpreter's full path and run the test suite again. CI enables this on Windows and Linux. The verifier reopens 6,013 frames, checking data, flags, multiple interfaces, filtering, units, timestamps and decoded channels across chunk boundaries. It checks all three time origins. The reader tests use independently generated fixtures with uncompressed, deflate and transposed-deflate data.
 
 The viewer fixtures in `tests/mf4` can be regenerated with `python tests/make_mf4_fixtures.py /temporary/output`. Use `raw-2.mf4`, `signals-2.mf4` and `empty.mf4`, renamed to `raw.mf4`, `signals.mf4` and `empty.mf4`.
 
-For independent multiplex testing, install `cantools` in the same Python environment and set `CYDERVIS_MUX_VERIFY_PYTHON` to its interpreter path. Run `cargo test --locked --lib multiplex`. The verifier compares every active sample and timestamp in the decoded CSV and MF4 with the original raw stream read by python-can and decoded by cantools. The fixtures include alternating branches, an unknown selector, a short payload and a guarded extended mapping.
+For independent multiplex testing, set `CYDERVIS_MUX_VERIFY_PYTHON` to its interpreter path. Run `cargo test --locked --lib multiplex`. The verifier compares every active sample and timestamp in the decoded CSV and MF4 with the original raw stream read by python-can and decoded by cantools. The fixtures include alternating branches, an unknown selector, a short payload and a guarded extended mapping.
 
 ## Bench projects
 
@@ -79,46 +81,32 @@ Test builds use Tokio timers for virtual-clock tests. Observed service timings a
 
 ## Desktop and hardware checks
 
+Run the Windows-specific tests on native Windows before distribution. Wine can exercise the CLI, but its named-pipe enumeration and file-copy behaviour differ from Windows. Check discovery of an already running service and the size of the previous executable after an in-place update on Windows.
+
 The active-receiver tests use mock service health replies, known queue-counter changes, a failing writer and a numbered stream that exceeds the plot buffer. They check loss accounting, a bus-off controller on an up service, error masks and payloads, interruption and reconnect. The Linux tests validate SocketCAN packet parsing. On a dedicated bench compare displayed error state, counters and captured error bytes with the adapter's diagnostics and a second receiver. Verify driver support before interpreting an absent error event.
 
-1. Run `cargo run --release --locked`. Inspect the receive table, resize the divider and verify the tabs at minimum window size.
+1. Run `cargo run --release --locked -- --demo`. Choose **Split below** on **Receive**, inspect the table, resize the divider and verify the tabs at minimum window size.
 2. Open `tests/mf4/raw.mf4` with **MF4 viewer** and load `tests/transmit.dbc`. Check paging, message filtering and CSV export. Check that a cancelled export preserves the destination.
 3. In **DBC**, open the editor, modify a signal, validate, save to a new file and reopen it. Check that closing with unsaved edits prompts first.
 4. On a virtual or isolated test bus, connect and verify receive, trace and recording. Check one-shot, cyclic cancellation, disconnect and reconnect with a second observer. Validate hardware timestamps with a supported adapter.
 5. On Windows, verify gsusb, SLCAN and PCAN discovery and nickname persistence. On Linux, check SocketCAN and virtual CAN setup with an active polkit agent.
 
-
-
 ### Candump interchange
 
 Run `cargo test --lib candump` with the MF4 verification environment enabled. The tests cover mixed channels, equal times, filtering, range boundaries, invalid lines and atomic conversion failure. `verify_interchange.py` checks log messages and exported rows with python-can and Python CSV, then reads the wide counters from decoded MF4 with asammdf.
-
-
 
 ### Database assignments
 
 Run `cargo test --lib -- map_ project_database`. The tests use the example IMU and a generated battery file, conflicting definitions, per-bus choices, project relocation and a numbered stream across an acknowledged TX stop. With the independent MF4 checks enabled, `verify_map.py` compares all raw sequence numbers and the measurements on both sides of the reload. Physical CAN hardware is outside this test.
 
-
-
-### IMU profile
-
-Run `cargo test --lib imu_` for the offline workspace, allowlisted commands and injected device-02 traffic. The simulator fixture exercises a matching ACK and complete product and configuration reads. Tests inject NACK, wrong command, unrelated traffic, dropped replies, late frames, disconnect and stop. Compare the format and timing with a physical IMU separately.
-
-
-
 ### Raw field preview
 
 Use `cargo test --lib probe_` for a 12-bit signed and unsigned field, Intel and Motorola endpoint numbering, non-unit scaling, invalid widths, short samples, masking, bus isolation and editor cancellation. With the cantools test environment enabled, `verify_probe.py` independently decodes the generated file against the original candump log.
-
-
 
 ### Firmware comparison
 
 Run `cargo test --lib --test compare compare_`. The viewer worker and CLI share shifted, regressed and incomplete fixtures and must produce identical JSON and evidence markers. The process test launches the compiled application, checks pass, findings, inconclusive and invalid statuses, and verifies the three-second alignment offset.
 
-
-
 ### Headless recorder
 
-Run `cargo test --lib --test headless headless_`. A local virtual CAN feed drives the actual process without a display. The tests exercise filtering, trigger parity, quota rotation, protected storage, writer failure, drops, disconnect, forced interruption, restart and Linux SIGTERM. The Windows interoperability environment runs `verify_headless.py` on completed MF4 segments and incidents. A kernel vcan or physical SocketCAN deployment is a separate check.
+Run `cargo test --lib --test headless headless_`. A local virtual CAN feed drives the actual process without a display. The tests exercise filtering, trigger parity, quota rotation, protected storage, writer failure, drops, disconnect, forced interruption, restart and Linux SIGTERM. The Windows and Linux interoperability environments run `verify_headless.py` on completed MF4 segments and incidents. A kernel vcan or physical SocketCAN deployment is a separate check.

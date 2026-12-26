@@ -28,9 +28,11 @@ struct Options {
     check: bool,
 }
 
+pub const RECORD_USAGE: &str = "Usage: cydervis record --interface can0 --project bench.cydervis [--output DIR] [--triggers] [--rotate-frames N] [--rotate-seconds N] [--quota-bytes N] [--duration-seconds N] [--check] [--simulate FILE.log [--realtime]]\n--output is required unless checking a project with --check.";
+
 impl Options {
     fn parse(args: Vec<OsString>) -> Result<Self> {
-        let usage = "Usage: cydervis record --interface can0 --project bench.cydervis --output DIR [--triggers] [--rotate-frames N] [--rotate-seconds N] [--quota-bytes N] [--duration-seconds N] [--check] [--simulate FILE.log [--realtime]]";
+        let usage = RECORD_USAGE;
         let mut o = Self {
             interface: String::new(),
             project: PathBuf::new(),

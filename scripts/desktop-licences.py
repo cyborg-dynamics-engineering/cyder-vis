@@ -14,6 +14,7 @@ OUTPUT = ROOT / "licenses/desktop.json"
 SUPPLEMENTS = ROOT / "licenses/third-party"
 TARGETS = (
     "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
     "x86_64-unknown-linux-gnu",
 )
 
@@ -63,6 +64,10 @@ def supplements(package, all_packages):
         return [SUPPLEMENTS / "clipboard-win-BSL.txt"]
     if name == "profiling":
         return [SUPPLEMENTS / "profiling-MIT.txt", apache]
+    if name == "winapi-x86_64-pc-windows-gnu":
+        sibling = next(p for p in all_packages.values() if p["name"] == "winapi")
+        workspace = Path(sibling["manifest_path"]).parent
+        return [workspace / "LICENSE-MIT", workspace / "LICENSE-APACHE"]
     if name == "atspi-proxies":
         sibling = next(p for p in all_packages.values() if p["name"] == "atspi")
         return [Path(sibling["manifest_path"]).with_name("LICENSE-MIT.txt"), apache]

@@ -2,44 +2,68 @@
 
 Build a dashboard from CAN signals, inspect the frames behind a measurement and record a test run on Windows or Linux. You can edit a dashboard, inspect a saved capture and work on a DBC file without a CAN adapter.
 
-[Windows setup](getting_started_windows.md) · [Linux setup](getting_started_linux.md) · [User guide](cydervis_user_guide.md)
+[Windows setup](getting_started_windows.md) · [Linux setup](getting_started_linux.md) · [Tabs and controls](tabs.md) · [Guided examples](guided-examples.md) · [Find a task](cydervis_user_guide.md)
 
-![IMU dashboard showing simulated pitch, roll, angular velocity and acceleration](images/cydervis_dashboard.png)
+[![Motion dashboard showing simulated pitch, roll, angular velocity and acceleration](images/cydervis_dashboard.png)](images/cydervis_dashboard.png)
 
 ## Open your first dashboard
 
-1. Keep `examples/imu-dashboard.cydervis` beside `examples/imu.dbc` in the checkout. While disconnected, choose **Main menu → Open project…** and open the dashboard.
-2. Find **Attitude & angular velocity**. Pitch and roll share the top row. The three gyro signals use a different vertical scale directly below. Choose **Edit**, change **Time span** to 5 seconds and select **Done**. Only this chart changes.
-3. Right-click **Receive** and choose **Split below**. Drag the divider to give the charts more room, or choose **Merge tabs** to return to one pane.
-4. Use **Main menu → Save project as…** and choose a new name. To share the layout and its signal definitions, see [Sharing a bench project](cydervis_user_guide.md#sharing-a-bench-project).
+1. Start CyderVis and choose **Try dashboard example → Open** on **Interface** or in the three-line **Main menu**. From a terminal you can also use `cydervis --demo`. **Simulated · Offline** marks a fixed 12-second snapshot. Nothing is sent to a CAN bus.
+2. Read the gauges at the end of the snapshot. Pitch is **10°** and roll is **20°**, so **Positive roll** is on.
+3. Choose **Edit** on **Attitude & angular velocity**. Pitch and roll share the top row. The three gyro signals use a different scale below. Change **Time span** to 5 seconds and select **Done**. Only this chart changes.
+4. Right-click **Receive** and choose **Split below**. Find **TiltAngles** at extended ID `00080302`. Its two values match the gauges. Open **Trace** to see the individual frames.
+5. Drag the divider to give the charts more room, or choose **Merge tabs** to return to one pane. Use **Main menu → Save project as…** to keep your layout. [Export a portable copy](workspace.md#sharing-a-bench-project) to take it and the DBC to another machine.
 
-Opening the desktop project restores the layout. The screenshot shows simulated measurements. The gauges need incoming frames to display values.
+A project stores display settings and database references. Opening [imu-dashboard.cydervis](https://github.com/cyborg-dynamics-engineering/cyder-vis/tree/main/examples) beside `imu.dbc` restores the layout with empty charts. Choose **Try dashboard example** again to reload the simulated measurements.
+
+**Next, try a measurement.** [Measure the time between two pitch peaks](guided-examples.md#measure-two-pitch-peaks) and jump to the frame that produced one of them. The [tab guide](tabs.md) explains where to look for a control, including the ones that need a live connection.
 
 ## Try the dashboard on Linux
 
-Install the [Linux CAN tools](getting_started_linux.md#build-and-launch). With the example project open, choose **Interface → Add interface… → Create virtual CAN**. Select **Start** and then **Connect** on the new virtual interface. Return to **Dashboard**.
+Use a virtual CAN pair to feed live samples into the dashboard without an adapter. One end sends, the other receives. With a single `vcan` interface, frames from a local `cansend` can appear as **local echo** in Trace and leave the gauges empty.
 
-The commands below use `vcan0`. Check the name of the virtual interface you just created and substitute it if needed. Use only that virtual interface for this exercise.
+Install the [Linux CAN tools](getting_started_linux.md#connect-to-socketcan). You need a kernel with `vxcan` support and permission to create network interfaces. Use two unused names. If creation fails or either name is already in use, stop here.
 
 ```sh
-cansend vcan0 00080302#00002041000070C1
+sudo ip link add dev cvmon type vxcan peer name cvsend &&
+sudo ip link set cvmon up &&
+sudo ip link set cvsend up &&
+ip -details link show cvmon
 ```
 
-The **Pitch** gauge should read 10° and **Roll** should read −15°. **Positive roll** should be off. Now send another sample.
+Check for `cvmon@cvsend` and `vxcan`. Open **Main menu → Try dashboard example → Open** if the example is not already loaded. On **Interface**, choose **Connect** on **cvmon**. The simulated values clear. Return to **Dashboard**. Send only to the **cvsend** end you just created.
+
+[![Interface listing cvmon and cvsend as separate running interfaces, each with Connect and Stop](images/virtual-pair.png)](images/virtual-pair.png)
 
 ```sh
-cansend vcan0 00080302#0000A0C00000A041
+cansend cvsend 00080302#00002041000070C1
+```
+
+**Pitch** should read 10°, **Roll** should read −15° and **Positive roll** should be off. Send another sample.
+
+```sh
+cansend cvsend 00080302#0000A0C00000A041
 ```
 
 Pitch changes to −5°, roll changes to 20° and the indicator turns on. Both frames use the extended **TiltAngles** ID. Only the widgets connected to these two signals receive new data.
 
-When finished, choose **Disconnect** and then **Stop** on the virtual interface you created.
+Continue to [capture a missing heartbeat](guided-examples.md#capture-a-missing-heartbeat) with this pair, or finish here.
+
+### Remove the virtual pair
+
+Choose **Disconnect**. Delete only the pair you created above. Deleting one end removes both.
+
+```sh
+sudo ip link delete dev cvmon
+```
 
 ## Explore further
 
-- [Add and arrange dashboard widgets](cydervis_user_guide.md#dashboard) or [find a frame from a chart](cydervis_user_guide.md#inspect-history).
-- [Inspect a simulated IMU exchange](cydervis_user_guide.md#inspecting-a-cyder-imu) or [replay a recording](cydervis_user_guide.md#replaying-a-recording) offline.
-- [Record a fault window](cydervis_user_guide.md#triggered-recording) or [compare two firmware runs](cydervis_user_guide.md#comparing-firmware-runs).
+- [Reopen a two-bus workspace](guided-examples.md#reopen-a-two-bus-workspace) with two named dashboards and independent Receive and Trace filters. The sample includes its DBC.
+- [Choose what to save](workspace.md#choose-what-to-save) when moving a project or a complete workspace to another computer.
+- [Add and arrange dashboard widgets](dashboard.md#dashboard) or [find a frame from a chart](dashboard.md#inspect-history).
+- [Inspect a simulated log](viewer.md#viewing-a-saved-mf4-capture-or-candump-log) or [replay a recording](viewer.md#replaying-a-recording) offline.
+- [Record a fault window](record.md#triggered-recording) or [compare two firmware runs](cli.md#comparing-firmware-runs).
 
 ## Cyder CAN devices
 

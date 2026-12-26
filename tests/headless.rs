@@ -10,7 +10,8 @@ use std::{
 };
 
 fn setup(base: &Path) {
-    let mut p: Value = serde_json::from_str(include_str!("../examples/imu.cydervis")).unwrap();
+    let mut p: Value =
+        serde_json::from_str(include_str!("../examples/imu-dashboard.cydervis")).unwrap();
     // A malformed TX template would be rejected by desktop restore. This
     // entry point must not even try to construct a transmit row.
     p["templates"] = json!([{"unsupported":true}]);

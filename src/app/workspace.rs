@@ -13,18 +13,16 @@ pub(super) enum Tab {
     Transmit,
     Dbc,
     Trace,
-    Imu,
 }
 
-const TABS: [Tab; 8] = [
+const TABS: [Tab; 7] = [
     Tab::Interface,
+    Tab::Dashboard,
     Tab::Receive,
     Tab::Timing,
-    Tab::Dashboard,
     Tab::Transmit,
     Tab::Dbc,
     Tab::Trace,
-    Tab::Imu,
 ];
 
 impl Tab {
@@ -37,7 +35,6 @@ impl Tab {
             Self::Transmit => "Transmit",
             Self::Dbc => "DBC",
             Self::Trace => "Trace",
-            Self::Imu => "IMU",
         }
     }
 }
@@ -51,18 +48,15 @@ pub(super) struct Split {
     pub active: Tab,
 }
 
-pub(super) fn validate(top: Tab, split: Option<&Split>, imu: bool) -> Result<(), String> {
-    let available = |tab: &Tab| *tab != Tab::Imu || imu;
-    if !available(&top)
-        || split.is_some_and(|s| {
-            !s.tabs.contains(&s.active)
-                || s.tabs.contains(&top)
-                || s.tabs
-                    .iter()
-                    .enumerate()
-                    .any(|(i, t)| !available(t) || s.tabs[..i].contains(t))
-        })
-    {
+pub(super) fn validate(top: Tab, split: Option<&Split>) -> Result<(), String> {
+    if split.is_some_and(|s| {
+        !s.tabs.contains(&s.active)
+            || s.tabs.contains(&top)
+            || s.tabs
+                .iter()
+                .enumerate()
+                .any(|(i, t)| s.tabs[..i].contains(t))
+    }) {
         return Err("Invalid tab groups in project.".into());
     }
     Ok(())
@@ -91,8 +85,7 @@ impl App {
     }
 
     fn upper_tabs(&self) -> impl Iterator<Item = Tab> + '_ {
-        TABS.into_iter()
-            .filter(|&t| (t != Tab::Imu || self.project.imu.is_some()) && !self.below(t))
+        TABS.into_iter().filter(|&t| !self.below(t))
     }
 
     fn move_tab(&mut self, tab: Tab, below: bool) {
@@ -371,19 +364,23 @@ impl App {
     fn content(&mut self, ui: &mut Ui, tab: Tab) {
         match tab {
             Tab::Interface => {
-                if self.other.is_none()
-                    && ui
-                        .add_enabled(
-                            self.picker.is_none() && !self.engine.tx_stopping(),
-                            Button::new("Enable two buses"),
-                        )
-                        .clicked()
-                {
-                    self.enable_pair();
+                if self.other.is_none() {
+                    if self.engine.connected().is_none()
+                        && self.interfaces.idle()
+                        && self.project.split.is_none()
+                    {
+                        self.start_page(ui);
+                        return;
+                    }
+                    self.two_bus_button(ui);
                 }
                 self.interfaces.ui(ui, &mut self.engine);
             }
-            Tab::Receive => self.live.table(ui, &mut self.engine),
+            Tab::Receive => {
+                self.trace
+                    .filter_bar(ui, &mut self.engine, filters::Target::Receive);
+                self.live.table(ui, &mut self.engine);
+            }
             Tab::Timing => self.live.timing(ui, &mut self.engine),
             Tab::Dashboard => {
                 self.live.dashboard(ui, &mut self.engine);
@@ -392,7 +389,6 @@ impl App {
                     self.activate(Tab::Trace);
                 }
             }
-            Tab::Imu => self.imu_panel(ui),
             Tab::Transmit => self.tx.ui(ui, &mut self.engine),
             Tab::Dbc => self.dbc(ui),
             Tab::Trace => self.trace_pane(ui),
@@ -400,7 +396,9 @@ impl App {
     }
 
     fn trace_pane(&mut self, ui: &mut Ui) {
-        let rect = ui.max_rect();
+        self.trace
+            .filter_bar(ui, &mut self.engine, filters::Target::Trace);
+        let rect = ui.available_rect_before_wrap();
         let mut table = rect;
         let mut open = self.trace.settings_open.unwrap_or(rect.height() >= 415.);
         let height = if open {
