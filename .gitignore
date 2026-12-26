@@ -1,5 +1,7 @@
 # Rust build artifacts
 /target/
+/dist/
+__pycache__/
 
 # Local validation files and auxiliary checkouts
 /.tools/
