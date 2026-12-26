@@ -48,6 +48,10 @@ impl Target {
         if cfg!(debug_assertions) || std::env::var_os("CYDERVIS_MANAGED").is_some() {
             return None;
         }
+        #[cfg(target_os = "linux")]
+        if crate::local_data::deb_installed() {
+            return None;
+        }
         let key = STANDARD
             .decode(option_env!("CYDERVIS_UPDATE_KEY")?.trim())
             .ok()?

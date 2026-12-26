@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-cydervis-project">
+    <comment>CyderVis project</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.cydervis"/>
+  </mime-type>
+  <mime-type type="application/x-cydervis-workspace">
+    <comment>CyderVis workspace</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.cyderworkspace"/>
+  </mime-type>
+</mime-info>

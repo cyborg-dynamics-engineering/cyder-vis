@@ -2,7 +2,7 @@
 
 ## First installation
 
-Pick the x86-64 executable for [Windows](getting_started_windows.md) or [Linux](getting_started_linux.md) on [GitHub Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases). Save it to a writable directory. The adjacent `.sig` files are signatures for the updater. Only the executable launches CyderVis.
+Choose [Windows Setup](getting_started_windows.md#install-cydervis) or the [Linux Debian package](getting_started_linux.md#install-cydervis). [GitHub Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/latest) also offers standalone executables for writable folders. The `.sig` files and `SHA256SUMS` are for [download verification](https://github.com/cyborg-dynamics-engineering/cyder-vis/blob/main/INSTALL.md#check-a-download).
 
 Before upgrading, back up your projects, DBCs and captures. Keep the previous executable until you have checked the [example dashboard](index.md#open-your-first-dashboard) and opened your own project. [Local preferences](support.md#local-files) are separate from the app.
 
@@ -12,7 +12,7 @@ Click the version number at the top right to open **CyderVis updates**.
 The running version's release notes are available offline. For a fresh check,
 click **Check now** or choose **Main menu → Check for updates…**.
 
-Signed portable builds check GitHub at startup and daily while open. The
+The Debian package uses APT for upgrades. Portable builds and per-user Windows installations check GitHub at startup and daily while open. The
 version button highlights when a newer stable release is available. Clear
 **Check for updates automatically** to use manual checks only.
 

@@ -1,5 +1,15 @@
 # CyderVis release notes
 
+## v0.2.0
+
+- Install CyderVis on Windows or Ubuntu, or use a portable build.
+- Open projects and workspaces directly from your file manager. Windows Setup adds a Start menu entry and offers a desktop shortcut. The Linux package integrates with the applications menu.
+- Create multiple dashboards, arrange live charts, gauges and text, and switch layouts without losing signal history.
+- Save labelled filters and select different combinations in Trace and Receive. Move both buses, DBC files and interface presets in one workspace.
+- Try the included offline dashboard without a CAN adapter. Explore the illustrated manual and downloadable two-bus example.
+- The old IMU inspector has been retired. Existing dashboard signals remain available through the DBC. Back up older projects before saving.
+- Portable copies and per-user Windows installations can verify signed updates. Use the package manager to upgrade the Linux package.
+
 ## v0.1.1
 
 - CyderVis runs as a native Rust and egui desktop app on Windows and Linux.

@@ -351,7 +351,7 @@ impl State {
                 self.persist(ui.ctx());
             }
         } else {
-            ui.label("This build supports manual checks. Install a signed portable release for automatic updates.");
+            ui.label("This installation supports manual checks. Use your installer or package manager to upgrade.");
         }
         if self.settings_error {
             ui.colored_label(

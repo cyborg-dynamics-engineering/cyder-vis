@@ -4,6 +4,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The package owns this path. Keep its launcher distinct from the hidden
+/// Wayland entry that a portable copy may have installed in the user profile.
+#[cfg(target_os = "linux")]
+pub(crate) fn deb_installed() -> bool {
+    static INSTALLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *INSTALLED
+        .get_or_init(|| std::env::current_exe().is_ok_and(|p| p == Path::new("/usr/bin/cydervis")))
+}
+
 pub fn data_root() -> Result<PathBuf, String> {
     let root = if cfg!(windows) {
         env::var_os("APPDATA").map(PathBuf::from)

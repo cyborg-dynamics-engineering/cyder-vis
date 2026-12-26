@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       for_signing:
-        description: Require an update key and pass only executables to the signer
+        description: Pass only installers and portable executables to the signer
         type: boolean
         default: false
 
@@ -21,7 +21,7 @@ jobs:
         include:
           - runner: ubuntu-24.04
             platform: linux-x86_64
-          - runner: windows-latest
+          - runner: windows-2025
             platform: windows-x86_64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -37,7 +37,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev libudev-dev
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev libudev-dev desktop-file-utils dpkg-dev shared-mime-info python3-cryptography
+          /usr/bin/python3 -I scripts/test-release.py
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         id: python
         with:
@@ -58,16 +59,14 @@ jobs:
           CYDERVIS_MUX_VERIFY_PYTHON: ${{ steps.python.outputs.python-path }}
         run: cargo test --locked --all-targets
       - name: Build portable CyderVis
-        env:
-          FOR_SIGNING: ${{ inputs.for_signing }}
-          CYDERVIS_UPDATE_KEY: ${{ vars.CYDERVIS_UPDATE_KEY }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$FOR_SIGNING" == "true" ]]; then
-            : "${CYDERVIS_UPDATE_KEY:?Set the CYDERVIS_UPDATE_KEY repository variable}"
-          fi
+          CYDERVIS_UPDATE_KEY=$(tr -d '\r\n' < packaging/desktop-release.pub)
+          test "$(printf '%s' "$CYDERVIS_UPDATE_KEY" | base64 -d | wc -c)" -eq 32
+          export CYDERVIS_UPDATE_KEY
           cargo build --release --locked --bin cydervis
+
       - name: Package the versioned executable
         id: package
         shell: bash
@@ -82,6 +81,7 @@ jobs:
           cp "target/release/cydervis$SUFFIX" "dist/$name$SUFFIX"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "binary=$name$SUFFIX" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Verify packaged version, comparison and simulated MF4 recording
         env:
           BINARY: ${{ steps.package.outputs.binary }}
@@ -98,19 +98,29 @@ jobs:
           if ($info.ProductName -ne "CyderVis" -or $info.ProductVersion -ne $version) {
             throw "Missing or incorrect Windows product information"
           }
-      # The signer requires exactly the two raw executables.
+      - name: Build and verify Debian package
+        if: runner.os == 'Linux'
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          bash packaging/linux.sh "$VERSION"
+          apt-get --simulate install "./dist/cydervis-$VERSION-linux-x86_64.deb"
+      - name: Build, install and uninstall Windows setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.package.outputs.version }}
+        run: ./packaging/windows.ps1 -Version $env:VERSION -TestInstall
       - name: Include checksum, release notes and licences
         if: ${{ !inputs.for_signing }}
         shell: bash
-        env:
-          BINARY: ${{ steps.package.outputs.binary }}
         run: |
           set -euo pipefail
           cp -R CHANGELOG.md LICENSE-APACHE LICENSE-MIT NOTICE ATTRIBUTION.md licenses packaging/START-HERE.txt dist/
           mkdir dist/examples
           cp examples/imu-dashboard.cydervis examples/imu.dbc examples/imu-simulator.log dist/examples/
           cd dist
-          sha256sum "$BINARY" > SHA256SUMS
+          sha256sum -b cydervis-* | sed 's/ [*]/  /' | tee SHA256SUMS
           printf 'Built from %s at %s\n' "$GITHUB_REPOSITORY" "$GITHUB_SHA" > BUILD.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

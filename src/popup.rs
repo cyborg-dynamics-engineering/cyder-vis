@@ -21,7 +21,11 @@ pub fn viewport(size: [f32; 2], minimum: [f32; 2]) -> ViewportBuilder {
     let builder = ViewportBuilder::default();
     // Wayland matches every top-level window to the same desktop entry.
     #[cfg(target_os = "linux")]
-    let builder = builder.with_app_id(env!("CARGO_PKG_NAME"));
+    let builder = builder.with_app_id(if crate::local_data::deb_installed() {
+        "com.cyborgdynamics.CyderVis"
+    } else {
+        env!("CARGO_PKG_NAME")
+    });
     builder
         .with_inner_size(size)
         .with_min_inner_size(minimum)

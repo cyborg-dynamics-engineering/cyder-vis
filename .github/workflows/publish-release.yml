@@ -1,0 +1,93 @@
+name: Publish verified desktop release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Retry an annotated tag whose release has not been published
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: cydervis-desktop-release
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'cyborg-dynamics-engineering/cyder-vis' &&
+      (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the annotated tag and select its successful main build
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          ref="refs/tags/$RELEASE_TAG"
+          if [[ "$(git cat-file -t "$ref")" != tag ]]; then
+            echo "Lightweight tag without release signatures. Skipping."
+            exit 0
+          fi
+          commit=$(git rev-parse --verify "$ref^{commit}")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$commit" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+          fi
+          git merge-base --is-ancestor "$commit" origin/main
+          git diff --exit-code "$commit" origin/main -- packaging/desktop-release.pub
+          git checkout --detach "$commit"
+          sudo apt-get update
+          sudo apt-get install -y python3-cryptography
+          git for-each-ref --format='%(contents:body)' "$ref" > signatures.json
+          run=$(/usr/bin/python3 -I scripts/sign-updates.py check signatures.json)
+          built=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '
+            select(.conclusion == "success" and .event == "push" and .head_branch == "main"
+                   and .path == ".github/workflows/test.yml") | .head_sha')
+          test "$built" = "$commit"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        if: steps.source.outputs.run != ''
+        with:
+          run-id: ${{ steps.source.outputs.run }}
+          github-token: ${{ github.token }}
+          pattern: cydervis-*
+          path: reviewed
+      - name: Verify all signatures against the original build
+        if: steps.source.outputs.run != ''
+        run: |
+          set -euo pipefail
+          mkdir dist
+          for platform in linux-x86_64 windows-x86_64; do
+            name="cydervis-${RELEASE_TAG#v}-$platform"
+            cp "reviewed/$name/$name"* dist/
+          done
+          /usr/bin/python3 -I scripts/sign-updates.py verify signatures.json dist notes.md
+      - name: Verify draft uploads and publish as latest
+        if: steps.source.outputs.run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$RELEASE_TAG" dist/* --verify-tag --draft \
+            --title "CyderVis $RELEASE_TAG" --notes-file notes.md
+          gh api "repos/$GITHUB_REPOSITORY/releases" | jq --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag and .draft)' > draft.json
+          /usr/bin/python3 -I scripts/sign-updates.py check-draft draft.json dist
+          gh release edit "$RELEASE_TAG" --draft=false --latest
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
+          /usr/bin/python3 -I scripts/sign-updates.py confirm latest.json dist

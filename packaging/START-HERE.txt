@@ -1,6 +1,7 @@
 CyderVis desktop
 
-Open the versioned executable in this folder. The Linux build targets Ubuntu
+Use the Windows -setup.exe or Linux .deb installer for desktop integration.
+For a portable copy, run the standalone executable. The Linux build targets Ubuntu
 24.04 (glibc 2.39) or a compatible newer system. On Linux, first run
 chmod +x cydervis-*-linux-x86_64. Dismiss the can-utils prompt for offline use.
 
@@ -16,9 +17,9 @@ Transmit only on an authorised, isolated bench or a virtual interface. Pause
 view leaves recording and periodic sends running. Use Stop All TX to disarm
 sends. A write in progress can still finish.
 
-BUILD.txt identifies the source commit. SHA256SUMS covers the executable.
+BUILD.txt identifies the source commit. SHA256SUMS covers both downloads.
 On Linux, run sha256sum -c SHA256SUMS. In PowerShell, compare the SHA256 hash
-from Get-FileHash .\cydervis-*.exe with the entry in SHA256SUMS.
+from Get-FileHash .\cydervis-*.exe with the entries in SHA256SUMS.
 
 Manual    https://cyborg-dynamics-engineering.github.io/cyder-vis/
 Support   https://github.com/cyborg-dynamics-engineering/cyder-vis/blob/main/SUPPORT.md

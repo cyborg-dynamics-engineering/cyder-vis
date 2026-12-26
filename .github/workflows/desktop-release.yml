@@ -28,6 +28,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/sign-updates.py
+            packaging/desktop-release.pub
             Cargo.toml
             CHANGELOG.md
           sparse-checkout-cone-mode: false
@@ -40,13 +41,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3-cryptography
-      - name: Sign both portable executables
+      - name: Sign installers and portable executables
         id: sign
         env:
-          CYDERVIS_UPDATE_KEY: ${{ vars.CYDERVIS_UPDATE_KEY }}
           CYDERVIS_UPDATE_SIGNING_KEY: ${{ secrets.CYDERVIS_UPDATE_SIGNING_KEY }}
         run: |
-          tag=$(/usr/bin/python3 -I scripts/sign-updates.py dist "$RUNNER_TEMP/notes.md")
+          tag=$(/usr/bin/python3 -I scripts/sign-updates.py draft dist "$RUNNER_TEMP/notes.md")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Create a draft for review
         env:

@@ -12,6 +12,9 @@ const ID: &str = env!("CARGO_PKG_NAME");
 const HEADER: &str = "[Desktop Entry]\nX-CyderVis-Generated=true\n";
 
 pub(super) fn register() -> io::Result<()> {
+    if local_data::deb_installed() {
+        return Ok(());
+    }
     let home = local_data::data_root().map_err(io::Error::other)?;
     let dirs = env::var_os("XDG_DATA_DIRS")
         .filter(|value| !value.is_empty())

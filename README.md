@@ -39,14 +39,16 @@
 
 ## Get CyderVis
 
-Follow the [installation guide](INSTALL.md) for the portable builds on [GitHub Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases). If the release predates dashboards, [build this checkout](#for-developers) to use the features shown here.
+[CyderVis v0.2.0](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.2.0) runs offline without a CAN adapter.
 
-| Platform | Portable filename ending | Live CAN |
+| Platform | Installer | Optional portable download |
 | --- | --- | --- |
-| [Windows](docs/src/getting_started_windows.md) | `windows-x86_64.exe` | Use a protocol v1 `canserver` for classic CAN. |
-| [Linux](docs/src/getting_started_linux.md) | `linux-x86_64` | Use SocketCAN for classic CAN, virtual buses and [CAN FD on compatible links](docs/src/can-fd.md#can-fd). |
+| [Windows x86-64](docs/src/getting_started_windows.md) | [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-windows-x86_64-setup.exe) | [Standalone EXE](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-windows-x86_64.exe) |
+| [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-linux-x86_64) |
 
-The adjacent `.sig` files are detached signatures. Click the version number in CyderVis for [release notes and update controls](docs/src/updates.md#updating-cydervis). Signed portable builds check at startup and daily. You choose when to install and restart.
+See the [installation guide](INSTALL.md) for verification, system requirements and removal. Windows uses a protocol v1 canserver for live CAN. Linux uses SocketCAN, including [CAN FD on compatible links](docs/src/can-fd.md#can-fd).
+
+Click the version number for [release notes and update controls](docs/src/updates.md#updating-cydervis). Use APT to upgrade the Debian package.
 
 ## Features
 

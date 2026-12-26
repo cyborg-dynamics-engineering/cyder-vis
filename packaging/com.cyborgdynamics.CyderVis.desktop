@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=CyderVis
+GenericName=CAN Bus Visualizer
+Comment=Monitor CAN traffic, decode DBC signals and record data
+Exec=/usr/bin/cydervis %f
+Icon=cydervis
+Terminal=false
+Categories=Development;Engineering;
+MimeType=application/x-cydervis-project;application/x-cydervis-workspace;
+StartupWMClass=com.cyborgdynamics.CyderVis
