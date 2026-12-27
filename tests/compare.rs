@@ -44,3 +44,19 @@ fn compare_process_statuses_and_three_second_offset() {
     assert_eq!(check(&a, &b, "can0/123", &d.path().join("loss.json")), 2);
     assert_eq!(check(&a, &b, "invalid", &d.path().join("invalid.json")), 3);
 }
+
+#[test]
+fn compare_offset_keeps_nanoseconds() {
+    let d = tempfile::tempdir().unwrap();
+    let a = d.path().join("reference.log");
+    let b = d.path().join("candidate.log");
+    let out = d.path().join("report.json");
+    let input = "(1700000000.000000000) can0 456#00\n\
+                 (1700000000.000001100) can0 123#00\n\
+                 (1700000000.010000000) can0 456#FF\n";
+    fs::write(&a, input).unwrap();
+    fs::write(&b, input.replace("000001100", "000001900")).unwrap();
+    assert_eq!(check(&a, &b, "can0/123", &out), 0);
+    let report: serde_json::Value = serde_json::from_slice(&fs::read(out).unwrap()).unwrap();
+    assert_eq!(report["offset_ns"], 800);
+}

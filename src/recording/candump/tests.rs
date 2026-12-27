@@ -15,6 +15,46 @@ const LOG: &str = "(1710000000.123456789) can0 123#0000000000002000
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 const CANCEL: &AtomicBool = &ACTIVE;
 
+#[test]
+fn classical_raw_dlc_survives_import_and_mf4_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let parser = CanParser::new();
+    let mut recorder =
+        Recorder::start(dir.path(), 0, "mf4", parser.clone(), Default::default()).unwrap();
+    let cases = [("123#1122334455667788_C", 12, 8), ("456#R8_F", 15, 0)];
+    for (body, raw, payload_len) in cases {
+        let line = format!("(100.0) can0 {body}");
+        let (_, bus, mut frame) = parse(line.as_bytes()).unwrap();
+        assert_eq!(frame.dlc(), raw);
+        assert_eq!(
+            if frame.is_rtr() {
+                0
+            } else {
+                frame.data().len()
+            },
+            payload_len
+        );
+        frame.set_timestamp(Some(1));
+        recorder.record(&frame, bus, None).unwrap();
+    }
+    recorder.finish().unwrap();
+    let mut mf4 = Capture::open(&recorder.paths[0], CANCEL).unwrap();
+    for (group, (body, raw, _)) in cases.into_iter().enumerate() {
+        let row = mf4.row(group, 0, &parser).unwrap();
+        assert_eq!(row.raw, body);
+        assert_eq!(row.frame.unwrap().dlc(), raw);
+    }
+    for malformed in [
+        "123#1122_C",
+        "456#R7_F",
+        "123##1AABB_F",
+        "123#1122334455667788_8",
+    ] {
+        let line = format!("(100) can0 {malformed}");
+        assert!(parse(line.as_bytes()).is_err());
+    }
+}
+
 fn export(path: &Path, parser: &CanParser, dest: &Path) -> String {
     let mut capture = Capture::open(path, CANCEL).unwrap();
     let mut sel = Selection::build(&mut capture, parser, &FilterSpec::default(), CANCEL).unwrap();

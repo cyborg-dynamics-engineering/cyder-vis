@@ -69,7 +69,7 @@ struct Run {
     events: BTreeMap<Key, Vec<At>>,
     first: i64,
     last: i64,
-    anchor: Option<At>,
+    anchor: Option<(At, i128)>,
     loss: Option<String>,
 }
 
@@ -188,7 +188,7 @@ fn read(path: &Path, o: &Options, parser: &CanParser, cancel: &AtomicBool) -> Re
                 .iter()
                 .find(|s| s.name == o.signal)
                 .map(|s| s.value);
-            candidates.push((at, sample));
+            candidates.push((at, pos.ns, sample));
         }
         run.events.entry(key).or_default().push(at);
         Ok(())
@@ -201,13 +201,13 @@ fn read(path: &Path, o: &Options, parser: &CanParser, cancel: &AtomicBool) -> Re
     for events in run.events.values_mut() {
         events.sort_by_key(|a| (a.us, a.group, a.record));
     }
-    candidates.sort_by_key(|(a, _)| (a.us, a.group, a.record));
+    candidates.sort_by_key(|(at, ns, _)| (*ns, at.group, at.record));
     let mut previous = None;
-    for (at, sample) in candidates {
+    for (at, ns, sample) in candidates {
         if o.signal.is_empty()
             || previous.is_some_and(|v| v < o.rising) && sample.is_some_and(|v| v >= o.rising)
         {
-            run.anchor = Some(at);
+            run.anchor = Some((at, ns));
             break;
         }
         previous = sample;
@@ -307,7 +307,7 @@ pub fn compare(
     let mut report = Report {
         result: "inconclusive",
         reasons: Vec::new(),
-        alignment: [a.anchor, b.anchor],
+        alignment: [a.anchor.map(|(at, _)| at), b.anchor.map(|(at, _)| at)],
         options,
         offset_ns: None,
         overlap_us: None,
@@ -326,11 +326,10 @@ pub fn compare(
                 .push(format!("{role} · no matching alignment event"));
         }
     }
-    let (Some(left), Some(right)) = (a.anchor, b.anchor) else {
+    let (Some((left, left_ns)), Some((right, right_ns))) = (a.anchor, b.anchor) else {
         return Ok(report);
     };
-    report.offset_ns =
-        Some(b.epoch - a.epoch + 1000 * (i128::from(right.us) - i128::from(left.us)));
+    report.offset_ns = Some(b.epoch - a.epoch + right_ns - left_ns);
     let start = (a.first - left.us).max(b.first - right.us);
     let end = (a.last - left.us).min(b.last - right.us);
     if start >= end {
