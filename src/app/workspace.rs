@@ -354,6 +354,13 @@ impl App {
             }
             Tab::Timing => self.live.timing(ui, &mut self.engine),
             Tab::Dashboard => {
+                #[cfg(target_arch = "wasm32")]
+                let demo = &mut self.simulation;
+                #[cfg(not(target_arch = "wasm32"))]
+                let demo = &mut self.project.example;
+                if let Some(demo) = demo {
+                    demo.controls(ui, self.engine.display_paused);
+                }
                 self.live.dashboard(ui, &mut self.engine);
                 if let Some(n) = self.live.locate.take() {
                     self.trace.table.select(n, true);

@@ -84,7 +84,7 @@ pub struct Workspace {
     channels: BTreeMap<String, Vec<CanFrame>>,
     filename: String,
     database: String,
-    simulated: bool,
+    simulation: Option<motion::Demo>,
     action: String,
     icon: egui::TextureHandle,
     dragging_tab: Option<Tab>,
@@ -159,7 +159,7 @@ impl Workspace {
             channels: Default::default(),
             filename: String::new(),
             database: String::new(),
-            simulated: false,
+            simulation: None,
             action: String::new(),
             dragging_tab: None,
             project: Default::default(),
@@ -199,13 +199,13 @@ impl Workspace {
         if self.engine.online {
             return Err("Disconnect USB before opening the example.".into());
         }
-        self.example()
+        self.example(true)
     }
     pub fn draw(&mut self, json: &str, time: f64) -> Result<Vec<u8>, String> {
         let input: input::Frame = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let fresh = input.fresh;
-        if self.simulated {
-            self.engine.timing = Default::default();
+        if let Some(simulation) = &mut self.simulation {
+            simulation.advance(time, &mut self.engine)?;
         }
         self.engine.plot(&mut self.live);
         self.tx.tick(&mut self.engine);
@@ -239,10 +239,10 @@ impl Workspace {
                 self.project.watches.clear();
                 self.live = Live::default();
                 self.engine.plotted.clear();
-                if self.simulated {
+                if self.simulation.is_some() {
                     self.channels.clear();
                     self.filename.clear();
-                    self.simulated = false;
+                    self.simulation = None;
                 }
                 if self.engine.online || (self.engine.bus == "usb0" && self.channels.is_empty()) {
                     self.engine.redecode();
@@ -302,14 +302,14 @@ impl Workspace {
             }
             let channels = log(data)?;
             let bus = channels.keys().next().unwrap().clone();
-            if self.simulated {
+            if self.simulation.is_some() {
                 self.engine = Engine::default();
                 self.tx = Default::default();
                 self.project = Default::default();
                 self.live = Live::default();
                 self.database.clear();
             }
-            self.simulated = false;
+            self.simulation = None;
             self.channels = channels;
             self.filename = name;
             self.select_bus(bus);
@@ -352,21 +352,34 @@ impl Workspace {
 }
 
 impl Workspace {
-    fn example(&mut self) -> Result<(), String> {
-        let mut frames = Vec::new();
-        motion::frames(|f, _| frames.push(f))?;
-        self.channels = BTreeMap::from([("example".into(), frames)]);
-        self.simulated = true;
+    fn example(&mut self, running: bool) -> Result<(), String> {
+        self.channels.clear();
         self.project = Default::default();
         self.tx = Default::default();
         self.trace = Default::default();
         self.engine = Engine::default();
         self.engine.dbc_generation = 1;
-        self.engine.parser = parser(include_bytes!("../examples/imu.dbc"))?;
-        self.database = "imu.dbc".into();
-        self.filename = "Motion dashboard".into();
+        let (name, dbc, project) = if running {
+            (
+                "vehicle",
+                include_bytes!("../examples/vehicle.dbc").as_slice(),
+                include_bytes!("../examples/vehicle.cydervis").as_slice(),
+            )
+        } else {
+            (
+                "imu",
+                include_bytes!("../examples/imu.dbc").as_slice(),
+                EXAMPLE.as_bytes(),
+            )
+        };
+        self.engine.parser = parser(dbc)?;
+        self.database = format!("{name}.dbc");
+        self.filename = format!("{name} dashboard");
         self.select_bus("example".into());
-        self.open("imu-dashboard.cydervis".into(), EXAMPLE.as_bytes())
+        self.open(format!("{name}.cydervis"), project)?;
+        self.engine.timing = Default::default();
+        self.simulation = Some(motion::Demo::start(&mut self.engine, running)?);
+        Ok(())
     }
     fn select_bus(&mut self, bus: String) {
         self.engine
@@ -376,6 +389,9 @@ impl Workspace {
         self.trace.filter.clear();
     }
     fn ui(&mut self, ctx: &Context) {
+        if self.simulation.as_ref().is_some_and(|s| s.running()) && !self.engine.display_paused {
+            ctx.request_repaint_after(motion::REPAINT);
+        }
         self.panels(ctx);
         self.tx.windows(ctx);
         self.trace.filter_window(ctx, &mut self.engine);

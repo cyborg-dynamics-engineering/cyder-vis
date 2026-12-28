@@ -1,0 +1,57 @@
+VERSION "1.0"
+
+NS_ :
+    SIG_VALTYPE_
+
+BS_:
+
+BU_: Drive PDU GNSS IMU Display
+
+BO_ 512 Motor: 8 Drive
+ SG_ rpm : 0|16@1+ (1,0) [0|8000] "rpm" Display
+ SG_ torque : 16|16@1- (0.1,0) [-200|200] "Nm" Display
+ SG_ temperature : 32|16@1+ (0.1,0) [0|150] "deg C" Display
+ SG_ motor_current : 48|16@1- (0.1,0) [-200|500] "A" Display
+
+BO_ 513 Battery: 8 PDU
+ SG_ voltage : 0|16@1+ (0.01,0) [0|100] "V" Display
+ SG_ current : 16|16@1- (0.1,0) [-200|500] "A" Display
+ SG_ charge : 32|16@1+ (0.01,0) [0|100] "%" Display
+ SG_ power : 48|16@1- (0.01,0) [-20|50] "kW" Display
+
+BO_ 514 PowerDistribution: 8 PDU
+ SG_ drive : 0|1@1+ (1,0) [0|1] "" Display
+ SG_ lights : 1|1@1+ (1,0) [0|1] "" Display
+ SG_ pump : 2|1@1+ (1,0) [0|1] "" Display
+ SG_ fan : 3|1@1+ (1,0) [0|1] "" Display
+ SG_ light_current : 16|16@1+ (0.01,0) [0|20] "A" Display
+ SG_ pump_current : 32|16@1+ (0.01,0) [0|20] "A" Display
+ SG_ fan_current : 48|16@1+ (0.01,0) [0|20] "A" Display
+
+BO_ 515 GPSPosition: 8 GNSS
+ SG_ latitude : 0|32@1- (0.0000001,0) [-90|90] "deg" Display
+ SG_ longitude : 32|32@1- (0.0000001,0) [-180|180] "deg" Display
+
+BO_ 516 GPSMotion: 8 GNSS
+ SG_ speed : 0|16@1+ (0.01,0) [0|200] "km/h" Display
+ SG_ heading : 16|16@1+ (0.01,0) [0|360] "deg" Display
+ SG_ altitude : 32|16@1- (0.1,0) [-400|3000] "m" Display
+ SG_ satellites : 48|8@1+ (1,0) [0|50] "" Display
+ SG_ fix : 56|8@1+ (1,0) [0|3] "" Display
+
+BO_ 2148008194 GyroData: 6 Vector__XXX
+    SG_ x : 0|16@1- (1,0) [0|0] "" Vector__XXX
+    SG_ y : 16|16@1- (1,0) [0|0] "" Vector__XXX
+    SG_ z : 32|16@1- (1,0) [0|0] "" Vector__XXX
+
+BO_ 2148008450 AccelData: 6 Vector__XXX
+    SG_ x : 0|16@1- (1,0) [0|0] "" Vector__XXX
+    SG_ y : 16|16@1- (1,0) [0|0] "" Vector__XXX
+    SG_ z : 32|16@1- (1,0) [0|0] "" Vector__XXX
+
+BO_ 2148008706 TiltAngles: 8 Vector__XXX
+    SG_ pitch : 0|32@1+ (1,0) [0|0] "degrees" Vector__XXX
+    SG_ roll : 32|32@1+ (1,0) [0|0] "degrees" Vector__XXX
+
+SIG_VALTYPE_ 2148008706 pitch : 1;
+SIG_VALTYPE_ 2148008706 roll : 1;

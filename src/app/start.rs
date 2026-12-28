@@ -68,12 +68,12 @@ impl App {
                     let size = vec2(width - 196., 0.);
                     ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
                         ui.heading("Explore a dashboard");
-                        ui.label(
-                            "Inspect 12 seconds of simulated motion, then follow a sample \
-                             back to its CAN frame.",
-                        );
+                        ui.label("Switch power circuits and watch vehicle telemetry, or open a fixed 12-second IMU snapshot.");
                         ui.add_space(3.);
-                        self.example_button(ui);
+                        ui.horizontal_wrapped(|ui| {
+                            self.example_button(ui);
+                            self.snapshot_button(ui);
+                        });
                     });
                     preview(ui);
                 });

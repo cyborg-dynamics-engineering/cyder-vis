@@ -21,14 +21,14 @@ impl Workspace {
         self.usb.available = available;
     }
     pub fn usb_connected(&mut self, device: String) {
-        if self.simulated {
+        if self.simulation.is_some() {
             self.tx = Default::default();
             self.engine = Engine::default();
             self.project = Default::default();
             self.live = Live::default();
             self.database.clear();
         }
-        self.simulated = false;
+        self.simulation = None;
         self.channels.clear();
         self.filename = device;
         self.select_bus("usb0".into());
@@ -142,7 +142,7 @@ impl Workspace {
             3.5,
             Stroke::new(1.3_f32, ui.visuals().weak_text_color()),
         );
-        if self.simulated {
+        if self.simulation.is_some() {
             ui.colored_label(ACCENT, "Simulated · Offline");
         } else if self.channels.len() > 1 {
             let mut channel = self.engine.bus.clone();
@@ -163,12 +163,18 @@ impl Workspace {
         }
     }
 
+    fn driver_note(ui: &mut Ui) {
+        ui.weak(
+            "The web app supports only the gs_usb driver. For more drivers, use the desktop app.",
+        );
+    }
     pub(super) fn usb_setup(&mut self, ui: &mut Ui) {
         if self.usb.available {
-            ui.label("Connect an SH-C31A or compatible gs_usb adapter directly in this tab.");
+            ui.label("Connect an SH-C31A or compatible adapter directly in this tab.");
         } else {
             ui.label("Use Chrome or Edge with WebUSB for direct CAN access. You can open files in this browser.");
         }
+        Self::driver_note(ui);
         ui.add_space(3.);
         ui.horizontal(|ui| {
             let button=Button::new(RichText::new(if self.usb.connecting {"Connecting…"} else {"Connect USB…"}).strong().color(Color32::from_rgb(14,36,38))).fill(ACCENT);
@@ -214,6 +220,7 @@ impl Workspace {
             });
         });
         ui.add_space(4.);
+        Self::driver_note(ui);
         egui::Grid::new("can-interfaces")
             .striped(true)
             .min_row_height(30.)

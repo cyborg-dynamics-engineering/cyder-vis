@@ -28,7 +28,8 @@ for name in ('hosted.js', 'gs-usb.js', 'controls.js', 'paint.js', 'app.css'):
     shutil.copyfile(root/'web'/name, out/name)
 shutil.copyfile(root/'web/hosted.html', out/'index.html')
 shutil.copyfile(root/'assets/icon_flat.png', out/'icon.png')
-shutil.copyfile(root/'examples/imu.dbc', out/'imu.dbc')
+for name in ('imu.dbc', 'vehicle.dbc', 'vehicle.cydervis'):
+    shutil.copyfile(root/'examples'/name, out/name)
 inventory = runpy.run_path('scripts/desktop-licences.py')
 licences = json.loads(inventory['generate']('cydervis-web', [target]))
 with (out/'licences.txt').open('w', encoding='utf-8') as f:

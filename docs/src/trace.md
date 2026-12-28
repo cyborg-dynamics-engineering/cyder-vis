@@ -2,7 +2,7 @@
 
 ## Inspecting the live trace
 
-To practise offline, choose **Try dashboard example → Open**. The last row is frame 1,803 on the simulated bus. Its two floating-point values are 10° pitch and 20° roll.
+To practise offline, choose **Interface → Open snapshot**. The last row is frame 1,803 on the simulated bus. Its two floating-point values are 10° pitch and 20° roll.
 
 Select **Trace** to see the frame table. Use the filter bar at the top to limit events. Expand **Recording & filters** at the bottom for [recording and triggers](record.md). Select [Receive](receive.md) for the latest values grouped by ID.
 

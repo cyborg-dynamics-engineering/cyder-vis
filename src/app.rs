@@ -43,6 +43,7 @@ pub enum Document {
     Project(PathBuf),
     Workspace(PathBuf),
     Example,
+    Snapshot,
 }
 
 pub fn run() -> eframe::Result {
@@ -441,6 +442,7 @@ impl App {
         self.interfaces
             .tick(ctx, &mut self.engine, interface_visible);
         self.tick_peer(ctx);
+        self.advance_example(ctx);
         self.tx.tick(&mut self.engine);
         self.live.update(&mut self.engine);
         self.panels(ctx);

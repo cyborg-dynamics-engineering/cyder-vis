@@ -58,6 +58,12 @@ impl Engine {
     pub fn can_export(&self) -> bool {
         !self.device.is_empty() && !self.preview.is_empty()
     }
+    pub fn example_visibility(&self, frame: &CanFrame) -> (bool, bool) {
+        (
+            self.dbc_filter.matches(frame),
+            self.filter.matches(frame, "example"),
+        )
+    }
     pub fn interface(&self) -> &str {
         if self.online { &self.device } else { &self.bus }
     }
