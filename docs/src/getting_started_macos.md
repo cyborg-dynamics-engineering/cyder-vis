@@ -4,7 +4,7 @@ The desktop runs on Apple Silicon and Intel Macs. You can explore the example da
 
 ## Install CyderVis
 
-Download the [universal Mac app](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-macos-universal.zip), extract it and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization. If macOS blocks the download, you can build from source below. To update, close the app and replace the whole bundle.
+Download the [universal Mac app](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.1/cydervis-0.3.1-macos-universal.zip), extract it and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization. If macOS blocks the download, you can build from source below. To update, close the app and replace the whole bundle.
 
 ## Build and launch
 

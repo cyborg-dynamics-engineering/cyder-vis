@@ -577,7 +577,9 @@ impl App {
     pub(super) fn example_button(&mut self, ui: &mut Ui) -> bool {
         let clicked = ui
             .button("Try dashboard example")
-            .on_hover_text("Open a simulated dashboard and trace offline. No CAN adapter needed.")
+            .on_hover_text(
+                "Open the dashboard demonstration and trace offline. No CAN adapter needed.",
+            )
             .clicked();
         if clicked {
             self.project.pending = Some((Document::Example, None));

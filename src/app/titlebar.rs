@@ -214,7 +214,7 @@ impl App {
                 Stroke::new(1.3_f32, ui.visuals().weak_text_color()),
             );
             if self.project.example.is_some() && engine.interface().is_empty() {
-                ui.colored_label(ACCENT, "Simulated · Offline");
+                ui.colored_label(ACCENT, "Demonstration · Offline");
             } else {
                 ui.weak("Disconnected");
             }

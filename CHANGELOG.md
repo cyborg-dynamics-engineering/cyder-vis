@@ -1,5 +1,11 @@
 # CyderVis release notes
 
+## v0.3.1
+
+- Choose **Try dashboard example** to start a continuous vehicle demonstration. Switch the drive, lights, pump and fan to see their effect on current, battery voltage, motor speed, temperature and GPS position.
+- Check **Interface** to see whether the demonstration is running or paused. Choose **Stop demonstration** to clear the sample readings before connecting an adapter. Pausing the view keeps the connection controls disabled.
+- Use **Open snapshot** for the fixed 12-second motion exercise. The web app also identifies gs_usb as its supported driver and directs users to the desktop app for other drivers.
+
 ## v0.3.0
 
 - Open the web app from the CyderVis website. Use the same seven tabs, split views, dashboard controls, filters, transmit rows and DBC editor as on desktop. Inspect local candump logs and download a project for desktop use.

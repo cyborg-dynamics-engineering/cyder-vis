@@ -6,7 +6,7 @@ Run these commands from a terminal with CyderVis on your path, or substitute the
 
 | Command | Result |
 | --- | --- |
-| `cydervis --demo` | Open a [simulated vehicle dashboard](index.md#open-your-first-dashboard) in the desktop app. |
+| `cydervis --demo` | Open a [vehicle demonstration](index.md#open-your-first-dashboard) in the desktop app. |
 | `cydervis web` | [Run the web app](#run-the-web-app) on the computer connected to the CAN adapter. |
 | `cydervis bench.cydervis` | Open a saved project offline. |
 | `cydervis bench.cyderworkspace` | Load a [workspace](workspace.md#transfer-a-workspace) with embedded DBCs and interface settings. Both buses stay disconnected. |
@@ -17,13 +17,13 @@ The [example files and exercises](https://github.com/cyborg-dynamics-engineering
 
 ## Run the web app
 
-[Open the web app](https://app.cydervis.com/) without installing CyderVis. On **Interface**, select **Try dashboard example** to [run a vehicle simulation](https://app.cydervis.com/?demo). The simulated switches operate only the model. **Open snapshot** loads the fixed motion exercise. **Open files…** accepts a compact candump log, an optional DBC and a single-database `.cydervis` dashboard. Drop them together or open the log first. Use the channel selector for multi-bus logs. Files stay in the browser. The limits are 16 MiB per file and 100,000 frames. Use the local app for larger logs and MF4.
+[Open the web app](https://app.cydervis.com/) without installing CyderVis. On **Interface**, select **Try dashboard example** to [run a vehicle demonstration](https://app.cydervis.com/?demo). The switches control only the demonstration vehicle. **Open snapshot** loads the fixed motion exercise. **Open files…** accepts a compact candump log, an optional DBC and a single-database `.cydervis` dashboard. Drop them together or open the log first. Use the channel selector for multi-bus logs. Files stay in the browser. The limits are 16 MiB per file and 100,000 frames. Use the local app for larger logs and MF4.
 
 Open the top-left menu and choose **Save project as…** to download the dashboard layout, watchlists and split tabs. Keep it beside the matching DBC. Use [vehicle.dbc](https://app.cydervis.com/vehicle.dbc) for the vehicle demo or [imu.dbc](https://app.cydervis.com/imu.dbc) for the snapshot. Saved layouts exclude recordings, connection settings and transmit drafts.
 
 ### Connect to a live bus
 
-1. [Open the web app](https://app.cydervis.com/) in Chrome or Edge. On **Interface**, choose **Stop simulation** if the vehicle demo is running or paused. Save any dashboard edits you want to keep before connecting USB. A new USB session starts without the example dashboard or DBC.
+1. [Open the web app](https://app.cydervis.com/) in Chrome or Edge. On **Interface**, choose **Stop demonstration** if the vehicle demo is running or paused. Save any dashboard edits you want to keep before connecting USB. A new USB session starts without the example dashboard or DBC.
 2. On an authorised bus, choose the matching bitrate. Click **Connect USB…**, select the adapter in the browser and grant access. Check the serial number if several are connected. The app supports channel 0 of an SH-C31A or compatible gs_usb adapter (USB ID `1d50:606f`) in Classical CAN mode.
 3. **Receive** shows the latest values. Open a matching DBC to chart signals. Use **Trace** to see individual frames. **Save CAN log** in Interface or Trace exports the most recent 100,000 frames as candump with browser arrival times. The capture stays on this computer.
 4. To [send on an isolated bench](transmit.md#transmitting-from-the-browser), verify the target in **Transmit**, then choose **Enable TX**. **Stop All TX** disarms. Choose **Disconnect** in Interface when finished. The CAN controller can acknowledge frames even when application TX is off.
@@ -38,7 +38,7 @@ For SocketCAN, canserver or desktop recording features, run `cydervis web --open
 cargo run --locked -- web --open
 ```
 
-Omit `--open` to print the private link without launching a browser. In PowerShell, use `.\cydervis.exe web | Out-String -Stream` to see the launch link. Add `--port 0` to pick a free port if 8080 is busy. Add `--demo` to start with the simulated vehicle dashboard and its DBC.
+Omit `--open` to print the private link without launching a browser. In PowerShell, use `.\cydervis.exe web | Out-String -Stream` to see the launch link. Add `--port 0` to pick a free port if 8080 is busy. Add `--demo` to start with the vehicle demonstration and its DBC.
 
 1. If the private tab did not open automatically, open the **full private link** from the terminal in one browser tab on the same computer. Use a browser with WebGL 2 and Web Locks. Keep the link private. It grants control of this CyderVis session, including CAN transmission, local files and interface settings.
 2. Choose **Interface**. If the adapter is stopped, choose **Add interface…**, select the device and the bitrate used on the bus, then choose **Start**. Approve any operating system prompt on the host.

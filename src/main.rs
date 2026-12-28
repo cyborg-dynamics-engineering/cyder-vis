@@ -10,7 +10,7 @@ Usage: cydervis [PROJECT.cydervis | FILE.cyderworkspace | --demo]
        cydervis record --help
        cydervis compare --help
 
-Open a project offline or use --demo to inspect a simulated dashboard.
+Open a project offline or use --demo to open the vehicle demonstration.
 Use web to serve the desktop interface in a browser on this computer.
 With no arguments, open the disconnected desktop workspace.
   -h, --help       Show this help

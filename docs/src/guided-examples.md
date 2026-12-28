@@ -2,7 +2,7 @@
 
 Start with the built-in motion snapshot on Windows or Linux. The first seven exercises use only the app. The [workspace exercise](#reopen-a-two-bus-workspace) includes a sample file. Only the [heartbeat exercise](#capture-a-missing-heartbeat) needs live traffic, supplied by two virtual interfaces on Linux.
 
-**Start or reset the snapshot.** Save any work you want to keep, close the message filter and disconnect. On **Interface**, choose **Open snapshot** and confirm if prompted. **Try dashboard example** opens the continuously updating vehicle instead. Look for **Simulated · Offline**. Opening the example replaces the current dashboard and transmit drafts. Opening a saved project restores the layout without the 12 seconds of samples.
+**Start or reset the snapshot.** Save any work you want to keep, close the message filter and disconnect. On **Interface**, choose **Open snapshot** and confirm if prompted. **Try dashboard example** opens the continuously updating vehicle instead. Look for **Demonstration · Offline**. Opening the example replaces the current dashboard and transmit drafts. Opening a saved project restores the layout without the 12 seconds of samples.
 
 [Match a gauge](#match-a-gauge-to-a-message) · [Duplicate a dashboard](#try-a-second-dashboard) · [Measure peaks](#measure-two-pitch-peaks) · [Compare frames](#compare-two-tiltangles-frames) · [Reuse filters](#filter-two-views-independently) · [Draft a message](#prepare-a-message-offline) · [Save a watchlist](#save-a-watchlist) · [Reopen two buses](#reopen-a-two-bus-workspace) · [Capture a timeout](#capture-a-missing-heartbeat)
 
@@ -83,7 +83,7 @@ Show two message types in Receive while keeping just one in Trace. Use the snaps
 
 ## Prepare a message offline
 
-Reconstruct the last pair of gauge values in two ways. Stay **Simulated · Offline** and leave **Send** unchecked throughout.
+Reconstruct the last pair of gauge values in two ways. Stay **Demonstration · Offline** and leave **Send** unchecked throughout.
 
 1. Open **Transmit → Float32 calculator**. Select **Little-endian**. Enter `10` and then `20`. The byte groups are `00 00 20 41` and `00 00 a0 41`. Close the calculator.
 2. Choose **+ Add new**, leave **Cycle (ms)** at `0`, tick **EXT** and enter `00080302` in **CAN ID (hex)**. Put the pitch bytes first and the roll bytes second in **Data (hex)**.
@@ -120,7 +120,7 @@ Use a DBC watchlist to keep a selection of message types. Compare its effect on 
 1. On **Bus 1 → Dashboard**, select **Pitch study**. Open the dashboard list again, choose **Rename**, enter `Bench pitch` and choose **Save**.
 2. Select **Bus 2 → Timing**. Choose **Main menu → Export workspace…** and use a new name such as `bench-pitch.cyderworkspace`. If your computer has running adapters, the export can include their details. [Review what a workspace contains](workspace.md#choose-what-to-save) before sharing it.
 3. Load your new file. Check that Bus 2 opens on Timing and that **Bench pitch** is available on Bus 1. **Dashboard 1** should still have its original name.
-4. Before the next exercise, select **Bus 1** and choose **Single bus**. This discards the other slot from the open session. Choose **Open snapshot** to get simulated data again.
+4. Before the next exercise, select **Bus 1** and choose **Single bus**. This discards the other slot from the open session. Choose **Open snapshot** to get the demonstration data again.
 
 ## Capture a missing heartbeat
 

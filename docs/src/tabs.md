@@ -21,7 +21,7 @@ The [local web app](cli.md#run-the-web-app) uses these same tabs. **Web · RX on
 
 Choose which CAN interface to monitor. The disconnected start screen offers **Try dashboard example**, **Load workspace…**, **Open project…**, **MF4 viewer**, **Open DBC tool…** and **User manual**. If you see a list of interfaces or presets instead, use the **Main menu** for these tools.
 
-The amber **Simulation running** or **Simulation paused** banner appears while the vehicle demo is loaded. Choose **Stop simulation** to clear its samples and enable the connection controls. In the web app, click **Connect USB…** to choose an adapter. The fixed **Open snapshot** example does not generate a continuous stream.
+The amber **Demonstration running** or **Demonstration paused** banner appears while the vehicle demo is loaded. Choose **Stop demonstration** to clear its samples and enable the connection controls. In the web app, click **Connect USB…** to choose an adapter. The fixed **Open snapshot** example does not generate a continuous stream.
 
 [![Disconnected Interface tab on Linux with Add interface, Enable two buses and the offline tools](images/cydervis_opened.png)](images/cydervis_opened.png)
 

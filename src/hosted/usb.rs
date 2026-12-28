@@ -21,8 +21,8 @@ impl Workspace {
         self.usb.available = available;
     }
     pub fn usb_connected(&mut self, device: String) -> Result<(), String> {
-        if self.simulation_active() {
-            return Err("Stop simulation before connecting USB.".into());
+        if self.demonstration_active() {
+            return Err("Stop demonstration before connecting USB.".into());
         }
         self.leave_example();
         self.channels.clear();
@@ -144,7 +144,7 @@ impl Workspace {
             Stroke::new(1.3_f32, ui.visuals().weak_text_color()),
         );
         if self.project.example.is_some() {
-            ui.colored_label(ACCENT, "Simulated · Offline");
+            ui.colored_label(ACCENT, "Demonstration · Offline");
         } else if self.channels.len() > 1 {
             let mut channel = self.engine.bus.clone();
             egui::ComboBox::from_id_salt("channel")
@@ -180,10 +180,10 @@ impl Workspace {
         ui.horizontal(|ui| {
             let label = if self.usb.connecting { "Connecting…" } else { "Connect USB…" };
             let button = Button::new(RichText::new(label).strong().color(Color32::from_rgb(14, 36, 38))).fill(ACCENT);
-            let simulating = self.simulation_active();
-            if ui.add_enabled(self.usb.available && !self.usb.connecting && !simulating, button)
-                .on_disabled_hover_text(if simulating {
-                    "Stop simulation before connecting USB."
+            let demo_active = self.demonstration_active();
+            if ui.add_enabled(self.usb.available && !self.usb.connecting && !demo_active, button)
+                .on_disabled_hover_text(if demo_active {
+                    "Stop demonstration before connecting USB."
                 } else if self.usb.connecting {
                     "Waiting for the USB adapter."
                 } else {
@@ -219,7 +219,7 @@ impl Workspace {
                 self.start_page(ui);
             } else {
                 ui.heading("CAN interfaces");
-                self.simulation_notice(ui);
+                self.demonstration_notice(ui);
                 self.usb_setup(ui);
             }
             return;

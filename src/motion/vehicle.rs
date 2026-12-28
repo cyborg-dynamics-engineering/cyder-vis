@@ -132,7 +132,7 @@ impl Vehicle {
     pub(super) fn controls(&mut self, ui: &mut Ui, paused: bool) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 7.;
-            ui.strong("Simulated power");
+            ui.strong("Power switches");
             for (i, name) in ["Drive", "Lights", "Pump", "Fan"].iter().enumerate() {
                 let on = self.switches[i];
                 let state = if on {
@@ -151,7 +151,7 @@ impl Vehicle {
                 if ui
                     .add_enabled(!paused, button)
                     .on_hover_text(format!(
-                        "Switch the simulated {} circuit {}. No CAN transmission.",
+                        "Switch the demonstration {} circuit {}. No CAN transmission.",
                         name.to_lowercase(),
                         if on { "off" } else { "on" }
                     ))

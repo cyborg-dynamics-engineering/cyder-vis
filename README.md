@@ -35,19 +35,19 @@
 1. Switch the pump and lights on and off. Watch the current change. Turn off **Drive** and watch the motor slow and the GPS marker stop.
 2. Choose **Motion** in the dashboard menu. Choose **Edit** on **Attitude & angular velocity**, set **Time span** to **5 seconds**, then choose **Done**. Only this chart changes. Pitch and roll share the upper scale. The three gyro signals share the lower one.
 3. Right-click **Receive → Split below** to keep the source frames in view. Use **Main menu → Save project as…** to keep your layout.
-4. On **Interface**, select **Stop simulation** before connecting an adapter. USB stays disabled while the simulation is running or paused.
+4. On **Interface**, select **Stop demonstration** before connecting an adapter. USB stays disabled while the demonstration is running or paused.
 
 [Follow a pitch peak into Trace](docs/src/guided-examples.md#measure-two-pitch-peaks), [try a virtual CAN bus](docs/src/index.md#try-the-dashboard-on-linux) or [rehearse a recording](examples/README.md#rehearse-a-recording). Opening an example project by itself restores the layout and leaves transmission disarmed. The samples come from **Try dashboard example**.
 
 ## Get CyderVis
 
-[CyderVis v0.3.0](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.3.0) runs offline without a CAN adapter.
+[CyderVis v0.3.1](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.3.1) runs offline without a CAN adapter.
 
 | Platform | Installer | Optional portable download |
 | --- | --- | --- |
-| [Windows x86-64](docs/src/getting_started_windows.md) | [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-windows-x86_64-setup.exe) | [Standalone EXE](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-windows-x86_64.exe) |
-| [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-linux-x86_64) |
-| [macOS Apple Silicon and Intel](docs/src/getting_started_macos.md) | [Universal app ZIP](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-macos-universal.zip) | — |
+| [Windows x86-64](docs/src/getting_started_windows.md) | [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.1/cydervis-0.3.1-windows-x86_64-setup.exe) | [Standalone EXE](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.1/cydervis-0.3.1-windows-x86_64.exe) |
+| [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.1/cydervis-0.3.1-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.1/cydervis-0.3.1-linux-x86_64) |
+| [macOS Apple Silicon and Intel](docs/src/getting_started_macos.md) | [Universal app ZIP](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.1/cydervis-0.3.1-macos-universal.zip) | — |
 
 **macOS** — Extract the ZIP and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization.
 

@@ -29,7 +29,7 @@ pub const WEB_USAGE: &str = "Usage: cydervis web [--port PORT] [--demo] [--open]
 Open the private URL printed in this terminal on the same computer.
   --port PORT   Listen on this loopback port (default 8080, 0 chooses a free port)
   --open        Open the private link in the default browser
-  --demo        Start with the simulated IMU dashboard
+  --demo        Start with the vehicle demonstration
 
 Use Transmit to enable CAN sends after connecting. Cyclic sends continue
 in hidden tabs. Stop All TX, disconnect, reload or close the page to disarm.";

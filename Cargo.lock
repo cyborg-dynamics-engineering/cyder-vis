@@ -955,7 +955,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "cydervis"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "cydervis-web"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "can-dbc",
  "can-dbc-pest",
