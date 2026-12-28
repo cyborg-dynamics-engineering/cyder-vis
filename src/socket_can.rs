@@ -27,13 +27,25 @@ pub struct LinuxCan {
 }
 
 fn link_details(index: u32) -> io::Result<nl::InterfaceDetails> {
+    use neli::err::{NlError, WrappedError};
     // socketcan 3.5 binds each route query to the process ID. Discovery,
     // health polling and FD validation must share that port sequentially.
     static ROUTE_QUERY: Mutex<()> = Mutex::new(());
     let _query = ROUTE_QUERY.lock().unwrap();
-    nl::CanInterface::open_iface(index)
-        .details()
-        .map_err(io::Error::other)
+    // A concurrently spawned child can briefly retain the previous socket
+    // between fork and exec. Retry only a busy port, for at most a few ms.
+    let iface = nl::CanInterface::open_iface(index);
+    for ms in [1, 2, 4] {
+        match iface.details() {
+            Err(NlError::Wrapped(WrappedError::IOError(e)))
+                if e.kind() == io::ErrorKind::AddrInUse =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+            }
+            result => return result.map_err(io::Error::other),
+        }
+    }
+    iface.details().map_err(io::Error::other)
 }
 
 fn metrics(index: u32) -> Metrics {

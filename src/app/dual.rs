@@ -108,7 +108,7 @@ impl App {
             ui.horizontal_wrapped(|ui|{
                 if self.engine.tx_enabled(){
                     ui.strong(format!("TX target · Bus {} · {}",self.engine.slot.unwrap(),self.engine.interface()));
-                }else if ui.add_enabled(self.engine.connected().is_some()&&!self.engine.tx_stopping()&&!peer.tx_stopping(),Button::new(format!("Select bus {} for TX",self.engine.slot.unwrap()))).clicked()&&let Err(e)=self.engine.permit_tx(peer){self.engine.error(e);}
+                }else if !self.engine.receive_only && ui.add_enabled(self.engine.connected().is_some()&&!self.engine.tx_stopping()&&!peer.tx_stopping(),Button::new(format!("Select bus {} for TX",self.engine.slot.unwrap()))).clicked()&&let Err(e)=self.engine.permit_tx(peer){self.engine.error(e);}
                 ui.colored_label(ui.visuals().warn_fg_color,"Uncalibrated · first stamp per bus aligned to host arrival · offsets vs host, not verified latency");
             });
         });

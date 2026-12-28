@@ -7,12 +7,32 @@ Run these commands from a terminal with CyderVis on your path, or substitute the
 | Command | Result |
 | --- | --- |
 | `cydervis --demo` | Open a [simulated motion snapshot](index.md#open-your-first-dashboard) in the desktop app. |
+| `cydervis web` | [Run the web app](#run-the-web-app) on the computer connected to the CAN adapter. |
 | `cydervis bench.cydervis` | Open a saved project offline. |
 | `cydervis bench.cyderworkspace` | Load a [workspace](workspace.md#transfer-a-workspace) with embedded DBCs and interface settings. Both buses stay disconnected. |
 | `cydervis --version` | Print the release version. |
-| `cydervis --help`, `cydervis record --help`, `cydervis compare --help` | Show usage for the selected command. |
+| `cydervis --help`, `cydervis web --help`, `cydervis record --help`, `cydervis compare --help` | Show usage for the selected command. |
 
 The [example files and exercises](https://github.com/cyborg-dynamics-engineering/cyder-vis/tree/main/examples) include a project, a DBC and a synthetic candump log. Use them to rehearse recording or comparison before a field test.
+
+## Run the web app
+
+From a source checkout, run the following command on the computer with your CAN adapter.
+
+```sh
+cargo run --locked -- web
+```
+
+With a binary built from this checkout, run `cydervis web`. In PowerShell, use `.\cydervis.exe web | Out-String -Stream` to see the launch link. Add `--port 0` to pick a free port if 8080 is busy. Add `--demo` to start with the simulated IMU dashboard and its DBC.
+
+1. Open the **full private link** from the terminal in one browser tab on the same computer. Use a browser with WebGL 2 and Web Locks. Keep the link private. It grants control of this CyderVis session, including local files and interface settings.
+2. Choose **Interface**. If the adapter is stopped, choose **Add interface…**, select the device and the bitrate used on the bus, then choose **Start**. Approve any operating system prompt on the host.
+3. Choose **Connect** on the running interface. Check **Receive** for the latest values and **Trace** for individual arrivals. Load the matching DBC to decode signals. You can also [test with a virtual pair on Linux](index.md#try-the-dashboard-on-linux).
+4. Stop recording and choose **Disconnect** when finished. Use Ctrl+C in the terminal to stop the server. If the tab closes or stops requesting updates for 30 seconds, CyderVis disconnects both buses. The interfaces themselves stay up.
+
+CyderVis runs the same egui workspace and [CAN drivers](interfaces.md#interface-controls) locally. Linux uses SocketCAN. Windows and macOS use canserver for live classic CAN. The browser sends input and renders the display over loopback. File dialogs open on the host, and recordings are written there. The server listens only on `127.0.0.1`.
+
+**Web · RX only** means CyderVis blocks CAN sends, including cyclic and CAN FD sends. The Transmit tab can still prepare messages. The adapter can still acknowledge frames. Configure hardware listen-only mode separately if required.
 
 ## Recording on Linux without a display
 

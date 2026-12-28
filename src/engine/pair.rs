@@ -96,6 +96,7 @@ impl Engine {
     /// Rejoin two offline snapshots on the same clock, with no transmit target.
     pub(crate) fn restore_pair(&mut self, other: &mut Self, slot: u8) {
         debug_assert!(self.connected().is_none() && other.connected().is_none());
+        other.receive_only = self.receive_only;
         other.start = self.start;
         let epoch = other.timeline.epoch;
         other.timeline = self.timeline;
@@ -112,6 +113,7 @@ impl Engine {
             return Err("Finish the current bus setup first.".into());
         }
         let mut other = Self::new().map_err(|e| e.to_string())?;
+        other.receive_only = self.receive_only;
         other.start = self.start;
         other.timeline = self.timeline;
         let slot = self.databases.draft.active;
@@ -136,7 +138,8 @@ impl Engine {
         self.peer_name = None;
     }
     pub fn permit_tx(&mut self, other: &Self) -> Result<(), String> {
-        if self.slot.is_none()
+        if self.receive_only
+            || self.slot.is_none()
             || self.slot == other.slot
             || other.slot.is_none()
             || self.connected().is_none()
@@ -150,7 +153,8 @@ impl Engine {
         Ok(())
     }
     pub fn tx_enabled(&self) -> bool {
-        self.connected().is_some()
+        !self.receive_only
+            && self.connected().is_some()
             && !self.tx_stopping()
             && (self.slot.is_none() || self.tx_target == Some(self.generation))
     }

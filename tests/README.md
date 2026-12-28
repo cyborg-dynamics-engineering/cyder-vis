@@ -16,6 +16,12 @@ The desktop tests drive egui with pointer and keyboard input without opening an 
 
 The native window tests invoke deferred viewport callbacks while the parent receives no redraws. They check independent input, worker replies, closing one of several tools and canceling a prompt with unsaved changes. The compositor and system clipboard still need a desktop check.
 
+## Web and live CAN
+
+Run `cargo run --locked -- web --demo` and open the full private link in a WebGL 2 browser. Follow the [Linux virtual pair exercise](../docs/src/index.md#try-the-dashboard-on-linux) from **Interface → Connect**. Check the pitch and roll gauges after each sample, then compare **Receive**, **Timing** and **Trace**. Reload while connected and verify that the dashboard labels and the frame history remain visible. Check that Transmit cannot send. Close the tab, wait over 30 seconds and reopen the original link to check that the bus disconnected. Follow the exercise's cleanup instructions.
+
+On an isolated pair of physical adapters, set matching bitrates and connect the receiving adapter in the web app. Use an independent sender on the other adapter. Compare the count in Trace with the sender and receiver counters for a burst smaller than the trace capacity. Check errors and drops, disconnect and restore the adapters.
+
 ## CAN FD checks
 
 Run `cargo test --locked --lib fd_` with `CYDERVIS_MF4_VERIFY_PYTHON` set to the Python executable with python-can and asammdf installed. The test invokes `verify_fd.py` on the original capture, exported interval and decoded file. Linux also checks the SocketCAN packet layout, malformed datagrams and simulated controller settings. These tests require no adapters. Follow the [isolated two-adapter procedure](../docs/src/can-fd.md#isolated-fd-bench-check) to validate a specific controller and driver.

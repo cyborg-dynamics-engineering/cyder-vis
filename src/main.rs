@@ -6,10 +6,12 @@ use std::{ffi::OsStr, path::Path};
 const HELP: &str = "CyderVis — CAN dashboards, diagnostics and recording
 
 Usage: cydervis [PROJECT.cydervis | FILE.cyderworkspace | --demo]
+       cydervis web [--port PORT] [--demo]
        cydervis record --help
        cydervis compare --help
 
 Open a project offline or use --demo to inspect a simulated dashboard.
+Use web to serve the desktop interface in a browser on this computer.
 With no arguments, open the disconnected desktop workspace.
   -h, --help       Show this help
   -V, --version    Show the application version";
@@ -51,6 +53,13 @@ fn main() -> eframe::Result {
         }
         [op, arg] if op == "record" && help(arg) => println!("{}", cydervis::RECORD_USAGE),
         [op, arg] if op == "compare" && help(arg) => println!("{}", cydervis::COMPARE_USAGE),
+        [op, arg] if op == "web" && help(arg) => println!("{}", cydervis::WEB_USAGE),
+        [op, rest @ ..] if op == "web" => {
+            if let Err(e) = cydervis::serve(rest) {
+                eprintln!("Web server stopped · {e}");
+                std::process::exit(1);
+            }
+        }
         [op, rest @ ..] if op == "record" => {
             if let Err(e) = cydervis::record(rest.to_vec()) {
                 eprintln!("Recorder stopped · {e}");
