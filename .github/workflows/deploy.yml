@@ -82,6 +82,17 @@ jobs:
           assert 'cydervis_web_bg.wasm' in files and 'index.html' in files
           build = dict(commit=os.environ['GITHUB_SHA'], run=os.environ['GITHUB_RUN_ID'], files=files)
           Path('build.json').write_text(json.dumps(build, indent=2) + '\n')
+      - name: Validate the public app file list
+        run: node deploy/cloudflare/check.mjs check docs/book/app
+      - name: Save the tested Cloudflare bundle
+        if: github.repository == 'cyborg-dynamics-engineering/cyder-vis' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: verified-cydervis-app
+          path: docs/book/app
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
       - name: Upload verified HTML
         if: github.repository == 'cyborg-dynamics-engineering/cyder-vis' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
@@ -103,3 +114,64 @@ jobs:
       - name: Deploy verified app and manual
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+
+  cloudflare:
+    name: Deploy app.cydervis.com
+    needs: deploy
+    if: github.repository == 'cyborg-dynamics-engineering/cyder-vis' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
+    environment:
+      name: cydervis-app
+      url: https://app.cydervis.com/
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: deploy/cloudflare
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          sparse-checkout: deploy/cloudflare
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verified-cydervis-app
+          path: deploy/cloudflare/assets
+      - name: Check source, files and checksums
+        run: |
+          node check.mjs stage
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Publish the tested bundle to the CyderVis Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          current_main() {
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          }
+          current_main
+          wrangler=./node_modules/.bin/wrangler
+          output="$RUNNER_TEMP/version.jsonl"
+          WRANGLER_OUTPUT_FILE_PATH="$output" "$wrangler" versions upload --strict --config wrangler.json \
+            --tag "app-${GITHUB_SHA:0:12}" --message "$GITHUB_SHA"
+          version=$(jq -er 'select(.type == "version-upload" and .worker_name == "cydervis-app") | .version_id' "$output")
+          [[ "$version" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
+          current_main
+          "$wrangler" versions deploy "$version@100%" --yes --config wrangler.json
+          echo "Published $GITHUB_SHA as Cloudflare version $version." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check live manifest, USB permissions and every file
+        run: |
+          for attempt in {1..10}; do
+            if node check.mjs verify; then exit 0; fi
+            sleep 15
+          done
+          exit 1
