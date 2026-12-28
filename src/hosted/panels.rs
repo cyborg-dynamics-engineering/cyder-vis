@@ -160,6 +160,16 @@ impl Workspace {
         }
         ui.hyperlink_to("User manual", MANUAL);
     }
+    pub(super) fn snapshot_button(&mut self, ui: &mut Ui) {
+        if ui
+            .add_enabled(!self.engine.online, Button::new("Open snapshot"))
+            .on_hover_text("Open the fixed 12-second example used in the guides.")
+            .clicked()
+            && let Err(error) = self.example(false)
+        {
+            self.engine.error(error);
+        }
+    }
     pub(super) fn example_button(&mut self, ui: &mut Ui) {
         if ui
             .add_enabled(!self.engine.online, Button::new("Try dashboard example"))

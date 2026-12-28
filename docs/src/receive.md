@@ -6,7 +6,7 @@
 
 ## Read a row
 
-Choose **Main menu → Try dashboard example → Open** and switch to **Receive**. Find **TiltAngles** in the **Message** column and read across the row.
+Choose **Interface → Open snapshot** and switch to **Receive**. Find **TiltAngles** in the **Message** column and read across the row.
 
 | Column | How to read this example |
 | --- | --- |

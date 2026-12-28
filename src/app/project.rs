@@ -26,7 +26,7 @@ pub(super) struct State {
     pub panel: f32,
     pub split: Option<Split>,
     pending: Option<(Document, Option<PathBuf>)>,
-    pub(super) example: bool,
+    pub(super) example: Option<crate::motion::Demo>,
     confirmation: Confirm,
 }
 
@@ -544,8 +544,10 @@ impl App {
             Document::Project(path) => self.open_project(ctx, path, relink),
             Document::Workspace(path) => crate::local_data::directory()
                 .and_then(|root| self.load_workspace(ctx, &path, &root)),
-            Document::Example => {
-                crate::local_data::directory().and_then(|root| self.open_example(ctx, &root))
+            Document::Example | Document::Snapshot => {
+                crate::local_data::directory().and_then(|root| {
+                    self.open_example(ctx, &root, matches!(document, Document::Example))
+                })
             }
         };
         if let Err(message) = result {
@@ -559,6 +561,16 @@ impl App {
             .pick_file()
         {
             self.project.pending = Some((Document::Project(path), None));
+        }
+    }
+
+    pub(super) fn snapshot_button(&mut self, ui: &mut Ui) {
+        if ui
+            .button("Open snapshot")
+            .on_hover_text("Open the fixed 12-second example used in the guides.")
+            .clicked()
+        {
+            self.project.pending = Some((Document::Snapshot, None));
         }
     }
 

@@ -30,10 +30,10 @@
 
 ## First dashboard
 
-**Try a 12-second motion capture without an adapter.** Start CyderVis and choose **Try dashboard example → Open**. You can also run `cydervis --demo`.
+[**Try the live vehicle demo**](https://app.cydervis.com/?demo) without an adapter. From source, choose **Try dashboard example** or run `cydervis --demo`.
 
-1. Look for **Simulated · Offline**. Pitch ends at **10°**, roll at **20°** and **Positive roll** is on.
-2. Choose **Edit** on **Attitude & angular velocity**, set **Time span** to **5 seconds**, then choose **Done**. Only this chart changes. Pitch and roll share the upper scale. The three gyro signals share the lower one.
+1. Switch the pump and lights on and off. Watch the current change. Turn off **Drive** and watch the motor slow and the GPS marker stop.
+2. Choose **Motion** in the dashboard menu. Choose **Edit** on **Attitude & angular velocity**, set **Time span** to **5 seconds**, then choose **Done**. Only this chart changes. Pitch and roll share the upper scale. The three gyro signals share the lower one.
 3. Right-click **Receive → Split below** to keep the source frames in view. Use **Main menu → Save project as…** to keep your layout.
 
 [Follow a pitch peak into Trace](docs/src/guided-examples.md#measure-two-pitch-peaks), [try a virtual CAN bus](docs/src/index.md#try-the-dashboard-on-linux) or [rehearse a recording](examples/README.md#rehearse-a-recording). Opening an example project by itself restores the layout and leaves transmission disarmed. The samples come from **Try dashboard example**.

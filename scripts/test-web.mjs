@@ -19,9 +19,13 @@ draw();
 assert.equal(app.status(),'Interface ·  · 0 frames · 0 IDs');
 app.demo();
 draw();
-assert.equal(app.status(),'Dashboard · example · 1803 frames · 3 IDs');
+assert.equal(app.status(),'Dashboard · example · 2888 frames · 8 IDs');
 const demo = JSON.parse(app.project());
-assert.equal(demo.dbc.sha256, JSON.parse(bytes('examples/imu-dashboard.cydervis')).dbc.sha256);
+assert.deepEqual([demo.layout.dashboard,...demo.layout.additional_dashboards].map(o=>o.name),['Vehicle','Power & GPS','Motion']);
+assert.deepEqual(bytes('docs/book/app/vehicle.dbc'),bytes('examples/vehicle.dbc'));
+assert.deepEqual(bytes('docs/book/app/vehicle.cydervis'),bytes('examples/vehicle.cydervis'));
+const snapshot = JSON.parse(bytes('examples/imu-dashboard.cydervis'));
+assert.equal(demo.dbc.sha256, JSON.parse(bytes('examples/vehicle.cydervis')).dbc.sha256);
 assert.equal(demo.templates.length,0);
 assert(demo.layout.dashboard.widgets.length > 2);
 function click(workspace, x, y) {
@@ -34,10 +38,14 @@ for (const [x,tab] of [[250,'Receive'],[350,'Timing'],[445,'Transmit'],[540,'DBC
   click(app,x,55);
   assert.equal(app.status().split(' · ')[0],tab);
 }
+const running = app.status();
+assert.match(running,/^Dashboard · example · [0-9]+ frames · 8 IDs$/);
+assert(Number(running.split(' · ')[2].split(' ')[0])>2888);
+assert.equal(app.take_action(),'');
 const encode = s => new TextEncoder().encode(s);
 assert.throws(()=>app.open('bad.log',encode('(1) can0 800#FF')),/Line 1/);
 assert.throws(()=>app.open('short.log',encode('(1) can0 123##1AA00B')),/Line 1/);
-assert.equal(app.status(),'Dashboard · example · 1803 frames · 3 IDs');
+assert.equal(app.status(),running);
 app.open('test.log',encode('(1) can0 123#5544\n(2) can0 123#R8\n(3) can0 123##1AABB\n(4) can1 123#00 T'));
 draw();
 assert.equal(app.status(),'Receive · can0 · 3 frames · 1 IDs');
@@ -46,10 +54,10 @@ assert.throws(()=>app.open('test.cydervis',encode(JSON.stringify(demo))),/matchi
 app.open('motion.log',bytes('examples/imu-simulator.log'));
 app.open('imu.dbc',bytes('examples/imu.dbc'));
 draw();
-app.open('test.cydervis',encode(JSON.stringify(demo)));
+app.open('test.cydervis',encode(JSON.stringify(snapshot)));
 draw();
 assert.match(app.status(),/^Dashboard · vcan0 · /);
-assert.deepEqual(JSON.parse(app.project()).layout,demo.layout);
+assert.deepEqual(JSON.parse(app.project()).layout.dashboard.widgets,snapshot.layout.dashboard.widgets);
 console.log('Verified all tabs, local CAN log import, DBC matching and dashboard round trip.');
 
 // Real browser workspace, synthetic gs_usb bulk and control transfers.
@@ -166,5 +174,10 @@ draw([],gui);
 assert.deepEqual(JSON.parse(gui.project()).split,split);
 gui.edit_dbc('imu.dbc',bytes('examples/imu.dbc'));
 assert.match(gui.dbc_source(),/VERSION "0.1"/);
+gui.usb_connected('SH-C31A');
+draw([],gui);
+assert.equal(gui.status(),'Receive · usb0 · 0 frames · 0 IDs');
+assert.throws(()=>gui.demo(),/Disconnect USB/);
+assert.equal(gui.take_action(),'');
 gui.free();
 console.log('Verified TX controls, split tabs and DBC editor import and export.');

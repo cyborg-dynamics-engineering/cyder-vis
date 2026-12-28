@@ -2,7 +2,7 @@
 
 Start with the built-in motion snapshot on Windows or Linux. The first seven exercises use only the app. The [workspace exercise](#reopen-a-two-bus-workspace) includes a sample file. Only the [heartbeat exercise](#capture-a-missing-heartbeat) needs live traffic, supplied by two virtual interfaces on Linux.
 
-**Start or reset the snapshot.** Save any work you want to keep, close the message filter and disconnect. In single-bus mode choose **Main menu → Try dashboard example → Open**, or start CyderVis with `cydervis --demo`. Look for **Simulated · Offline**. Opening the example replaces the current dashboard and transmit drafts. Opening a saved project restores the layout without the 12 seconds of samples.
+**Start or reset the snapshot.** Save any work you want to keep, close the message filter and disconnect. On **Interface**, choose **Open snapshot** and confirm if prompted. **Try dashboard example** opens the continuously updating vehicle instead. Look for **Simulated · Offline**. Opening the example replaces the current dashboard and transmit drafts. Opening a saved project restores the layout without the 12 seconds of samples.
 
 [Match a gauge](#match-a-gauge-to-a-message) · [Duplicate a dashboard](#try-a-second-dashboard) · [Measure peaks](#measure-two-pitch-peaks) · [Compare frames](#compare-two-tiltangles-frames) · [Reuse filters](#filter-two-views-independently) · [Draft a message](#prepare-a-message-offline) · [Save a watchlist](#save-a-watchlist) · [Reopen two buses](#reopen-a-two-bus-workspace) · [Capture a timeout](#capture-a-missing-heartbeat)
 
@@ -120,7 +120,7 @@ Use a DBC watchlist to keep a selection of message types. Compare its effect on 
 1. On **Bus 1 → Dashboard**, select **Pitch study**. Open the dashboard list again, choose **Rename**, enter `Bench pitch` and choose **Save**.
 2. Select **Bus 2 → Timing**. Choose **Main menu → Export workspace…** and use a new name such as `bench-pitch.cyderworkspace`. If your computer has running adapters, the export can include their details. [Review what a workspace contains](workspace.md#choose-what-to-save) before sharing it.
 3. Load your new file. Check that Bus 2 opens on Timing and that **Bench pitch** is available on Bus 1. **Dashboard 1** should still have its original name.
-4. Before the next exercise, select **Bus 1** and choose **Single bus**. This discards the other slot from the open session. Reload **Try dashboard example** to get simulated data again.
+4. Before the next exercise, select **Bus 1** and choose **Single bus**. This discards the other slot from the open session. Choose **Open snapshot** to get simulated data again.
 
 ## Capture a missing heartbeat
 

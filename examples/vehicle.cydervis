@@ -1,0 +1,1869 @@
+{
+  "version": 1,
+  "dbc": {
+    "path": "vehicle.dbc",
+    "version": "1.0",
+    "sha256": "0eb857fe608e9d10540b0f40c5aa75d2c57e095961661cd2dcb0248f8a4379ad"
+  },
+  "watches": {},
+  "selection": {
+    "messages": null,
+    "non_decoded": true
+  },
+  "trace": "",
+  "capacity": 8192,
+  "layout": {
+    "span_us": 30000000,
+    "decimal_id": false,
+    "decimal_data": false,
+    "period": false,
+    "dashboard": {
+      "name": "Vehicle",
+      "grid": 16,
+      "snap": true,
+      "widgets": [
+        {
+          "kind": "Gauge",
+          "label": "GPS speed",
+          "position": [
+            16,
+            16
+          ],
+          "size": [
+            208,
+            208
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      516,
+                      false
+                    ],
+                    "speed"
+                  ],
+                  "label": "GPS speed",
+                  "color": [
+                    65,
+                    210,
+                    195
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            0,
+            80
+          ],
+          "decimals": 1,
+          "threshold": 0.5,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Gauge",
+          "label": "Motor speed",
+          "position": [
+            240,
+            16
+          ],
+          "size": [
+            208,
+            208
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      512,
+                      false
+                    ],
+                    "rpm"
+                  ],
+                  "label": "Motor speed",
+                  "color": [
+                    113,
+                    171,
+                    255
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            0,
+            6000
+          ],
+          "decimals": 0,
+          "threshold": 0.5,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Gauge",
+          "label": "Pack current",
+          "position": [
+            464,
+            16
+          ],
+          "size": [
+            208,
+            208
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      513,
+                      false
+                    ],
+                    "current"
+                  ],
+                  "label": "Pack current",
+                  "color": [
+                    248,
+                    186,
+                    88
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            -60,
+            200
+          ],
+          "decimals": 1,
+          "threshold": 0.5,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Gauge",
+          "label": "Motor temp",
+          "position": [
+            688,
+            16
+          ],
+          "size": [
+            208,
+            208
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      512,
+                      false
+                    ],
+                    "temperature"
+                  ],
+                  "label": "Motor temp",
+                  "color": [
+                    233,
+                    123,
+                    164
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            0,
+            110
+          ],
+          "decimals": 1,
+          "threshold": 0.5,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Bar",
+          "label": "Battery charge",
+          "position": [
+            912,
+            16
+          ],
+          "size": [
+            304,
+            104
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      513,
+                      false
+                    ],
+                    "charge"
+                  ],
+                  "label": "Battery charge",
+                  "color": [
+                    121,
+                    220,
+                    147
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            0,
+            100
+          ],
+          "decimals": 1,
+          "threshold": 0.5,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Value",
+          "label": "Pack voltage",
+          "position": [
+            912,
+            128
+          ],
+          "size": [
+            304,
+            104
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      513,
+                      false
+                    ],
+                    "voltage"
+                  ],
+                  "label": "Pack voltage",
+                  "color": [
+                    65,
+                    210,
+                    195
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            0,
+            80
+          ],
+          "decimals": 2,
+          "threshold": 0.5,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Chart",
+          "label": "Motor & battery",
+          "position": [
+            16,
+            240
+          ],
+          "size": [
+            544,
+            288
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      512,
+                      false
+                    ],
+                    "motor_current"
+                  ],
+                  "label": "Motor",
+                  "color": [
+                    113,
+                    171,
+                    255
+                  ]
+                },
+                {
+                  "source": [
+                    [
+                      513,
+                      false
+                    ],
+                    "current"
+                  ],
+                  "label": "Pack",
+                  "color": [
+                    248,
+                    186,
+                    88
+                  ]
+                }
+              ],
+              "bounds": null
+            },
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      512,
+                      false
+                    ],
+                    "torque"
+                  ],
+                  "label": "Torque",
+                  "color": [
+                    65,
+                    210,
+                    195
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            0,
+            100
+          ],
+          "decimals": 1,
+          "threshold": 0.5,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Chart",
+          "label": "Switched loads",
+          "position": [
+            576,
+            240
+          ],
+          "size": [
+            416,
+            288
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      514,
+                      false
+                    ],
+                    "pump_current"
+                  ],
+                  "label": "Pump",
+                  "color": [
+                    187,
+                    152,
+                    247
+                  ]
+                },
+                {
+                  "source": [
+                    [
+                      514,
+                      false
+                    ],
+                    "fan_current"
+                  ],
+                  "label": "Fan",
+                  "color": [
+                    121,
+                    220,
+                    147
+                  ]
+                },
+                {
+                  "source": [
+                    [
+                      514,
+                      false
+                    ],
+                    "light_current"
+                  ],
+                  "label": "Lights",
+                  "color": [
+                    248,
+                    186,
+                    88
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            0,
+            100
+          ],
+          "decimals": 1,
+          "threshold": 0.5,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Value",
+          "label": "GPS latitude",
+          "position": [
+            1008,
+            240
+          ],
+          "size": [
+            208,
+            136
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      515,
+                      false
+                    ],
+                    "latitude"
+                  ],
+                  "label": "GPS latitude",
+                  "color": [
+                    113,
+                    171,
+                    255
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            -90,
+            90
+          ],
+          "decimals": 6,
+          "threshold": 0.5,
+          "span_us": 12000000
+        },
+        {
+          "kind": "Value",
+          "label": "GPS longitude",
+          "position": [
+            1008,
+            392
+          ],
+          "size": [
+            208,
+            136
+          ],
+          "color": [
+            210,
+            224,
+            238
+          ],
+          "background": [
+            27,
+            36,
+            48
+          ],
+          "text_size": 20,
+          "rows": [
+            {
+              "lines": [
+                {
+                  "source": [
+                    [
+                      515,
+                      false
+                    ],
+                    "longitude"
+                  ],
+                  "label": "GPS longitude",
+                  "color": [
+                    113,
+                    171,
+                    255
+                  ]
+                }
+              ],
+              "bounds": null
+            }
+          ],
+          "range": [
+            -180,
+            180
+          ],
+          "decimals": 6,
+          "threshold": 0.5,
+          "span_us": 12000000
+        }
+      ]
+    },
+    "additional_dashboards": [
+      {
+        "name": "Power & GPS",
+        "grid": 16,
+        "snap": true,
+        "widgets": [
+          {
+            "kind": "Indicator",
+            "label": "Drive",
+            "position": [
+              16,
+              16
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        514,
+                        false
+                      ],
+                      "drive"
+                    ],
+                    "label": "Drive",
+                    "color": [
+                      65,
+                      210,
+                      195
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              0,
+              1
+            ],
+            "decimals": 0,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Value",
+            "label": "Drive current",
+            "position": [
+              16,
+              144
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        512,
+                        false
+                      ],
+                      "motor_current"
+                    ],
+                    "label": "Drive current",
+                    "color": [
+                      65,
+                      210,
+                      195
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -100,
+              250
+            ],
+            "decimals": 2,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Indicator",
+            "label": "Lights",
+            "position": [
+              320,
+              16
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        514,
+                        false
+                      ],
+                      "lights"
+                    ],
+                    "label": "Lights",
+                    "color": [
+                      248,
+                      186,
+                      88
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              0,
+              1
+            ],
+            "decimals": 0,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Value",
+            "label": "Lights current",
+            "position": [
+              320,
+              144
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        514,
+                        false
+                      ],
+                      "light_current"
+                    ],
+                    "label": "Lights current",
+                    "color": [
+                      248,
+                      186,
+                      88
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -100,
+              250
+            ],
+            "decimals": 2,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Indicator",
+            "label": "Pump",
+            "position": [
+              624,
+              16
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        514,
+                        false
+                      ],
+                      "pump"
+                    ],
+                    "label": "Pump",
+                    "color": [
+                      187,
+                      152,
+                      247
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              0,
+              1
+            ],
+            "decimals": 0,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Value",
+            "label": "Pump current",
+            "position": [
+              624,
+              144
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        514,
+                        false
+                      ],
+                      "pump_current"
+                    ],
+                    "label": "Pump current",
+                    "color": [
+                      187,
+                      152,
+                      247
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -100,
+              250
+            ],
+            "decimals": 2,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Indicator",
+            "label": "Fan",
+            "position": [
+              928,
+              16
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        514,
+                        false
+                      ],
+                      "fan"
+                    ],
+                    "label": "Fan",
+                    "color": [
+                      121,
+                      220,
+                      147
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              0,
+              1
+            ],
+            "decimals": 0,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Value",
+            "label": "Fan current",
+            "position": [
+              928,
+              144
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        514,
+                        false
+                      ],
+                      "fan_current"
+                    ],
+                    "label": "Fan current",
+                    "color": [
+                      121,
+                      220,
+                      147
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -100,
+              250
+            ],
+            "decimals": 2,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Value",
+            "label": "Heading",
+            "position": [
+              16,
+              272
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        516,
+                        false
+                      ],
+                      "heading"
+                    ],
+                    "label": "Heading",
+                    "color": [
+                      65,
+                      210,
+                      195
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -10,
+              360
+            ],
+            "decimals": 1,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Value",
+            "label": "Altitude",
+            "position": [
+              320,
+              272
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        516,
+                        false
+                      ],
+                      "altitude"
+                    ],
+                    "label": "Altitude",
+                    "color": [
+                      113,
+                      171,
+                      255
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -10,
+              150
+            ],
+            "decimals": 1,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Value",
+            "label": "Satellites",
+            "position": [
+              624,
+              272
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        516,
+                        false
+                      ],
+                      "satellites"
+                    ],
+                    "label": "Satellites",
+                    "color": [
+                      121,
+                      220,
+                      147
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -10,
+              30
+            ],
+            "decimals": 0,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Value",
+            "label": "Battery power",
+            "position": [
+              928,
+              272
+            ],
+            "size": [
+              288,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        513,
+                        false
+                      ],
+                      "power"
+                    ],
+                    "label": "Battery power",
+                    "color": [
+                      248,
+                      186,
+                      88
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -10,
+              20
+            ],
+            "decimals": 2,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Chart",
+            "label": "GPS speed",
+            "position": [
+              16,
+              400
+            ],
+            "size": [
+              592,
+              192
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        516,
+                        false
+                      ],
+                      "speed"
+                    ],
+                    "label": "Speed",
+                    "color": [
+                      65,
+                      210,
+                      195
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              0,
+              100
+            ],
+            "decimals": 1,
+            "threshold": 0.5,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Chart",
+            "label": "Battery power",
+            "position": [
+              624,
+              400
+            ],
+            "size": [
+              592,
+              192
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 20,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        513,
+                        false
+                      ],
+                      "power"
+                    ],
+                    "label": "Power",
+                    "color": [
+                      248,
+                      186,
+                      88
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              0,
+              100
+            ],
+            "decimals": 1,
+            "threshold": 0.5,
+            "span_us": 12000000
+          }
+        ]
+      },
+      {
+        "grid": 16,
+        "snap": true,
+        "widgets": [
+          {
+            "kind": "Text",
+            "label": "Motion overview",
+            "position": [
+              16,
+              0
+            ],
+            "size": [
+              560,
+              48
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 23,
+            "rows": [],
+            "range": [
+              -100,
+              100
+            ],
+            "decimals": 2,
+            "threshold": 0.0,
+            "span_us": 10000000
+          },
+          {
+            "kind": "Chart",
+            "label": "Attitude & angular velocity",
+            "position": [
+              16,
+              48
+            ],
+            "size": [
+              752,
+              336
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 23,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        525058,
+                        true
+                      ],
+                      "pitch"
+                    ],
+                    "label": "Pitch",
+                    "color": [
+                      65,
+                      210,
+                      195
+                    ]
+                  },
+                  {
+                    "source": [
+                      [
+                        525058,
+                        true
+                      ],
+                      "roll"
+                    ],
+                    "label": "Roll",
+                    "color": [
+                      248,
+                      186,
+                      88
+                    ]
+                  }
+                ],
+                "bounds": null
+              },
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        524546,
+                        true
+                      ],
+                      "x"
+                    ],
+                    "label": "Gyro X",
+                    "color": [
+                      113,
+                      171,
+                      255
+                    ]
+                  },
+                  {
+                    "source": [
+                      [
+                        524546,
+                        true
+                      ],
+                      "y"
+                    ],
+                    "label": "Gyro Y",
+                    "color": [
+                      233,
+                      123,
+                      164
+                    ]
+                  },
+                  {
+                    "source": [
+                      [
+                        524546,
+                        true
+                      ],
+                      "z"
+                    ],
+                    "label": "Gyro Z",
+                    "color": [
+                      187,
+                      152,
+                      247
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -100,
+              100
+            ],
+            "decimals": 2,
+            "threshold": 0.0,
+            "span_us": 12000000
+          },
+          {
+            "kind": "Gauge",
+            "label": "Pitch",
+            "position": [
+              784,
+              48
+            ],
+            "size": [
+              208,
+              208
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 23,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        525058,
+                        true
+                      ],
+                      "pitch"
+                    ],
+                    "label": "Pitch",
+                    "color": [
+                      65,
+                      210,
+                      195
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -30,
+              30
+            ],
+            "decimals": 2,
+            "threshold": 0.0,
+            "span_us": 10000000
+          },
+          {
+            "kind": "Gauge",
+            "label": "Roll",
+            "position": [
+              1008,
+              48
+            ],
+            "size": [
+              208,
+              208
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 23,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        525058,
+                        true
+                      ],
+                      "roll"
+                    ],
+                    "label": "Roll",
+                    "color": [
+                      248,
+                      186,
+                      88
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -45,
+              45
+            ],
+            "decimals": 2,
+            "threshold": 0.0,
+            "span_us": 10000000
+          },
+          {
+            "kind": "Bar",
+            "label": "Vertical acceleration",
+            "position": [
+              784,
+              272
+            ],
+            "size": [
+              432,
+              112
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 23,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        524802,
+                        true
+                      ],
+                      "z"
+                    ],
+                    "label": "Accel Z",
+                    "color": [
+                      113,
+                      171,
+                      255
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              0,
+              10000
+            ],
+            "decimals": 0,
+            "threshold": 0.0,
+            "span_us": 10000000
+          },
+          {
+            "kind": "Chart",
+            "label": "Acceleration",
+            "position": [
+              16,
+              400
+            ],
+            "size": [
+              752,
+              224
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 23,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        524802,
+                        true
+                      ],
+                      "x"
+                    ],
+                    "label": "Accel X",
+                    "color": [
+                      65,
+                      210,
+                      195
+                    ]
+                  },
+                  {
+                    "source": [
+                      [
+                        524802,
+                        true
+                      ],
+                      "y"
+                    ],
+                    "label": "Accel Y",
+                    "color": [
+                      248,
+                      186,
+                      88
+                    ]
+                  },
+                  {
+                    "source": [
+                      [
+                        524802,
+                        true
+                      ],
+                      "z"
+                    ],
+                    "label": "Accel Z",
+                    "color": [
+                      113,
+                      171,
+                      255
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -100,
+              100
+            ],
+            "decimals": 0,
+            "threshold": 0.0,
+            "span_us": 5000000
+          },
+          {
+            "kind": "Value",
+            "label": "Gyro Z",
+            "position": [
+              784,
+              400
+            ],
+            "size": [
+              208,
+              224
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 23,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        524546,
+                        true
+                      ],
+                      "z"
+                    ],
+                    "label": "Gyro Z",
+                    "color": [
+                      187,
+                      152,
+                      247
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -100,
+              100
+            ],
+            "decimals": 0,
+            "threshold": 0.0,
+            "span_us": 10000000
+          },
+          {
+            "kind": "Indicator",
+            "label": "Positive roll",
+            "position": [
+              1008,
+              400
+            ],
+            "size": [
+              208,
+              224
+            ],
+            "color": [
+              210,
+              224,
+              238
+            ],
+            "background": [
+              27,
+              36,
+              48
+            ],
+            "text_size": 23,
+            "rows": [
+              {
+                "lines": [
+                  {
+                    "source": [
+                      [
+                        525058,
+                        true
+                      ],
+                      "roll"
+                    ],
+                    "label": "Roll",
+                    "color": [
+                      248,
+                      186,
+                      88
+                    ]
+                  }
+                ],
+                "bounds": null
+              }
+            ],
+            "range": [
+              -100,
+              100
+            ],
+            "decimals": 2,
+            "threshold": 0.0,
+            "span_us": 10000000
+          }
+        ],
+        "name": "Motion"
+      }
+    ]
+  },
+  "tab": "Dashboard",
+  "window": [
+    1280,
+    800
+  ],
+  "panel": 386,
+  "scope": "All",
+  "epoch": "Application",
+  "mode": 0,
+  "mf4": true,
+  "expectations": [],
+  "triggers": {
+    "pre_ms": 10000,
+    "post_ms": 5000,
+    "capacity": 50000,
+    "keep": 10,
+    "rearm": false,
+    "heartbeat": null,
+    "level": null,
+    "bus_changes": false
+  },
+  "templates": []
+}

@@ -361,6 +361,13 @@ impl Engine {
     pub fn connected(&self) -> Option<&str> {
         self.connection.as_ref().map(|_| self.interface.as_str())
     }
+    pub(crate) fn example_visibility(&self, frame: &CanFrame) -> (bool, bool) {
+        let state = self.capture.lock().unwrap();
+        (
+            state.dbc_filter.matches(frame),
+            self.trace_filter.matches(frame, "example"),
+        )
+    }
     pub fn interface(&self) -> &str {
         &self.interface
     }
@@ -413,6 +420,7 @@ impl Engine {
             return Err(warning);
         }
         if name != self.interface {
+            self.display_paused = false;
             self.reset_display();
             self.interface = name.to_owned();
         }

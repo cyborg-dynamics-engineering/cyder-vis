@@ -1,6 +1,8 @@
 # CyderVis examples
 
-All traffic here is synthetic. For a self-contained tour, choose **Try dashboard example → Open** in the desktop app, or run `cydervis --demo`. You should see 10° pitch and 20° roll. Switch to **Trace** for the frames behind the charts.
+All traffic here is synthetic. [Try the vehicle demo](https://app.cydervis.com/?demo) or run `cydervis --demo` from source. Switch **Drive**, **Lights**, **Pump** and **Fan** on the dashboard. The vehicle follows an oval course. Switch off the drive to coast to a stop while the auxiliary circuits remain available.
+
+[vehicle.cydervis](vehicle.cydervis) and [vehicle.dbc](vehicle.dbc) contain the layout and definitions for eight CAN IDs. The built-in demo generates motor and IMU frames at 50 Hz and battery, switched load and GPS frames at 10 Hz. The **Power & GPS** and **Motion** sheets show more signals. Loading the project from disk does not start the simulation or transmit anything. For the stationary IMU exercise choose **Interface → Open snapshot**.
 
 Follow the [guided examples](../docs/src/guided-examples.md) to match a gauge to a frame, measure the time between pitch peaks and prepare a message offline. The [tab guide](../docs/src/tabs.md) shows the controls in each view.
 

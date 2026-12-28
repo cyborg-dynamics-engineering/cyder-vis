@@ -8,9 +8,9 @@ Build a dashboard from CAN signals, inspect the frames behind a measurement and 
 
 ## Open your first dashboard
 
-1. Start CyderVis and choose **Try dashboard example → Open** on **Interface** or in the three-line **Main menu**. From a terminal you can also use `cydervis --demo`. **Simulated · Offline** marks a fixed 12-second snapshot. Nothing is sent to a CAN bus.
-2. Read the gauges at the end of the snapshot. Pitch is **10°** and roll is **20°**, so **Positive roll** is on.
-3. Choose **Edit** on **Attitude & angular velocity**. Pitch and roll share the top row. The three gyro signals use a different scale below. Change **Time span** to 5 seconds and select **Done**. Only this chart changes.
+1. Start CyderVis and choose **Try dashboard example → Open** on **Interface** or in the three-line **Main menu**. From a terminal you can also use `cydervis --demo`. The [web demo](https://app.cydervis.com/?demo) opens the same simulated vehicle. Nothing is sent to a CAN bus.
+2. Switch on **Pump** and check the current. Turn off **Drive** to see GPS speed and motor RPM fall to zero. Use **Pause view** to inspect a sample. The dashboard menu offers **Vehicle**, **Power & GPS** and **Motion**.
+3. Select **Motion** and choose **Edit** on **Attitude & angular velocity**. Pitch and roll share the top row. The three gyro signals use a different scale below. Change **Time span** to 5 seconds and select **Done**. Only this chart changes.
 4. Right-click **Receive** and choose **Split below**. Find **TiltAngles** at extended ID `00080302`. Its two values match the gauges. Open **Trace** to see the individual frames.
 5. Drag the divider to give the charts more room, or choose **Merge tabs** to return to one pane. Use **Main menu → Save project as…** to keep your layout. [Export a portable copy](workspace.md#sharing-a-bench-project) to take it and the DBC to another machine.
 

@@ -31,6 +31,7 @@ fn empty_workspace_offers_offline_tasks_at_minimum_size() {
         "Open project…",
         "Load workspace…",
         "Try dashboard example",
+        "Open snapshot",
         "MF4 viewer",
         "Open DBC tool…",
         "User manual",
@@ -936,7 +937,7 @@ fn dashboard_drawer_manages_independent_sheets_and_restores_active_sheet() {
 fn saved_filters_share_order_and_deletion_but_keep_view_selections() {
     let mut d = Desktop::new();
     let dir = tempfile::tempdir().unwrap();
-    d.app.open_example(&d.ctx, dir.path()).unwrap();
+    d.app.open_example(&d.ctx, dir.path(), false).unwrap();
     d.click("Trace");
     for (label, id) in [("Angles", "00080302"), ("Acceleration", "00080202")] {
         d.app.trace.filter = id.into();
