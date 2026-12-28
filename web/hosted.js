@@ -1,4 +1,5 @@
 import { controls } from './controls.js';
+import { CanUsb, filters } from './gs-usb.js';
 import { renderer } from './paint.js';
 
 const canvas = document.querySelector('canvas');
@@ -15,6 +16,47 @@ async function start() {
   let fresh = true, scheduled = false, failed = false, timer;
   const input = controls(canvas, queue, wake);
 
+  let bus, generation = 0;
+  app.usb_available(window.top === window && Boolean(navigator.usb));
+  function disconnect(reason) {
+    ++generation;
+    const current = bus;
+    bus = undefined;
+    current?.close();
+    app.usb_closed();
+    if (reason) app.error(String(reason));
+    wake();
+  }
+  async function connect(rate) {
+    const session = ++generation;
+    let adapter;
+    try {
+      const device = await navigator.usb.requestDevice({filters});
+      if (session !== generation) return;
+      adapter = new CanUsb(device, (...args) => {
+        if (bus === adapter) {
+          app.usb_frame(...args);
+          wake();
+        }
+      }, error => { if (bus === adapter) disconnect(error); });
+      await adapter.open(rate);
+      if (session !== generation) return adapter.close();
+      bus = adapter;
+      const name = device.productName || 'gs_usb';
+      app.usb_connected(device.serialNumber ? name + ' · ' + device.serialNumber : name);
+    } catch (e) {
+      await adapter?.close();
+      if (session !== generation) return;
+      disconnect(e.name === 'NotFoundError' ? 'No USB adapter selected.' :
+        'Cannot connect. Check USB permissions and release the adapter from other drivers. ' + e);
+    }
+    wake();
+  }
+  navigator.usb?.addEventListener('disconnect',e => {
+    if (e.device === bus?.device) disconnect('Adapter unplugged. TX stopped.');
+  });
+  window.addEventListener('pagehide',() => disconnect());
+  document.addEventListener('freeze',() => disconnect('Tab suspended. Reconnect to continue.'));
   async function open(files) {
     const order = f => /\.dbc$/i.test(f.name) ? 1 : /\.cydervis$/i.test(f.name) ? 2 : 0;
     try {
@@ -32,19 +74,30 @@ async function start() {
   window.ondragover = e => e.preventDefault();
   window.ondrop = e => { e.preventDefault(); open([...e.dataTransfer.files]); };
   document.onvisibilitychange = () => { queue.length = 0; wake(); };
-  canvas.onwebglcontextlost = () => { failed = true; show('Graphics connection lost. Reload to reconnect.'); };
+  canvas.onwebglcontextlost = () => { failed = true; disconnect(); show('Graphics connection lost. Reload to reconnect.'); };
 
   function action(type) {
     if (type === 'open' || type === 'dbc') {
       picker.value = '';
       picker.accept = type === 'dbc' ? '.dbc' : '.log,.txt,.candump,.dbc,.cydervis';
       picker.click();
-    } else if (type === 'save') {
+    } else if (type === 'save' || type === 'capture') {
+      const capture = type === 'capture';
       const link = document.createElement('a');
-      link.href = URL.createObjectURL(new Blob([app.project()], {type:'application/json'}));
-      link.download = 'dashboard.cydervis';
+      link.href = URL.createObjectURL(new Blob([capture ? app.capture() : app.project()], {type:capture?'text/plain':'application/json'}));
+      link.download = capture ? 'usb0.log' : 'dashboard.cydervis';
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } else if (type.startsWith('connect:')) {
+      connect(Number(type.slice(8)));
+    } else if (type === 'disconnect') {
+      disconnect();
+    } else if (bus && type) {
+      try {
+        if (type === 'arm') bus.arm();
+        else if (type === 'stop') bus.stop();
+        else if (type.startsWith('{')) bus.send(JSON.parse(type));
+      } catch (error) { disconnect(error); }
     }
   }
 
@@ -57,7 +110,7 @@ async function start() {
   }
   function draw(now) {
     scheduled = false;
-    if (failed) return;
+    if (failed || !canvas.clientWidth || !canvas.clientHeight) return;
     try {
       const zoom = input.zoom();
       const size = [canvas.clientWidth,canvas.clientHeight].map(v => Math.min(8192,Math.round(v*zoom)));
@@ -76,6 +129,7 @@ async function start() {
       else timer = setTimeout(wake,frame.delay);
     } catch (e) {
       failed = true;
+      disconnect();
       show('Could not draw CyderVis. ' + e);
     }
   }
