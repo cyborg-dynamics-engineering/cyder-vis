@@ -492,7 +492,7 @@ impl eframe::App for App {
 impl App {
     pub(crate) fn browser(ctx: &Context, demo: bool) -> std::io::Result<Self> {
         let mut app = Self::new(ctx)?;
-        app.engine.receive_only = true;
+        app.engine.use_browser();
         if let Err(error) = app.trace.local_filters() {
             app.engine.error(error);
         }
@@ -500,6 +500,13 @@ impl App {
             app.load_document(ctx, Document::Example, None);
         }
         Ok(app)
+    }
+
+    pub(crate) fn browser_frame(&mut self, continuous: bool) {
+        self.engine.browser_frame(continuous);
+        if let Some(other) = &mut self.other {
+            other.engine.browser_frame(continuous);
+        }
     }
 
     pub(crate) fn draw(&mut self, ctx: &Context) {

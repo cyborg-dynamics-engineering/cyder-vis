@@ -2,9 +2,9 @@ use super::*;
 use crate::popup::testing::button_pos;
 use serde_json::{Value, json};
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn only_local_requests_with_the_launch_key_can_reach_the_gui() {
-    let (requests, _rx) = mpsc::sync_channel(1);
+    let (requests, rx) = mpsc::sync_channel(1);
     let server = Server {
         host: "127.0.0.1:8080".into(),
         key: "private".into(),
@@ -26,9 +26,30 @@ async fn only_local_requests_with_the_launch_key_can_reach_the_gui() {
                 .await
                 .unwrap_err();
             assert_eq!(status, StatusCode::FORBIDDEN);
+            assert_eq!(
+                watch_tx(State(server.clone()), invalid.clone()).await,
+                Err(StatusCode::FORBIDDEN)
+            );
             invalid.insert(name, wrong.parse().unwrap());
         }
     }
+    let watcher = tokio::spawn(watch_tx(State(server.clone()), headers.clone()));
+    tokio::task::yield_now().await;
+    assert!(rx.try_recv().is_err());
+    // Keep the session alive across a browser timer freeze longer than
+    // both the 2 s transmit deadline and the 30 s disconnect timeout.
+    for _ in 0..65 {
+        tokio::time::advance(Duration::from_millis(500)).await;
+        tokio::task::yield_now().await;
+        let Request::KeepAlive(ack) = rx.try_recv().unwrap() else {
+            panic!("Unexpected request during background transmission");
+        };
+        ack.send(()).unwrap();
+        tokio::task::yield_now().await;
+    }
+    watcher.abort();
+    assert!(watcher.await.unwrap_err().is_cancelled());
+    assert!(matches!(rx.try_recv(), Ok(Request::StopTx)));
     assert_eq!(
         frame(State(server), headers, Bytes::new())
             .await
@@ -46,7 +67,7 @@ fn browser_clicks_use_the_desktop_tabs_and_reload_restores_the_atlas() {
     let mut time = 0.;
     let mut draw = |events: Value, fresh: bool| {
         let input: input::Frame = serde_json::from_value(json!({
-            "fresh":fresh, "size":[1280,800], "scale":1, "focused":true,
+            "fresh":fresh, "visible":true, "size":[1280,800], "scale":1, "focused":true,
             "modifiers":0, "events":events
         }))
         .unwrap();

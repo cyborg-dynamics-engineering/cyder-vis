@@ -30,12 +30,16 @@ Open the private URL printed in this terminal on the same computer.
   --port PORT   Listen on this loopback port (default 8080, 0 chooses a free port)
   --demo        Start with the simulated IMU dashboard
 
-The browser uses the desktop GUI and local file dialogs. CAN transmission
-is disabled. Stop recording and disconnect before quitting with Ctrl+C.";
+Use Transmit to enable CAN sends after connecting. Cyclic sends continue
+in hidden tabs. Stop All TX, disconnect, reload or close the page to disarm.";
 
-struct Request {
-    input: input::Frame,
-    reply: oneshot::Sender<Vec<u8>>,
+enum Request {
+    Draw {
+        input: input::Frame,
+        reply: oneshot::Sender<Vec<u8>>,
+    },
+    KeepAlive(oneshot::Sender<()>),
+    StopTx,
 }
 
 #[derive(Clone)]
@@ -77,7 +81,8 @@ pub fn serve(args: &[OsString]) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let key = URL_SAFE_NO_PAD.encode(random);
     let url = format!("http://{host}/#{key}");
-    let (requests, frames) = mpsc::sync_channel(1);
+    // One draw, one outstanding heartbeat and a stop on tab closure.
+    let (requests, frames) = mpsc::sync_channel(3);
     let server = Server {
         host,
         key,
@@ -105,16 +110,23 @@ pub fn serve(args: &[OsString]) -> Result<(), String> {
     let mut active = false;
     loop {
         match frames.recv_timeout(Duration::from_secs(30)) {
-            Ok(request) => {
-                if request.reply.is_closed() {
+            Ok(Request::StopTx) => app.browser_frame(false),
+            Ok(Request::KeepAlive(ack)) => {
+                if ack.send(()).is_ok() {
+                    app.browser_frame(true);
+                }
+            }
+            Ok(Request::Draw { input, reply }) => {
+                if reply.is_closed() {
                     continue;
                 }
                 active = true;
-                let fresh = request.input.fresh;
-                let input = request.input.into_raw(start.elapsed().as_secs_f64());
+                let fresh = input.fresh;
+                app.browser_frame(!fresh);
+                let input = input.into_raw(start.elapsed().as_secs_f64());
                 let output = ctx.run(input, |ctx| app.draw(ctx));
                 let frame = painter.encode(&ctx, output, fresh);
-                let _ = request.reply.send(frame);
+                let _ = reply.send(frame);
             }
             Err(mpsc::RecvTimeoutError::Timeout) if active => {
                 app.disconnect_all();
@@ -143,6 +155,7 @@ fn router(server: Server) -> Router {
         .route("/app.css", asset("text/css", include_bytes!("../web/app.css")))
         .route("/icon.png", asset("image/png", include_bytes!("../assets/icon_flat.png")))
         .route("/frame", post(frame))
+        .route("/watch-tx", post(watch_tx))
         .with_state(server)
         .layer(DefaultBodyLimit::max(512 * 1024))
         .layer(axum::middleware::map_response(async |mut response: Response| {
@@ -155,11 +168,7 @@ fn router(server: Server) -> Router {
         }))
 }
 
-async fn frame(
-    State(server): State<Server>,
-    headers: HeaderMap,
-    bytes: Bytes,
-) -> Result<Response, StatusCode> {
+fn authorize(server: &Server, headers: &HeaderMap) -> Result<(), StatusCode> {
     // The launch key comes from the URL fragment, never a request URL, cookie
     // or referrer. Do not grant access just because a request came from localhost.
     if !headers
@@ -174,11 +183,48 @@ async fn frame(
     {
         return Err(StatusCode::FORBIDDEN);
     }
+    Ok(())
+}
+
+// A tab can close without running any page-close handlers. Hyper drops the
+// outstanding request when its connection closes. Requesting one heartbeat
+// at a time from the host keeps TX alive when the browser suspends timers.
+struct StopOnDrop(SyncSender<Request>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.try_send(Request::StopTx);
+    }
+}
+
+async fn watch_tx(
+    State(server): State<Server>,
+    headers: HeaderMap,
+) -> Result<StatusCode, StatusCode> {
+    authorize(&server, &headers)?;
+    let _stop = StopOnDrop(server.requests.clone());
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let (ack, done) = oneshot::channel();
+        server
+            .requests
+            .try_send(Request::KeepAlive(ack))
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        done.await.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    }
+}
+
+async fn frame(
+    State(server): State<Server>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<Response, StatusCode> {
+    authorize(&server, &headers)?;
     let input = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
     let (reply, result) = oneshot::channel();
     server
         .requests
-        .try_send(Request { input, reply })
+        .try_send(Request::Draw { input, reply })
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let packet = result
         .await

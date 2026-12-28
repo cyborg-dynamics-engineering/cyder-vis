@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Run `cydervis web` to monitor and record live CAN through the desktop tabs in a local browser. Web sessions block CAN sends.
+- Run `cydervis web` to monitor, record and transmit live CAN through the desktop tabs in a local browser. Each connection starts with transmission disabled.
 
 ## v0.2.1
 

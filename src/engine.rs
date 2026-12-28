@@ -3,7 +3,7 @@
 use crate::frame::CanFrame;
 use crate::health::{Health, Metrics};
 use crate::{
-    can_io::{CanIo, Command, Event},
+    can_io::{CanIo, Command, Event, WebTx},
     can_parser::CanParser,
     dbc_filter::{DbcFilter, Selection},
     frequency,
@@ -260,7 +260,7 @@ struct Connection {
 }
 
 pub struct Engine {
-    pub receive_only: bool,
+    web_tx: Option<WebTx>,
     pub fd: Option<crate::fd::Rates>,
     pub tx_epoch: u64,
     pub slot: Option<u8>,
@@ -314,7 +314,7 @@ impl Engine {
             .unwrap_or_default()
             .as_nanos();
         Ok(Self {
-            receive_only: false,
+            web_tx: None,
             fd: None,
             tx_epoch: 0,
             slot: None,
@@ -366,7 +366,7 @@ impl Engine {
         debug_assert!(self.connection.is_none() && ready.connection.is_none());
         // Interface discovery belongs to the desktop runtime, not the project.
         std::mem::swap(&mut self.runtime, &mut ready.runtime);
-        ready.receive_only = self.receive_only;
+        ready.web_tx = self.web_tx.as_ref().map(|_| WebTx::default());
         ready.start = self.start;
         let epoch = ready.timeline.epoch;
         ready.timeline = self.timeline;
@@ -385,6 +385,24 @@ impl Engine {
     }
     pub fn interface(&self) -> &str {
         &self.interface
+    }
+
+    pub fn use_browser(&mut self) {
+        debug_assert!(self.connection.is_none());
+        self.web_tx = Some(WebTx::default());
+    }
+
+    pub fn is_browser(&self) -> bool {
+        self.web_tx.is_some()
+    }
+
+    pub fn browser_frame(&mut self, continuous: bool) {
+        if let Some(tx) = &self.web_tx
+            && self.tx_target.is_some()
+            && (!continuous || !tx.renew())
+        {
+            self.stop_all_tx();
+        }
     }
 
     pub fn connect(&mut self, name: &str) -> Result<(), String> {
@@ -436,6 +454,7 @@ impl Engine {
             self.capture.clone(),
             receiver,
             control,
+            self.web_tx.clone(),
         ));
         self.connection = Some(Connection {
             task,
@@ -448,6 +467,9 @@ impl Engine {
     }
 
     pub fn disconnect(&mut self) {
+        if let Some(tx) = &self.web_tx {
+            tx.disarm();
+        }
         self.tx_target = None;
         self.pending_map = None;
         if let Some(mut connection) = self.connection.take() {
@@ -514,6 +536,9 @@ impl Engine {
         }
     }
     pub fn stop_all_tx(&mut self) {
+        if let Some(tx) = &self.web_tx {
+            tx.disarm();
+        }
         self.tx_epoch = self.tx_epoch.wrapping_add(1);
         self.tx_target = None;
         if let Some(c) = &mut self.connection
@@ -546,8 +571,8 @@ impl Engine {
         self.enqueue(cmd)
     }
     fn enqueue(&self, cmd: Command) -> Result<(), String> {
-        if self.receive_only {
-            return Err("Web sessions cannot transmit CAN frames.".into());
+        if self.is_browser() && !self.tx_enabled() && !matches!(cmd, Command::Cancel(_)) {
+            return Err("Enable TX on the connected bus first.".into());
         }
         #[cfg(test)]
         if let Some((open, write)) = MOCK_IO.get() {
@@ -917,6 +942,7 @@ async fn run_bus(
     capture: Arc<Mutex<Capture>>,
     commands: mpsc::UnboundedReceiver<Command>,
     stops: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
+    web_tx: Option<WebTx>,
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     use crate::mac_can::MacBus as Socket;
@@ -954,6 +980,7 @@ async fn run_bus(
         }
     }
     let mut io = CanIo::new(commands, stops);
+    io.web_tx = web_tx;
     let submitted = capture.clone();
     let name = interface.clone();
     io.before_write = Some(Box::new(move |frame| {

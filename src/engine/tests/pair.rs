@@ -220,17 +220,18 @@ fn only_selected_generation_transmits_no_automatic_forwarding() {
 }
 
 #[test]
-fn web_blocks_transmission_after_loading_projects_and_switching_buses() {
+fn web_requires_explicit_selection_after_loading_projects_and_switching_buses() {
     let mut a = Engine::new().unwrap();
-    a.receive_only = true;
+    a.use_browser();
     a.replace_offline(Engine::new().unwrap());
     let mut b = a.dual_engine().unwrap();
-    assert!(b.receive_only);
+    assert!(b.is_browser());
     b = Engine::new().unwrap();
     a.restore_pair(&mut b, 1);
     for (engine, name) in [(&mut a, "can0"), (&mut b, "can1")] {
         let mut observer = attach(engine, name);
-        assert!(engine.receive_only && !engine.tx_enabled());
+        assert!(engine.is_browser() && !engine.tx_enabled());
+        assert!(engine.enable_web_tx().is_err());
         let frame = crosscan::can::CanFrame::new(0x123, &[1]).unwrap();
         assert!(engine.send(Command::Send(frame.clone())).is_err());
         assert!(
@@ -244,8 +245,38 @@ fn web_blocks_transmission_after_loading_projects_and_switching_buses() {
         );
         assert!(observer.try_recv().is_err());
     }
-    assert!(a.permit_tx(&b).is_err());
+    a.permit_tx(&b).unwrap();
+    assert!(a.tx_enabled() && !b.tx_enabled());
     assert!(b.permit_tx(&a).is_err());
+    a.browser_frame(false);
+    assert!(!a.tx_enabled());
     a.disconnect();
     b.disconnect();
+}
+
+#[test]
+fn web_needs_a_new_tx_selection_after_stop_reload_or_reconnect() {
+    let mut engine = Engine::new().unwrap();
+    engine.use_browser();
+    assert!(engine.enable_web_tx().is_err());
+    let mut observer = attach(&mut engine, "can0");
+    let send = |e: &Engine| {
+        e.send(Command::Send(
+            crosscan::can::CanFrame::new(0x123, &[1, 2]).unwrap(),
+        ))
+    };
+    assert!(send(&engine).is_err());
+    engine.enable_web_tx().unwrap();
+    engine.browser_frame(true);
+    send(&engine).unwrap();
+    assert!(matches!(observer.try_recv(), Ok(Command::Send(_))));
+    engine.browser_frame(false);
+    engine.browser_frame(true);
+    assert!(send(&engine).is_err() && observer.try_recv().is_err());
+    engine.disconnect();
+    let mut next = attach(&mut engine, "can0");
+    assert!(!engine.tx_enabled() && send(&engine).is_err());
+    engine.enable_web_tx().unwrap();
+    engine.stop_all_tx();
+    assert!(send(&engine).is_err() && next.try_recv().is_err());
 }

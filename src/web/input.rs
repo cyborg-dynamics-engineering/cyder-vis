@@ -6,6 +6,7 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 pub(super) struct Frame {
     pub fresh: bool,
+    visible: bool,
     size: [u16; 2],
     scale: f32,
     focused: bool,
@@ -87,7 +88,11 @@ impl Frame {
             screen_rect: Some(rect),
             focused: self.focused,
             modifiers: modifiers(self.modifiers),
-            events: self.events.into_iter().filter_map(Input::event).collect(),
+            events: if self.visible && !self.fresh {
+                self.events.into_iter().filter_map(Input::event).collect()
+            } else {
+                vec![Event::PointerGone]
+            },
             ..Default::default()
         };
         let window = input.viewports.entry(ViewportId::ROOT).or_default();

@@ -1,7 +1,12 @@
 //! Event-driven I/O and cyclic transmission, independent of UI refresh.
 use crate::frame::CanFrame as Frame;
 use crosscan::can::CanFrame;
-use std::{collections::BTreeMap, io, time::Duration};
+use std::{
+    collections::BTreeMap,
+    io,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::{
     sync::{mpsc, oneshot},
     time::Instant,
@@ -39,7 +44,44 @@ struct CyclicFrame {
     deadline: Instant,
 }
 
+/// A web connection needs both an explicit TX selection and ongoing browser
+/// updates. The transport checks the deadline even when the GUI is blocked.
+#[derive(Clone, Default)]
+pub(crate) struct WebTx(Arc<Mutex<Option<Instant>>>);
+
+impl WebTx {
+    const TIMEOUT: Duration = Duration::from_secs(2);
+
+    pub fn arm(&self) {
+        *self.0.lock().unwrap() = Some(Instant::now() + Self::TIMEOUT);
+    }
+
+    pub fn disarm(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+
+    pub fn allowed(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .is_some_and(|end| Instant::now() < end)
+    }
+
+    // A late heartbeat must never revive a previous cyclic schedule.
+    pub fn renew(&self) -> bool {
+        let mut deadline = self.0.lock().unwrap();
+        let now = Instant::now();
+        if deadline.is_some_and(|end| now < end) {
+            *deadline = Some(now + Self::TIMEOUT);
+            true
+        } else {
+            false
+        }
+    }
+}
+
 pub struct CanIo {
+    pub web_tx: Option<WebTx>,
     pub before_write: Option<Box<dyn Fn(Frame) + Send + Sync>>,
     commands: mpsc::UnboundedReceiver<Command>,
     stops: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
@@ -54,6 +96,7 @@ impl CanIo {
         stops: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
     ) -> Self {
         Self {
+            web_tx: None,
             before_write: None,
             commands,
             stops,
@@ -135,6 +178,10 @@ impl CanIo {
     }
 
     async fn write(&mut self, socket: &mut impl Transport, frame: Frame) -> Event {
+        if self.web_tx.as_ref().is_some_and(|tx| !tx.allowed()) {
+            self.cyclic.clear();
+            return Event::Maintenance;
+        }
         if let Some(submit) = &self.before_write {
             submit(frame.clone());
         }
@@ -186,6 +233,39 @@ mod tests {
 
     fn frame() -> CanFrame {
         CanFrame::new(0x123, &[1, 2, 3]).unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn web_timeout_stops_cyclic_and_queued_writes_without_a_ui_frame() {
+        let (commands, _stops, mut io, _incoming, mut bus) = setup();
+        let tx = WebTx::default();
+        io.web_tx = Some(tx.clone());
+        tx.arm();
+        commands
+            .send(Command::Schedule {
+                key: 1,
+                frame: frame(),
+                period: Duration::from_millis(50),
+            })
+            .unwrap();
+        assert!(matches!(io.next(&mut bus).await, Event::Sent(_)));
+        tokio::time::advance(Duration::from_millis(1500)).await;
+        assert!(tx.renew());
+        tokio::time::advance(Duration::from_millis(1500)).await;
+        assert!(matches!(io.next(&mut bus).await, Event::Sent(_)));
+        tokio::time::advance(Duration::from_millis(500)).await;
+        assert!(!tx.renew() && !tx.allowed());
+        io.before_write = Some(Box::new(|_| panic!("TX submitted after expiry")));
+        assert!(matches!(io.next(&mut bus).await, Event::Maintenance));
+        assert!(io.cyclic.is_empty());
+        commands.send(Command::Send(frame())).unwrap();
+        assert!(matches!(io.next(&mut bus).await, Event::Maintenance));
+        commands
+            .send(Command::SendFd(
+                Frame::fd(0x123, false, 0, &[5; 12]).unwrap(),
+            ))
+            .unwrap();
+        assert!(matches!(io.next(&mut bus).await, Event::Maintenance));
     }
 
     #[tokio::test]

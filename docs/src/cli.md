@@ -25,14 +25,15 @@ cargo run --locked -- web
 
 With a binary built from this checkout, run `cydervis web`. In PowerShell, use `.\cydervis.exe web | Out-String -Stream` to see the launch link. Add `--port 0` to pick a free port if 8080 is busy. Add `--demo` to start with the simulated IMU dashboard and its DBC.
 
-1. Open the **full private link** from the terminal in one browser tab on the same computer. Use a browser with WebGL 2 and Web Locks. Keep the link private. It grants control of this CyderVis session, including local files and interface settings.
+1. Open the **full private link** from the terminal in one browser tab on the same computer. Use a browser with WebGL 2 and Web Locks. Keep the link private. It grants control of this CyderVis session, including CAN transmission, local files and interface settings.
 2. Choose **Interface**. If the adapter is stopped, choose **Add interface…**, select the device and the bitrate used on the bus, then choose **Start**. Approve any operating system prompt on the host.
 3. Choose **Connect** on the running interface. Check **Receive** for the latest values and **Trace** for individual arrivals. Load the matching DBC to decode signals. You can also [test with a virtual pair on Linux](index.md#try-the-dashboard-on-linux).
-4. Stop recording and choose **Disconnect** when finished. Use Ctrl+C in the terminal to stop the server. If the tab closes or stops requesting updates for 30 seconds, CyderVis disconnects both buses. The interfaces themselves stay up.
+4. To [send frames](transmit.md#transmitting-from-the-browser) on an authorised bench, open **Transmit**, verify the adapter and choose **Enable TX**. Check the ID, data and cycle before choosing **Send**.
+5. **Cyclic sends continue if you switch browser tabs or minimise the window.** Use **Stop All TX**, stop recording and choose **Disconnect** when finished. Use Ctrl+C in the terminal to stop the server. Closing the tab disarms TX. After 30 seconds without a browser connection or updates, CyderVis disconnects both buses. The interfaces themselves stay up.
 
 CyderVis runs the same egui workspace and [CAN drivers](interfaces.md#interface-controls) locally. Linux uses SocketCAN. Windows and macOS use canserver for live classic CAN. The browser sends input and renders the display over loopback. File dialogs open on the host, and recordings are written there. The server listens only on `127.0.0.1`.
 
-**Web · RX only** means CyderVis blocks CAN sends, including cyclic and CAN FD sends. The Transmit tab can still prepare messages. The adapter can still acknowledge frames. Configure hardware listen-only mode separately if required.
+**Web · RX only** means sending is disarmed. The adapter can still acknowledge frames. Configure hardware listen-only mode separately if required.
 
 ## Recording on Linux without a display
 

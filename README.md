@@ -79,7 +79,7 @@ cargo run --release --locked -- --demo
 ```
 
 - **Desktop** — The [egui and eframe app](src/app.rs) uses Glow. Run `cargo run --locked` or `just run` for development. Set `CYDERVIS_TITLEBAR=system` to use the system window frame.
-- **Web** — Run `cargo run --locked -- web` and open the private link on the same computer. Use **Interface → Connect** to [monitor live CAN in the browser](docs/src/cli.md#run-the-web-app) with the desktop tabs and local drivers. Add `--demo` to start with the motion dashboard.
+- **Web** — Run `cargo run --locked -- web` and open the private link on the same computer. Use **Interface → Connect** to [monitor live CAN in the browser](docs/src/cli.md#run-the-web-app). To send on an isolated bench, choose **Transmit → Enable TX** for the connected adapter. Add `--demo` to start with the motion dashboard.
 - **Release builds** — Run [Build CyderVis for release](https://github.com/cyborg-dynamics-engineering/cyder-vis/actions/workflows/build-release.yml) to download [Windows, macOS and Linux builds](RELEASING.md#download-a-portable-build) without publishing a release.
 - **Command line** — [Record on Linux or macOS without a display](docs/src/cli.md#recording-on-linux-without-a-display) or [compare two captures](docs/src/cli.md#comparing-firmware-runs) from a script.
 - **Contributing** — Read [CONTRIBUTING.md](CONTRIBUTING.md) for the source layout, checks and instructions for building the manual. See [validation](tests/README.md) and [signed desktop releases](RELEASING.md).
