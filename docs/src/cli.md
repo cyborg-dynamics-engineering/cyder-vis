@@ -23,7 +23,7 @@ Open the top-left menu and choose **Save project as…** to download the dashboa
 
 ### Connect to a live bus
 
-1. [Open the web app](https://app.cydervis.com/) in Chrome or Edge. Start on **Interface**. No CyderVis installation or local server is required.
+1. [Open the web app](https://app.cydervis.com/) in Chrome or Edge. On **Interface**, choose **Stop simulation** if the vehicle demo is running or paused. Save any dashboard edits you want to keep before connecting USB. A new USB session starts without the example dashboard or DBC.
 2. On an authorised bus, choose the matching bitrate. Click **Connect USB…**, select the adapter in the browser and grant access. Check the serial number if several are connected. The app supports channel 0 of an SH-C31A or compatible gs_usb adapter (USB ID `1d50:606f`) in Classical CAN mode.
 3. **Receive** shows the latest values. Open a matching DBC to chart signals. Use **Trace** to see individual frames. **Save CAN log** in Interface or Trace exports the most recent 100,000 frames as candump with browser arrival times. The capture stays on this computer.
 4. To [send on an isolated bench](transmit.md#transmitting-from-the-browser), verify the target in **Transmit**, then choose **Enable TX**. **Stop All TX** disarms. Choose **Disconnect** in Interface when finished. The CAN controller can acknowledge frames even when application TX is off.

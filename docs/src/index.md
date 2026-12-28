@@ -13,6 +13,7 @@ Build a dashboard from CAN signals, inspect the frames behind a measurement and 
 3. Select **Motion** and choose **Edit** on **Attitude & angular velocity**. Pitch and roll share the top row. The three gyro signals use a different scale below. Change **Time span** to 5 seconds and select **Done**. Only this chart changes.
 4. Right-click **Receive** and choose **Split below**. Find **TiltAngles** at extended ID `00080302`. Its two values match the gauges. Open **Trace** to see the individual frames.
 5. Drag the divider to give the charts more room, or choose **Merge tabs** to return to one pane. Use **Main menu → Save project as…** to keep your layout. [Export a portable copy](workspace.md#sharing-a-bench-project) to take it and the DBC to another machine.
+6. Choose **Interface → Stop simulation** to clear the simulated readings. **Pause view** keeps the simulation loaded and the connection controls disabled.
 
 A project stores display settings and database references. Opening [imu-dashboard.cydervis](https://github.com/cyborg-dynamics-engineering/cyder-vis/tree/main/examples) beside `imu.dbc` restores the layout with empty charts. Choose **Try dashboard example** again to reload the simulated measurements.
 
@@ -31,7 +32,7 @@ sudo ip link set cvsend up &&
 ip -details link show cvmon
 ```
 
-Check for `cvmon@cvsend` and `vxcan`. Open **Main menu → Try dashboard example → Open** if the example is not already loaded. On **Interface**, choose **Connect** on **cvmon**. The simulated values clear. Return to **Dashboard**. Send only to the **cvsend** end you just created.
+Check for `cvmon@cvsend` and `vxcan`. Open **Main menu → Try dashboard example → Open** if the example is not already loaded. On **Interface**, choose **Stop simulation**, then **Connect** on **cvmon**. Return to **Dashboard**. Send only to the **cvsend** end you just created.
 
 [![Interface listing cvmon and cvsend as separate running interfaces, each with Connect and Stop](images/virtual-pair.png)](images/virtual-pair.png)
 

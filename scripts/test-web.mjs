@@ -151,6 +151,34 @@ app.open('usb0.log',encode(app.capture()));
 assert.equal(app.status(),'Receive · usb0 · '+(sent+1)+' frames · 3 IDs');
 console.log('Verified WebUSB timing, capture, DBC, TX interlocks, echoed frames, stop and export.');
 
+// The vehicle owns the input until explicitly stopped, even while paused.
+for (const paused of [false,true]) {
+  const vehicle = new Workspace();
+  vehicle.usb_available(true);
+  vehicle.demo();
+  draw([],vehicle);
+  if (paused) click(vehicle,681,136);
+  click(vehicle,50,55);
+  const state = paused ? 'paused' : 'running';
+  assert.equal(vehicle.status(),`Interface · Simulation ${state} · USB disabled`);
+  click(vehicle,350,384); // Disabled Connect USB
+  assert.equal(vehicle.take_action(),'');
+  assert.throws(()=>vehicle.usb_connected('SH-C31A'),/Stop simulation/);
+  assert.throws(()=>vehicle.usb_frame(123,0,new Uint8Array(),false,0),/disconnected/);
+  click(vehicle,550,260); // Stop simulation
+  assert.equal(vehicle.status(),'Interface ·  · 0 frames · 0 IDs');
+  assert.equal(vehicle.take_action(),'');
+  assert.deepEqual(JSON.parse(vehicle.project()).layout.dashboard.widgets,demo.layout.dashboard.widgets);
+  click(vehicle,350,273); // The picker still needs an explicit click
+  assert.equal(vehicle.take_action(),'connect:500000');
+  assert.throws(()=>vehicle.demo(),/cancel the connection/);
+  vehicle.usb_closed(); // Picker cancelled
+  vehicle.demo();
+  assert.match(vehicle.status(),/^Dashboard · example/);
+  vehicle.free();
+}
+console.log('Verified running and paused simulation interlocks, Stop simulation and USB picker cancellation.');
+
 // Exercise the same egui controls as a pointer user, including the TX lock.
 const gui = new Workspace();
 gui.usb_connected('SH-C31A');
@@ -174,9 +202,16 @@ draw([],gui);
 assert.deepEqual(JSON.parse(gui.project()).split,split);
 gui.edit_dbc('imu.dbc',bytes('examples/imu.dbc'));
 assert.match(gui.dbc_source(),/VERSION "0.1"/);
+assert.throws(()=>gui.usb_connected('SH-C31A'),/Stop simulation/);
+click(gui,50,55); // Interface in a split workspace
+assert.match(gui.status(),/Simulation running/);
+click(gui,270,140); // Stop simulation
+assert.equal(gui.status(),'Interface ·  · 0 frames · 0 IDs');
+assert.deepEqual(JSON.parse(gui.project()).split,split);
 gui.usb_connected('SH-C31A');
 draw([],gui);
 assert.equal(gui.status(),'Receive · usb0 · 0 frames · 0 IDs');
+assert.equal(JSON.parse(gui.project()).dbc,null);
 assert.throws(()=>gui.demo(),/Disconnect USB/);
 assert.equal(gui.take_action(),'');
 gui.free();

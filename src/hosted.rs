@@ -84,7 +84,6 @@ pub struct Workspace {
     channels: BTreeMap<String, Vec<CanFrame>>,
     filename: String,
     database: String,
-    simulation: Option<motion::Demo>,
     action: String,
     icon: egui::TextureHandle,
     dragging_tab: Option<Tab>,
@@ -159,7 +158,6 @@ impl Workspace {
             channels: Default::default(),
             filename: String::new(),
             database: String::new(),
-            simulation: None,
             action: String::new(),
             dragging_tab: None,
             project: Default::default(),
@@ -196,15 +194,12 @@ impl Workspace {
         self.editor.download()
     }
     pub fn demo(&mut self) -> Result<(), String> {
-        if self.engine.online {
-            return Err("Disconnect USB before opening the example.".into());
-        }
         self.example(true)
     }
     pub fn draw(&mut self, json: &str, time: f64) -> Result<Vec<u8>, String> {
         let input: input::Frame = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let fresh = input.fresh;
-        if let Some(simulation) = &mut self.simulation {
+        if let Some(simulation) = &mut self.project.example {
             simulation.advance(time, &mut self.engine)?;
         }
         self.engine.plot(&mut self.live);
@@ -239,10 +234,11 @@ impl Workspace {
                 self.project.watches.clear();
                 self.live = Live::default();
                 self.engine.plotted.clear();
-                if self.simulation.is_some() {
+                if self.project.bundled {
                     self.channels.clear();
                     self.filename.clear();
-                    self.simulation = None;
+                    self.project.example = None;
+                    self.project.bundled = false;
                 }
                 if self.engine.online || (self.engine.bus == "usb0" && self.channels.is_empty()) {
                     self.engine.redecode();
@@ -302,14 +298,7 @@ impl Workspace {
             }
             let channels = log(data)?;
             let bus = channels.keys().next().unwrap().clone();
-            if self.simulation.is_some() {
-                self.engine = Engine::default();
-                self.tx = Default::default();
-                self.project = Default::default();
-                self.live = Live::default();
-                self.database.clear();
-            }
-            self.simulation = None;
+            self.leave_example();
             self.channels = channels;
             self.filename = name;
             self.select_bus(bus);
@@ -341,6 +330,9 @@ impl Workspace {
         serde_json::to_string_pretty(&project).unwrap()
     }
     pub fn status(&self) -> String {
+        if self.visible(Tab::Interface) && self.simulation_active() {
+            return format!("Interface · {} · USB disabled", self.simulation_status());
+        }
         format!(
             "{} · {} · {} frames · {} IDs",
             self.tab.name(),
@@ -352,7 +344,29 @@ impl Workspace {
 }
 
 impl Workspace {
+    fn stop_simulation(&mut self) {
+        self.project.example = None;
+        self.filename.clear();
+        self.select_bus(String::new());
+        self.live.reset_samples();
+    }
+
+    fn leave_example(&mut self) {
+        if self.project.bundled {
+            self.engine = Engine::default();
+            self.tx = Default::default();
+            self.project = Default::default();
+            self.live = Live::default();
+            self.database.clear();
+        }
+    }
+
     fn example(&mut self, running: bool) -> Result<(), String> {
+        if !self.can_open_example() {
+            return Err(
+                "Disconnect USB or cancel the connection before opening the example.".into(),
+            );
+        }
         self.channels.clear();
         self.project = Default::default();
         self.tx = Default::default();
@@ -378,7 +392,8 @@ impl Workspace {
         self.select_bus("example".into());
         self.open(format!("{name}.cydervis"), project)?;
         self.engine.timing = Default::default();
-        self.simulation = Some(motion::Demo::start(&mut self.engine, running)?);
+        self.project.bundled = true;
+        self.project.example = Some(motion::Demo::start(&mut self.engine, running)?);
         Ok(())
     }
     fn select_bus(&mut self, bus: String) {
@@ -389,7 +404,7 @@ impl Workspace {
         self.trace.filter.clear();
     }
     fn ui(&mut self, ctx: &Context) {
-        if self.simulation.as_ref().is_some_and(|s| s.running()) && !self.engine.display_paused {
+        if self.simulation_active() && !self.engine.display_paused {
             ctx.request_repaint_after(motion::REPAINT);
         }
         self.panels(ctx);

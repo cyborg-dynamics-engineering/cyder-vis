@@ -20,15 +20,11 @@ impl Workspace {
     pub fn usb_available(&mut self, available: bool) {
         self.usb.available = available;
     }
-    pub fn usb_connected(&mut self, device: String) {
-        if self.simulation.is_some() {
-            self.tx = Default::default();
-            self.engine = Engine::default();
-            self.project = Default::default();
-            self.live = Live::default();
-            self.database.clear();
+    pub fn usb_connected(&mut self, device: String) -> Result<(), String> {
+        if self.simulation_active() {
+            return Err("Stop simulation before connecting USB.".into());
         }
-        self.simulation = None;
+        self.leave_example();
         self.channels.clear();
         self.filename = device;
         self.select_bus("usb0".into());
@@ -42,6 +38,7 @@ impl Workspace {
             ..Default::default()
         };
         self.activate(Tab::Receive);
+        Ok(())
     }
     pub fn usb_closed(&mut self) {
         self.usb.connecting = false;
@@ -119,6 +116,10 @@ impl Workspace {
 }
 
 impl Workspace {
+    pub(super) fn can_open_example(&self) -> bool {
+        !self.engine.online && !self.usb.connecting
+    }
+
     pub(super) fn connection_status(&mut self, ui: &mut Ui) {
         let (dot, _) = ui.allocate_exact_size(vec2(9., 9.), egui::Sense::hover());
         if self.engine.online {
@@ -142,7 +143,7 @@ impl Workspace {
             3.5,
             Stroke::new(1.3_f32, ui.visuals().weak_text_color()),
         );
-        if self.simulation.is_some() {
+        if self.project.example.is_some() {
             ui.colored_label(ACCENT, "Simulated · Offline");
         } else if self.channels.len() > 1 {
             let mut channel = self.engine.bus.clone();
@@ -177,21 +178,36 @@ impl Workspace {
         Self::driver_note(ui);
         ui.add_space(3.);
         ui.horizontal(|ui| {
-            let button=Button::new(RichText::new(if self.usb.connecting {"Connecting…"} else {"Connect USB…"}).strong().color(Color32::from_rgb(14,36,38))).fill(ACCENT);
-            if ui.add_enabled(self.usb.available && !self.usb.connecting,button)
-              .on_hover_text("Use channel 0 on an authorised Classical CAN bus. The adapter can acknowledge frames even with TX disarmed.").clicked(){
-                self.usb.connecting=true;
-                self.action=format!("connect:{}",RATES[self.usb.bitrate]*1000);
+            let label = if self.usb.connecting { "Connecting…" } else { "Connect USB…" };
+            let button = Button::new(RichText::new(label).strong().color(Color32::from_rgb(14, 36, 38))).fill(ACCENT);
+            let simulating = self.simulation_active();
+            if ui.add_enabled(self.usb.available && !self.usb.connecting && !simulating, button)
+                .on_disabled_hover_text(if simulating {
+                    "Stop simulation before connecting USB."
+                } else if self.usb.connecting {
+                    "Waiting for the USB adapter."
+                } else {
+                    "WebUSB is unavailable in this browser."
+                })
+                .on_hover_text("Use channel 0 on an authorised Classical CAN bus. The adapter can acknowledge frames even with TX disarmed.")
+                .clicked()
+            {
+                self.usb.connecting = true;
+                self.action = format!("connect:{}", RATES[self.usb.bitrate] * 1000);
             }
-            ui.add_enabled_ui(!self.usb.connecting,|ui|{
+            ui.add_enabled_ui(!self.usb.connecting, |ui| {
                 egui::ComboBox::from_id_salt("bitrate")
-                  .selected_text(format!("{} kbit/s",RATES[self.usb.bitrate]))
-                  .show_ui(ui,|ui|{
-                     for (index,rate) in RATES.iter().enumerate(){ui.selectable_value(&mut self.usb.bitrate,index,format!("{rate} kbit/s"));}
-                  });
+                    .selected_text(format!("{} kbit/s", RATES[self.usb.bitrate]))
+                    .show_ui(ui, |ui| {
+                        for (index, rate) in RATES.iter().enumerate() {
+                            ui.selectable_value(&mut self.usb.bitrate, index, format!("{rate} kbit/s"));
+                        }
+                    });
             });
-            ui.hyperlink_to("USB setup and other drivers","https://cyborg-dynamics-engineering.github.io/cyder-vis/cli.html#connect-to-a-live-bus");
-            if self.can_export() && ui.button("Save CAN log").clicked(){self.action="capture".into();}
+            ui.hyperlink_to("USB setup and other drivers", "https://cyborg-dynamics-engineering.github.io/cyder-vis/cli.html#connect-to-a-live-bus");
+            if self.can_export() && ui.button("Save CAN log").clicked() {
+                self.action = "capture".into();
+            }
         });
     }
     pub(super) fn can_export(&self) -> bool {
@@ -203,6 +219,7 @@ impl Workspace {
                 self.start_page(ui);
             } else {
                 ui.heading("CAN interfaces");
+                self.simulation_notice(ui);
                 self.usb_setup(ui);
             }
             return;

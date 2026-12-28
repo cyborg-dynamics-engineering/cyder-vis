@@ -51,6 +51,14 @@ fn install_example(root: &Path, running: bool) -> std::io::Result<PathBuf> {
 }
 
 impl App {
+    pub(super) fn stop_simulation(&mut self) {
+        self.project.example = None;
+        self.engine.reset_display();
+        self.engine.generation += 1;
+        self.live.reset_samples();
+        self.trace.table = trace::Table::new();
+    }
+
     pub(super) fn open_example(
         &mut self,
         ctx: &Context,

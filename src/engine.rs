@@ -420,7 +420,6 @@ impl Engine {
             return Err(warning);
         }
         if name != self.interface {
-            self.display_paused = false;
             self.reset_display();
             self.interface = name.to_owned();
         }
@@ -634,7 +633,8 @@ impl Engine {
             self.rows.clear();
         }
     }
-    fn reset_display(&mut self) {
+    pub(crate) fn reset_display(&mut self) {
+        self.display_paused = false;
         self.clear(None);
         let mut state = self.capture.lock().unwrap();
         state.history.clear();
