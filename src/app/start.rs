@@ -3,6 +3,67 @@ use super::*;
 use egui::{Align, Layout, Sense, Shape, pos2};
 
 impl App {
+    pub(super) fn simulation_active(&self) -> bool {
+        self.project
+            .example
+            .as_ref()
+            .is_some_and(|demo| demo.running())
+    }
+
+    pub(super) fn simulation_status(&self) -> &'static str {
+        if self.engine.display_paused {
+            "Simulation paused"
+        } else {
+            "Simulation running"
+        }
+    }
+
+    pub(super) fn simulation_notice(&mut self, ui: &mut Ui) {
+        if !self.simulation_active() {
+            return;
+        }
+        let amber = Color32::from_rgb(255, 192, 96);
+        Frame::new()
+            .fill(Color32::from_rgb(46, 39, 30))
+            .stroke(egui::Stroke::new(1_f32, amber.gamma_multiply(0.65)))
+            .corner_radius(7)
+            .inner_margin(14)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(self.simulation_status())
+                            .size(18.)
+                            .strong()
+                            .color(amber),
+                    );
+                    ui.add_space(12.);
+                    let stop = Button::new(
+                        RichText::new("Stop simulation")
+                            .strong()
+                            .color(Color32::from_rgb(35, 26, 14)),
+                    )
+                    .fill(amber)
+                    .min_size(vec2(144., 30.));
+                    if ui
+                        .add(stop)
+                        .on_hover_text("Clear simulated readings and keep the dashboard layout.")
+                        .clicked()
+                    {
+                        self.stop_simulation();
+                        ui.ctx().request_repaint();
+                    }
+                });
+                ui.add_space(3.);
+                ui.label(if cfg!(target_arch = "wasm32") {
+                    "Stop the simulation to connect a USB adapter. Pausing keeps USB disabled."
+                } else {
+                    "Stop the vehicle simulation before connecting a CAN interface."
+                });
+            });
+        ui.add_space(8.);
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn two_bus_button(&mut self, ui: &mut Ui) {
         if ui
@@ -29,6 +90,8 @@ impl App {
 
     fn start_contents(&mut self, ui: &mut Ui) {
         ui.heading(RichText::new("CAN interfaces").size(22.));
+        let simulating = self.simulation_active();
+        self.simulation_notice(ui);
         #[cfg(target_arch = "wasm32")]
         self.usb_setup(ui);
         #[cfg(not(target_arch = "wasm32"))]
@@ -40,6 +103,9 @@ impl App {
             });
             ui.add_space(3.);
             ui.horizontal(|ui| {
+                if simulating {
+                    ui.disable();
+                }
                 if ui
                     .add(
                         Button::new(
@@ -57,28 +123,10 @@ impl App {
             });
         }
         ui.add_space(16.);
-        Frame::new()
-            .fill(BAR)
-            .corner_radius(7)
-            .inner_margin(18)
-            .show(ui, |ui| {
-                let width = ui.available_width();
-                ui.set_min_width(width);
-                ui.horizontal(|ui| {
-                    let size = vec2(width - 196., 0.);
-                    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
-                        ui.heading("Explore a dashboard");
-                        ui.label("Switch power circuits and watch vehicle telemetry, or open a fixed 12-second IMU snapshot.");
-                        ui.add_space(3.);
-                        ui.horizontal_wrapped(|ui| {
-                            self.example_button(ui);
-                            self.snapshot_button(ui);
-                        });
-                    });
-                    preview(ui);
-                });
-            });
-        ui.add_space(5.);
+        if !simulating {
+            self.dashboard_examples(ui);
+            ui.add_space(5.);
+        }
         ui.horizontal_wrapped(|ui| {
             #[cfg(target_arch = "wasm32")]
             self.start_files(ui);
@@ -103,6 +151,30 @@ impl App {
                 ui.hyperlink_to("User manual", about::MANUAL);
             }
         });
+    }
+
+    fn dashboard_examples(&mut self, ui: &mut Ui) {
+        Frame::new()
+            .fill(BAR)
+            .corner_radius(7)
+            .inner_margin(18)
+            .show(ui, |ui| {
+                let width = ui.available_width();
+                ui.set_min_width(width);
+                ui.horizontal(|ui| {
+                    let size = vec2(width - 196., 0.);
+                    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                        ui.heading("Explore a dashboard");
+                        ui.label("Switch power circuits and watch vehicle telemetry, or open a fixed 12-second IMU snapshot.");
+                        ui.add_space(3.);
+                        ui.horizontal_wrapped(|ui| {
+                            self.example_button(ui);
+                            self.snapshot_button(ui);
+                        });
+                    });
+                    preview(ui);
+                });
+            });
     }
 }
 

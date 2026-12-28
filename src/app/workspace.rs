@@ -335,14 +335,19 @@ impl App {
             Tab::Interface => self.interfaces(ui),
             #[cfg(not(target_arch = "wasm32"))]
             Tab::Interface => {
+                if self.other.is_none()
+                    && self.engine.connected().is_none()
+                    && self.interfaces.idle()
+                    && self.project.split.is_none()
+                {
+                    self.start_page(ui);
+                    return;
+                }
+                self.simulation_notice(ui);
+                if self.simulation_active() {
+                    ui.disable();
+                }
                 if self.other.is_none() {
-                    if self.engine.connected().is_none()
-                        && self.interfaces.idle()
-                        && self.project.split.is_none()
-                    {
-                        self.start_page(ui);
-                        return;
-                    }
                     self.two_bus_button(ui);
                 }
                 self.interfaces.ui(ui, &mut self.engine);
@@ -354,11 +359,7 @@ impl App {
             }
             Tab::Timing => self.live.timing(ui, &mut self.engine),
             Tab::Dashboard => {
-                #[cfg(target_arch = "wasm32")]
-                let demo = &mut self.simulation;
-                #[cfg(not(target_arch = "wasm32"))]
-                let demo = &mut self.project.example;
-                if let Some(demo) = demo {
+                if let Some(demo) = &mut self.project.example {
                     demo.controls(ui, self.engine.display_paused);
                 }
                 self.live.dashboard(ui, &mut self.engine);

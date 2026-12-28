@@ -6,6 +6,10 @@ const REPO: &str = "https://github.com/cyborg-dynamics-engineering/cyder-vis";
 
 #[derive(Default)]
 pub(super) struct Project {
+    // Keep the dashboard editable after stopping, but never apply its
+    // example DBC or transmit drafts to a newly opened bus or recording.
+    pub bundled: bool,
+    pub example: Option<motion::Demo>,
     pub split: Option<workspace::Split>,
     pub panel: f32,
     pub name: String,
@@ -162,7 +166,7 @@ impl Workspace {
     }
     pub(super) fn snapshot_button(&mut self, ui: &mut Ui) {
         if ui
-            .add_enabled(!self.engine.online, Button::new("Open snapshot"))
+            .add_enabled(self.can_open_example(), Button::new("Open snapshot"))
             .on_hover_text("Open the fixed 12-second example used in the guides.")
             .clicked()
             && let Err(error) = self.example(false)
@@ -172,7 +176,10 @@ impl Workspace {
     }
     pub(super) fn example_button(&mut self, ui: &mut Ui) {
         if ui
-            .add_enabled(!self.engine.online, Button::new("Try dashboard example"))
+            .add_enabled(
+                self.can_open_example(),
+                Button::new("Try dashboard example"),
+            )
             .clicked()
         {
             if let Err(error) = self.demo() {

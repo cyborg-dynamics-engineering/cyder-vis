@@ -42,6 +42,31 @@ fn empty_workspace_offers_offline_tasks_at_minimum_size() {
 }
 
 #[test]
+fn interface_requires_stopping_the_vehicle_even_while_paused() {
+    let mut desk = Desktop::new();
+    let root = tempfile::tempdir().unwrap();
+    desk.size = vec2(760., 560.);
+    desk.app.open_example(&desk.ctx, root.path(), true).unwrap();
+    desk.click("Interface");
+    desk.locate("Simulation running");
+    desk.app.engine.display_paused = true;
+    desk.locate("Simulation paused");
+    desk.click("Add interface…");
+    assert!(desk.app.simulation_active());
+    assert!(!desk.app.interfaces.managing_bus());
+    desk.click("Stop simulation");
+    desk.locate("Disconnected");
+    assert!(!desk.app.simulation_active());
+    assert!(!desk.app.engine.display_paused);
+    assert!(desk.app.engine.preview.is_empty());
+    assert!(desk.app.engine.history.is_empty());
+    assert!(desk.app.engine.rows.is_empty());
+    assert!(desk.app.engine.last_rx.is_none());
+    assert_eq!(desk.app.live.layout().additional_dashboards.len(), 2);
+    desk.locate("Try dashboard example");
+}
+
+#[test]
 fn pair_switch_keeps_per_bus_display_and_single_bus_default() {
     let mut desk = Desktop::new();
     assert!(desk.app.other.is_none());

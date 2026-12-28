@@ -35,6 +35,7 @@
 1. Switch the pump and lights on and off. Watch the current change. Turn off **Drive** and watch the motor slow and the GPS marker stop.
 2. Choose **Motion** in the dashboard menu. Choose **Edit** on **Attitude & angular velocity**, set **Time span** to **5 seconds**, then choose **Done**. Only this chart changes. Pitch and roll share the upper scale. The three gyro signals share the lower one.
 3. Right-click **Receive → Split below** to keep the source frames in view. Use **Main menu → Save project as…** to keep your layout.
+4. On **Interface**, select **Stop simulation** before connecting an adapter. USB stays disabled while the simulation is running or paused.
 
 [Follow a pitch peak into Trace](docs/src/guided-examples.md#measure-two-pitch-peaks), [try a virtual CAN bus](docs/src/index.md#try-the-dashboard-on-linux) or [rehearse a recording](examples/README.md#rehearse-a-recording). Opening an example project by itself restores the layout and leaves transmission disarmed. The samples come from **Try dashboard example**.
 
