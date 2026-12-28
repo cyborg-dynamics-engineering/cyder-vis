@@ -3,7 +3,7 @@ export function controls(canvas, queue, wake) {
   let modifiers = 0;
   const modifierBits = e => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) |
     (e.shiftKey ? 4 : 0) | (e.metaKey ? 8 : 0);
-  const zoom = () => Math.max(1,760 / canvas.clientWidth,560 / canvas.clientHeight);
+  const zoom = () => Math.max(1,760 / Math.max(1,canvas.clientWidth),560 / Math.max(1,canvas.clientHeight));
 
   function push(event) {
     if (event.move && queue.at(-1)?.move) queue.pop();
@@ -50,6 +50,8 @@ export function controls(canvas, queue, wake) {
   };
   window.onblur = () => { modifiers = 0; push('leave'); push({focus:false}); };
   window.onfocus = () => push({focus:true});
+  // An embedded browser pane can resize without a window resize event.
+  new ResizeObserver(() => wake()).observe(canvas);
   window.onresize = () => wake();
   return {
     zoom,

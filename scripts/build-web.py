@@ -24,7 +24,7 @@ build = Path(os.environ.get('CARGO_TARGET_DIR', 'target')) / target / 'release'
 subprocess.run([tool, '--target', 'web', '--no-typescript', '--out-dir', out, build/'cydervis_web.wasm'], check=True)
 # Only deploy the standalone entry point. The private app is packaged in
 # the native binary and has separate origin and session checks.
-for name in ('hosted.js', 'controls.js', 'paint.js', 'app.css'):
+for name in ('hosted.js', 'gs-usb.js', 'controls.js', 'paint.js', 'app.css'):
     shutil.copyfile(root/'web'/name, out/name)
 shutil.copyfile(root/'web/hosted.html', out/'index.html')
 shutil.copyfile(root/'assets/icon_flat.png', out/'icon.png')

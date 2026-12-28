@@ -1,7 +1,7 @@
-//! Static build of the CyderVis dashboard. No CAN driver, HTTP service,
+//! Static build of the CyderVis dashboard. No native CAN driver, HTTP service,
 //! updater, system calls or connection tokens are linked into this target.
 #![cfg(target_arch = "wasm32")]
-#![allow(dead_code)] // Only the offline parts of the shared modules are used.
+#![allow(dead_code)] // Only selected parts of the shared modules are used.
 mod can_parser;
 mod candump_line;
 #[path = "hosted/classic.rs"]
@@ -30,6 +30,8 @@ mod tabs;
 mod timestamps;
 mod timing;
 mod trace_filter;
+#[path = "hosted/usb.rs"]
+mod usb;
 
 use can_parser::CanParser;
 use egui::{Color32, Context, RichText, ScrollArea, Ui};
@@ -51,6 +53,7 @@ pub struct Workspace {
     engine: Engine,
     live: Live,
     tab: Tab,
+    usb: usb::Usb,
     channels: BTreeMap<String, Vec<CanFrame>>,
     filename: String,
     database: String,
@@ -112,6 +115,7 @@ impl Workspace {
             engine: Default::default(),
             live: Default::default(),
             tab: Tab::Dashboard,
+            usb: Default::default(),
             channels: Default::default(),
             filename: String::new(),
             database: String::new(),
@@ -154,11 +158,15 @@ impl Workspace {
                     self.filename.clear();
                     self.simulated = false;
                 }
-                self.select_bus(if self.channels.is_empty() {
-                    String::new()
+                if self.engine.online || (self.engine.bus == "usb0" && self.channels.is_empty()) {
+                    self.engine.redecode();
                 } else {
-                    self.engine.bus.clone()
-                });
+                    self.select_bus(if self.channels.is_empty() {
+                        String::new()
+                    } else {
+                        self.engine.bus.clone()
+                    });
+                }
             }
             self.database = name;
             self.tab = Tab::Dbc;
@@ -181,6 +189,9 @@ impl Workspace {
             self.engine.refresh = true;
             self.tab = Tab::Dashboard;
         } else {
+            if self.engine.online {
+                return Err("Disconnect USB before opening a recorded log.".into());
+            }
             let channels = log(data)?;
             let bus = channels.keys().next().unwrap().clone();
             if self.simulated {
@@ -231,10 +242,8 @@ impl Workspace {
         motion::frames(|f, _| frames.push(f))?;
         self.channels = BTreeMap::from([("example".into(), frames)]);
         self.simulated = true;
-        self.engine = Engine {
-            parser: parser(include_bytes!("../examples/imu.dbc"))?,
-            ..Default::default()
-        };
+        self.engine = Engine::default();
+        self.engine.parser = parser(include_bytes!("../examples/imu.dbc"))?;
         self.database = "imu.dbc".into();
         self.filename = "Motion dashboard".into();
         self.select_bus("example".into());
@@ -268,11 +277,7 @@ impl Workspace {
                 self.tab = Tab::Interface;
             }
             ui.separator();
-            ui.weak(if self.simulated {
-                "Simulated · Offline"
-            } else {
-                "Local file · Offline"
-            });
+            self.usb_status(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let release = "https://github.com/cyborg-dynamics-engineering/cyder-vis/releases";
                 ui.hyperlink_to(concat!("v", env!("CARGO_PKG_VERSION")), release);
@@ -354,17 +359,7 @@ impl Workspace {
 }
 
 impl Workspace {
-    fn interfaces(&mut self, ui: &mut Ui) {
-        ScrollArea::vertical().show(ui, |ui| self.instructions(ui));
-    }
     fn instructions(&mut self, ui: &mut Ui) {
-        ui.set_max_width(760.);
-        ui.add_space(14.);
-        ui.heading(if self.tab == Tab::Transmit {
-            "Transmit on a local CAN bus"
-        } else {
-            "Connect to live CAN"
-        });
         ui.label("Your adapter and its drivers stay on this computer. Start the local web app to open a private browser tab with the full desktop controls.");
         ui.add_space(10.);
         ui.hyperlink_to("1. Get CyderVis for Windows, macOS or Linux", DOWNLOADS);
@@ -393,28 +388,6 @@ impl Workspace {
             ui.visuals().warn_fg_color,
             "Cyclic sends continue in hidden tabs. Use Stop All TX to disarm.",
         );
-        ui.add_space(16.);
-        ui.separator();
-        ui.heading("Inspect a recording here");
-        ui.label("Drop a candump log and an optional DBC file onto this window. Files stay in this tab. Use Receive to add signals to a dashboard. You can also load a dashboard from a .cydervis project.");
-        ui.horizontal(|ui| {
-            if ui.button("Open files…").clicked() {
-                self.action = "open".into();
-            }
-            if ui.button("Reset to motion example").clicked()
-                && let Err(e) = self.example()
-            {
-                self.engine.error(e);
-            }
-            ui.hyperlink_to(
-                "Source",
-                "https://github.com/cyborg-dynamics-engineering/cyder-vis",
-            );
-            ui.hyperlink_to(
-                "Licences",
-                "https://cyborg-dynamics-engineering.github.io/cyder-vis/app/licences.txt",
-            );
-        });
     }
     fn dbc(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
@@ -471,10 +444,11 @@ impl Workspace {
         let mut scroll = ScrollArea::vertical();
         let height = ui.spacing().interact_size.y;
         let goto = self.highlight.take();
-        if let Some(n) = goto {
-            scroll = scroll.vertical_scroll_offset(
-                (n.saturating_sub(1) as f32) * (height + ui.spacing().item_spacing.y),
-            );
+        if let Some(n) = goto
+            && let Some(index) = rows.iter().position(|e| e.number == n)
+        {
+            scroll = scroll
+                .vertical_scroll_offset(index as f32 * (height + ui.spacing().item_spacing.y));
         }
         scroll.show_rows(ui, height, rows.len(), |ui, range| {
             for i in range {

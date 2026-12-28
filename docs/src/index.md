@@ -2,7 +2,7 @@
 
 Build a dashboard from CAN signals, inspect the frames behind a measurement and record a test run on Windows, macOS or Linux. You can edit a dashboard, inspect a saved capture and work on a DBC file without a CAN adapter.
 
-[**Open web app**](https://cyborg-dynamics-engineering.github.io/cyder-vis/app/) · [Windows setup](getting_started_windows.md) · [macOS setup](getting_started_macos.md) · [Linux setup](getting_started_linux.md) · [Tabs and controls](tabs.md) · [Guided examples](guided-examples.md) · [Find a task](cydervis_user_guide.md)
+[**Open web app**](https://app.cydervis.com/) · [Windows setup](getting_started_windows.md) · [macOS setup](getting_started_macos.md) · [Linux setup](getting_started_linux.md) · [Tabs and controls](tabs.md) · [Guided examples](guided-examples.md) · [Find a task](cydervis_user_guide.md)
 
 [![Motion dashboard showing simulated pitch, roll, angular velocity and acceleration](images/cydervis_dashboard.png)](images/cydervis_dashboard.png)
 

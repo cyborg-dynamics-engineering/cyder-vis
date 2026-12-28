@@ -17,13 +17,22 @@ The [example files and exercises](https://github.com/cyborg-dynamics-engineering
 
 ## Run the web app
 
-[Open the web app](https://cyborg-dynamics-engineering.github.io/cyder-vis/app/) to explore the motion dashboard without installing CyderVis. **Open files** accepts a compact candump log, an optional DBC and a single-database `.cydervis` dashboard. Drop them together or open the log first. Use the channel selector for multi-bus logs. Files stay in the browser. The limits are 16 MiB per file and 100,000 frames. Use the local app for larger logs, MF4 and live CAN.
+[Open the web app](https://app.cydervis.com/) to explore the motion dashboard without installing CyderVis. **Open files** accepts a compact candump log, an optional DBC and a single-database `.cydervis` dashboard. Drop them together or open the log first. Use the channel selector for multi-bus logs. Files stay in the browser. The limits are 16 MiB per file and 100,000 frames. Use the local app for larger logs and MF4.
 
-**Save dashboard** downloads a new project with the dashboard layout. Keep it beside the matching DBC. For the example, download [imu.dbc](https://cyborg-dynamics-engineering.github.io/cyder-vis/app/imu.dbc). Saved layouts exclude recordings, connection settings and transmit drafts.
+**Save dashboard** downloads a new project with the dashboard layout. Keep it beside the matching DBC. For the example, download [imu.dbc](https://app.cydervis.com/imu.dbc). Saved layouts exclude recordings, connection settings and transmit drafts.
 
 ### Connect to a live bus
 
-On the computer with the adapter, run `cydervis web --open` to open the private tab automatically. **Live CAN** in the public app shows commands for each operating system. From a source checkout, run the following command.
+1. [Open the web app](https://app.cydervis.com/) in Chrome or Edge. Choose **Live CAN** or **Interface**. No CyderVis installation or local server is required.
+2. On an authorised bus, choose the matching bitrate. Click **Connect USB…**, select the adapter in the browser and grant access. Check the serial number if several are connected. The app supports channel 0 of an SH-C31A or compatible gs_usb adapter (USB ID `1d50:606f`) in Classical CAN mode.
+3. **Receive** shows the latest values. Open a matching DBC to chart signals. Use **Trace** to see individual frames. **Save CAN log** in Interface or Transmit exports the most recent 100,000 frames as candump with browser arrival times. The capture stays on this computer.
+4. To [send on an isolated bench](transmit.md#transmitting-from-the-browser), verify the target in **Transmit**, then choose **Enable TX**. **Stop All TX** disarms. Choose **Disconnect** in Interface when finished. The CAN controller can acknowledge frames even when application TX is off.
+
+**If the adapter cannot open**, use a top-level HTTPS tab with WebUSB enabled and close other programs using the adapter. Windows needs WinUSB. Linux needs read/write access to the selected USB device and an interface free of the kernel `gs_usb` driver. Bringing a SocketCAN interface down alone does not release it. Ask the system administrator to make the specific adapter available to the browser, or use the native driver below. See [Chrome's platform notes](https://developer.chrome.com/docs/capabilities/build-for-webusb).
+
+### Use the local drivers and full workspace
+
+For SocketCAN, canserver or desktop recording features, run `cydervis web --open` on the computer with the adapter to open a private tab. From a source checkout, run the following command.
 
 ```sh
 cargo run --locked -- web --open

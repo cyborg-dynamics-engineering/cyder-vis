@@ -51,7 +51,7 @@ Create a protected GitHub environment named `desktop-release` restricted to main
 
 ### Publish the manual and check recovery
 
-[Web app and manual](.github/workflows/deploy.yml) builds and tests the static WebAssembly workspace and mdBook on pull requests. Pushes to main deploy both to GitHub Pages in one artifact. A manual run on main with **Publish the verified web app and manual** also deploys. The company product page links to [Open web app](https://cyborg-dynamics-engineering.github.io/cyder-vis/app/). Check the example, a local log, search and the [published manual](https://cyborg-dynamics-engineering.github.io/cyder-vis/).
+[Web app and manual](.github/workflows/deploy.yml) builds and tests the static WebAssembly workspace and mdBook on pull requests. Pushes to main deploy both to GitHub Pages in one artifact. A manual run on main with **Publish the verified web app and manual** also deploys. The company product page links to [Open web app](https://app.cydervis.com/). Verify the app domain and Pages serve the same files. Test both directions with an isolated WebUSB pair, then check Stop All TX, reload and log export. Check the example, a local log, search and the [published manual](https://cyborg-dynamics-engineering.github.io/cyder-vis/).
 
 To reproduce the static build, install the `wasm32-unknown-unknown` Rust target, wasm-bindgen-cli 0.2.130, Node 24 and mdBook 0.5.3. Run `mdbook build docs`, `python3 scripts/build-web.py`, `node scripts/test-web.mjs` and `python3 scripts/check-docs.py` in order. Serve `docs/book` and open `/app/`. Only the static build is public. The loopback server and its private link stay on the operator’s computer.
 

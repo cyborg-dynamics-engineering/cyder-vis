@@ -1,6 +1,8 @@
 # Install CyderVis
 
-Choose one download from [CyderVis v0.3.0](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.3.0).
+[Open the web app](https://app.cydervis.com/) without installing CyderVis. For live CAN, [check WebUSB compatibility](docs/src/cli.md#connect-to-a-live-bus).
+
+For the desktop app, choose one download from [CyderVis v0.3.0](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.3.0).
 
 | Platform | Installer | Optional portable download |
 | --- | --- | --- |

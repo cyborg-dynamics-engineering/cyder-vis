@@ -45,3 +45,88 @@ draw();
 assert.match(app.status(),/^Dashboard · vcan0 · /);
 assert.deepEqual(JSON.parse(app.project()).layout,demo.layout);
 console.log('Verified all tabs, local CAN log import, DBC matching and dashboard round trip.');
+
+// Real browser workspace, synthetic gs_usb bulk and control transfers.
+const { CanUsb, timing } = await import('../docs/book/app/gs-usb.js');
+const info = new DataView(new ArrayBuffer(40));
+[0,170000000,1,256,1,128,128,1,512,1].forEach((n,i) => info.setUint32(4*i,n,true));
+for (const rate of [125000,250000,500000,1000000]) {
+  const bt = timing(info,rate);
+  const word = i => bt.getUint32(4*i,true);
+  assert.equal((1+word(0)+word(1)+word(2))*word(4)*rate,170000000);
+}
+assert.throws(()=>timing(info,0));
+const commands = [], writes = [];
+let deliver;
+const device = {
+  configuration:{configurationValue:1,interfaces:[{interfaceNumber:0,
+    alternate:{interfaceClass:255,endpoints:[{type:'bulk',direction:'in',endpointNumber:1},
+      {type:'bulk',direction:'out',endpointNumber:2}]}}]},
+  async open(){ this.opened = true; },
+  async close(){ this.opened = false; },
+  async claimInterface(n){ assert.equal(n,0); },
+  async releaseInterface(n){ assert.equal(n,0); },
+  async controlTransferOut(setup, data) {
+    commands.push([setup.request,data.getUint32(0,true)]);
+    return {status:'ok',bytesWritten:data.byteLength};
+  },
+  async controlTransferIn(setup, length) {
+    return {status:'ok',data:setup.request===4 ? info : new DataView(new ArrayBuffer(length))};
+  },
+  transferIn(ep) {
+    assert.equal(ep,1);
+    return new Promise(resolve => {deliver = data => resolve({status:'ok',data});});
+  },
+  async transferOut(ep,packet) {
+    assert.equal(ep,2);
+    const data = new DataView(packet.buffer.slice(0));
+    writes.push(data);
+    deliver(data);
+    return {status:'ok',bytesWritten:data.byteLength};
+  },
+};
+const bus = new CanUsb(device,(...args)=>app.usb_frame(...args),e=>{throw e;});
+app.usb_available(true);
+await bus.open(500000);
+app.usb_connected('SH-C31A');
+assert.deepEqual(commands.map(c=>c[0]),[0,2,1,2]);
+assert.equal(app.status(),'Receive · usb0 · 0 frames · 0 IDs');
+assert.throws(()=>app.open('test.log',encode('(1) can0 321#1234')),/Disconnect USB/);
+const rx = new DataView(new ArrayBuffer(20));
+rx.setUint32(0,0xffffffff,true);
+rx.setUint32(4,0x321,true);
+rx.setUint8(8,2);
+rx.setUint16(12,0xabcd);
+deliver(rx);
+await new Promise(setImmediate);
+const tx = {id:0x12345,extended:true,data:[255,0],cycle:0};
+assert.throws(()=>bus.send(tx),/disabled/);
+assert.equal(writes.length,0);
+bus.arm();
+assert.throws(()=>bus.send({...tx,extended:false}),/CAN ID/);
+assert.throws(()=>bus.send({...tx,data:[256]}),/CAN ID/);
+bus.send(tx);
+await new Promise(setImmediate);
+assert.equal(writes[0].getUint32(4,true),0x80012345);
+assert.equal(writes[0].getUint8(8),2);
+assert.equal(app.status(),'Receive · usb0 · 2 frames · 2 IDs');
+app.open('imu.dbc',bytes('examples/imu.dbc'));
+draw();
+assert.match(app.capture(),/321#ABCD RX\n.*00012345#FF00 TX\n/);
+assert.deepEqual(JSON.parse(app.project()).templates,[]);
+bus.send({...tx,cycle:10});
+await new Promise(resolve=>setTimeout(resolve,60));
+bus.stop();
+const sent = writes.length;
+assert(sent>2);
+await new Promise(resolve=>setTimeout(resolve,40));
+assert.equal(writes.length,sent);
+assert.throws(()=>bus.send(tx),/disabled/);
+await bus.close();
+app.usb_closed();
+assert.equal(device.opened,false);
+assert.deepEqual(commands.at(-1),[2,0]);
+assert.throws(()=>app.usb_frame(0x123,0,new Uint8Array(),false,1));
+app.open('usb0.log',encode(app.capture()));
+assert.equal(app.status(),'Receive · usb0 · '+(sent+1)+' frames · 2 IDs');
+console.log('Verified WebUSB timing, capture, DBC, TX interlocks, echoed frames, stop and export.');
