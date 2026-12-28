@@ -1,7 +1,9 @@
 //! The active receiver owns these readings. A load-monitor client's counters
 //! and the broker's aggregate counters must never be added to recording loss.
 use serde::Serialize;
+#[cfg(not(target_os = "macos"))]
 use std::{future::Future, time::Duration};
+#[cfg(not(target_os = "macos"))]
 use tokio::{sync::watch, task::JoinSet};
 
 #[derive(Debug, Default, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -66,11 +68,13 @@ impl Health {
 
 /// Poll outside the RX/TX loop. Dropping the socket aborts the worker and
 /// removes its snapshot so replies cannot cross a reconnect.
+#[cfg(not(target_os = "macos"))]
 pub struct Monitor {
     latest: watch::Receiver<Metrics>,
     _worker: JoinSet<()>,
 }
 
+#[cfg(not(target_os = "macos"))]
 impl Monitor {
     pub fn start<F, Fut>(initial: Metrics, mut poll: F) -> Self
     where

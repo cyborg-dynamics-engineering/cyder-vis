@@ -1,6 +1,7 @@
 CyderVis desktop
 
 Use the Windows -setup.exe or Linux .deb installer for desktop integration.
+The Windows installer and portable executable include canserver.
 For a portable copy, run the standalone executable. The Linux build targets Ubuntu
 24.04 (glibc 2.39) or a compatible newer system. On Linux, first run
 chmod +x cydervis-*-linux-x86_64. Dismiss the can-utils prompt for offline use.

@@ -1,5 +1,6 @@
 """Exercise the actual release binary and reopen its recording without a live bus."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -26,9 +27,15 @@ def verify(executable):
         )
         return result.stdout.decode("utf-8").strip()
 
+    # Exercise the packaged server even on a developer machine with an override.
+    os.environ.pop("CYDERVIS_CANSERVER", None)
     with tempfile.TemporaryDirectory() as folder:
         if run(folder, "--version") != f"CyderVis {version}" or "--demo" not in run(folder, "--help"):
             sys.exit("Build version or command-line help differs from this checkout.")
+        if sys.platform in ("darwin", "win32"):
+            tools = (ROOT / "packaging/cyder-can-utils-versions.txt").read_text().splitlines()[-1]
+            if run(folder, "canserver", "--version") != f"canserver {tools}":
+                sys.exit("Incorrect bundled CAN server version.")
         report = json.loads(run(folder, "compare", LOG, LOG, "--align", "vcan0/00090002"))
         if report["result"] != "pass":
             sys.exit("The bundled IMU log failed comparison with itself.")

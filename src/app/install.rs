@@ -27,13 +27,13 @@ pub(super) fn show(ctx: &Context, dialog: &mut Confirm, prompt: &InstallPrompt) 
             "",
             "OK",
         ),
-        InstallPrompt::Mac => dialog.show(
+        InstallPrompt::External { title, message } => dialog.show(
             ctx,
             KEY,
-            "Install cyder-can-utils",
-            "CyderVis could not find the cyder-can-utils command-line tools. Follow the macOS setup guide to build and install them.",
+            title,
+            message,
             "Later",
-            "Open installation guide",
+            "Open compatible release",
         ),
     }
 }

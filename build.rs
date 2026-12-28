@@ -10,8 +10,20 @@ use std::{env, error::Error, fs, path::PathBuf, process::Command};
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed=assets/icon.png");
     println!("cargo:rerun-if-changed=assets/cydervis.rc");
+    println!("cargo:rustc-check-cfg=cfg(cydervis_embedded_server)");
+    println!("cargo:rerun-if-env-changed=CYDERVIS_BUNDLED_CANSERVER");
     if env::var("CARGO_CFG_TARGET_OS")? != "windows" {
         return Ok(());
+    }
+
+    if let Some(server) = env::var_os("CYDERVIS_BUNDLED_CANSERVER") {
+        let path = fs::canonicalize(server)?;
+        println!("cargo:rerun-if-changed={}", path.display());
+        println!(
+            "cargo:rustc-env=CYDERVIS_BUNDLED_CANSERVER={}",
+            path.display()
+        );
+        println!("cargo:rustc-cfg=cydervis_embedded_server");
     }
 
     let out = PathBuf::from(env::var("OUT_DIR")?);

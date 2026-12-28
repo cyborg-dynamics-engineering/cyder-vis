@@ -1,8 +1,8 @@
 # CyderVis
 
-Build a dashboard from CAN signals, inspect the frames behind a measurement and record a test run on Windows or Linux. You can edit a dashboard, inspect a saved capture and work on a DBC file without a CAN adapter.
+Build a dashboard from CAN signals, inspect the frames behind a measurement and record a test run on Windows, macOS or Linux. You can edit a dashboard, inspect a saved capture and work on a DBC file without a CAN adapter.
 
-[Windows setup](getting_started_windows.md) · [Linux setup](getting_started_linux.md) · [Tabs and controls](tabs.md) · [Guided examples](guided-examples.md) · [Find a task](cydervis_user_guide.md)
+[Windows setup](getting_started_windows.md) · [macOS setup](getting_started_macos.md) · [Linux setup](getting_started_linux.md) · [Tabs and controls](tabs.md) · [Guided examples](guided-examples.md) · [Find a task](cydervis_user_guide.md)
 
 [![Motion dashboard showing simulated pitch, roll, angular velocity and acceleration](images/cydervis_dashboard.png)](images/cydervis_dashboard.png)
 

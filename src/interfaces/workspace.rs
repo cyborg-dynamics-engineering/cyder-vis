@@ -26,8 +26,8 @@ impl Preset {
     fn driver(&self) -> Option<&'static str> {
         match self.driver.as_str() {
             "socketcan" if cfg!(target_os = "linux") => Some("socketcan"),
-            "gsusb" if cfg!(windows) => Some("gsusb"),
-            "slcan" if cfg!(windows) => Some("slcan"),
+            "gsusb" if cfg!(any(windows, target_os = "macos")) => Some("gsusb"),
+            "slcan" if cfg!(any(windows, target_os = "macos")) => Some("slcan"),
             "pcan" if cfg!(windows) => Some("pcan"),
             _ => None,
         }

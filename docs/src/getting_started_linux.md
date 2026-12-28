@@ -2,10 +2,10 @@
 
 ## Install CyderVis
 
-Download the [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.0/cydervis-0.2.0-linux-x86_64.deb) on Ubuntu 24.04 or a compatible x86-64 distribution. In the download directory run the following command.
+Download the [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64.deb) on Ubuntu 24.04 or a compatible x86-64 distribution. In the download directory run the following command.
 
 ```sh
-sudo apt install ./cydervis-0.2.0-linux-x86_64.deb
+sudo apt install ./cydervis-0.2.1-linux-x86_64.deb
 ```
 
 Open **CyderVis** in the applications menu or run `cydervis`. The package registers project and workspace files with the desktop. To upgrade, install the newer package with APT. To uninstall, run `sudo apt remove cydervis`.
@@ -17,8 +17,8 @@ The portable release targets Ubuntu 24.04 with glibc 2.39 or a compatible newer 
 Download the Linux x86-64 executable from [Releases](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases) into a writable folder. In that folder, make the file executable and open it. Match the filename to the version you downloaded.
 
 ```sh
-chmod +x cydervis-0.2.0-linux-x86_64
-./cydervis-0.2.0-linux-x86_64
+chmod +x cydervis-0.2.1-linux-x86_64
+./cydervis-0.2.1-linux-x86_64
 ```
 
 Use **Try dashboard example → Open** for the [offline dashboard](index.md#open-your-first-dashboard). The dashboard, DBC editor and MF4 viewer work without a CAN interface. If a file chooser fails to appear, check the desktop portal and its backend for your desktop environment.

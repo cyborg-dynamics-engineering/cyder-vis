@@ -73,7 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir dist
-          for platform in linux-x86_64 windows-x86_64; do
+          for platform in linux-x86_64 windows-x86_64 macos-universal; do
             name="cydervis-${RELEASE_TAG#v}-$platform"
             cp "reviewed/$name/$name"* dist/
           done

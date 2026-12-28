@@ -1,5 +1,12 @@
 # CyderVis release notes
 
+## v0.2.1
+
+- Run CyderVis on Apple Silicon and Intel Macs with one universal app. The Mac app is ad-hoc signed and has no Apple notarization.
+- The Mac app and both Windows downloads include `canserver`. Choose an adapter and start it in CyderVis without installing Cyder CAN Utils separately. The Mac helper fixes first-frame loss when reopening gs_usb adapters.
+- Developers can still point `CYDERVIS_CANSERVER` at an external executable. CyderVis checks the selected version locally and warns about incompatible overrides.
+- On Linux, starting a CAN interface now requires only one authorization prompt.
+
 ## v0.2.0
 
 - Install CyderVis on Windows or Ubuntu, or use a portable build.

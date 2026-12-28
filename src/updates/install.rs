@@ -45,7 +45,10 @@ impl FileStamp {
 impl Target {
     /// Source, development and managed copies only check for available releases.
     pub(super) fn current() -> Option<Self> {
-        if cfg!(debug_assertions) || std::env::var_os("CYDERVIS_MANAGED").is_some() {
+        // A macOS update must replace the signed app bundle as a unit.
+        if cfg!(any(debug_assertions, target_os = "macos"))
+            || std::env::var_os("CYDERVIS_MANAGED").is_some()
+        {
             return None;
         }
         #[cfg(target_os = "linux")]

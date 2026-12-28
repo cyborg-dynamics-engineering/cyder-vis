@@ -4,6 +4,23 @@ param(
     [switch]$TestInstall
 )
 $ErrorActionPreference = 'Stop'
+
+$base = "$PSScriptRoot\..\dist\cydervis-$Version-windows-x86_64"
+function Test-CyderVisServer([string]$Executable) {
+    $expected = @(Get-Content "$PSScriptRoot\cyder-can-utils-versions.txt")[-1]
+    $previous = $env:CYDERVIS_CANSERVER
+    try {
+        $env:CYDERVIS_CANSERVER = $null
+        $actual = & $Executable canserver --version | Out-String
+        if ($LASTEXITCODE -ne 0 -or $actual.Trim() -ne "canserver $expected") {
+            throw "No compatible bundled CAN server in $Executable"
+        }
+    } finally {
+        $env:CYDERVIS_CANSERVER = $previous
+    }
+}
+Test-CyderVisServer -Executable "$base.exe"
+
 $compiler = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) |
     ForEach-Object { Join-Path $_ 'Inno Setup 6\ISCC.exe' } |
     Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
@@ -18,7 +35,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed' }
 
 if ($TestInstall) {
     # Run only in a fresh Windows CI profile.
-    $base = "$PSScriptRoot\..\dist\cydervis-$Version-windows-x86_64"
     $dir = Join-Path $env:LOCALAPPDATA 'Programs\CyderVis'
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'CyderVis.lnk'
     $commands = 'Project','Workspace' | ForEach-Object { "HKCU:\Software\Classes\CyderVis.$_\shell\open\command" }
@@ -34,6 +50,7 @@ if ($TestInstall) {
         (Get-FileHash $installed).Hash -ne (Get-FileHash "$base.exe").Hash) {
         throw 'Invalid installed binary or Start menu shortcut'
     }
+    Test-CyderVisServer -Executable $installed
     foreach ($command in $commands) {
         if ((Get-Item $command).GetValue('') -ne ('"{0}" "%1"' -f $installed)) {
             throw "Invalid association at $command"

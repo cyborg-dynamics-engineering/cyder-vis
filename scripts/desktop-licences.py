@@ -1,4 +1,4 @@
-"""Collect notices for the locked dependencies of both CyderVis desktop builds."""
+"""Collect notices for the locked dependencies of the CyderVis desktop builds."""
 
 # Adapted from JacaPlan's desktop-licences.py. See NOTICE for the MIT licence.
 
@@ -16,6 +16,8 @@ TARGETS = (
     "x86_64-pc-windows-msvc",
     "x86_64-pc-windows-gnu",
     "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
 )
 
 
@@ -27,7 +29,7 @@ def packages():
     metadata = json.loads(cargo("metadata", "--format-version=1",
                                 *(f"--filter-platform={target}" for target in TARGETS)))
     # Exclude test tools, build scripts and procedural macros. A single union
-    # lets the same checked-in inventory serve both standalone binaries.
+    # lets the same checked-in inventory serve all desktop builds.
     tree = cargo("tree", "-p", "cydervis", "--edges=normal,no-proc-macro", "--prefix=none",
                  "--color=never", *(f"--target={target}" for target in TARGETS))
     linked = set(re.findall(r"^(\S+) v(\S+)", tree, re.M))
@@ -60,6 +62,11 @@ def supplements(package, all_packages):
         if package["license"] == "Apache-2.0":
             return [apache]
         return [SUPPLEMENTS / "accesskit-MIT.txt", apache]
+    if repo == "https://github.com/madsmtm/objc2":
+        return [SUPPLEMENTS / "objc2-MIT.txt", SUPPLEMENTS / "objc2-LICENSE.md"]
+    if name == "dispatch" and package["version"] == "0.2.0":
+        # The MIT-licensed crate names Steven Sheldon as author but omits the text.
+        return [SUPPLEMENTS / "objc2-MIT.txt"]
     if name == "clipboard-win":
         return [SUPPLEMENTS / "clipboard-win-BSL.txt"]
     if name == "profiling":
@@ -127,7 +134,7 @@ def generate():
         licence = package["license"]
         # This revision has both files and an explicit choice in README.md
         # but omits the licence expression from its Cargo.toml.
-        if name == "crosscan" and not licence and "71f14a3d4bc3601c16332de62fa72aa6688d6b8a" in package["source"]:
+        if name == "crosscan" and not licence and "781b9ab698aa2502b85f3f033dd05bcc1af6e4ee" in package["source"]:
             licence = "MIT OR Apache-2.0"
         if not licence or not files:
             raise ValueError(f"Review the licence for {name} {version}")

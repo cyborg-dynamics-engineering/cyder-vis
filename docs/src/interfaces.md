@@ -25,8 +25,9 @@ Linux, select a SocketCAN device or **Create virtual CAN** for the next availabl
 `vcanN` name. Interface changes use `ip` via `pkexec`. Install iproute2 and polkit
 with a desktop authentication agent.
 
-On Windows, use [Cyder CAN Utils](https://github.com/cyborg-dynamics-engineering/cyder-can-utils) with protocol v1, `--list-adapters`, `--device`
-and `--name` support. Select **gsusb**, **slcan** or **pcan**, choose a device from
+On [macOS](getting_started_macos.md), choose **gsusb** or **slcan**. CyderVis discovers running channels automatically. **External** means another app started the server. Disconnect in CyderVis and stop that server where it was started.
+
+Windows Setup and the portable executable include the CAN server. Select **gsusb**, **slcan** or **pcan**, choose a device from
 the dropdown, then click **Start**. SLCAN lists the available COM ports.
 gsusb lists connected USB adapter interfaces, including unavailable adapters.
 PCAN lists attached USB, PCI and LAN channels through PCAN-Basic. Install the PEAK
@@ -36,8 +37,8 @@ can be inspected but cannot be brought up until their owning server is stopped.
 
 For gsusb and PCAN, enter an **Adapter nickname** and click **Save name**. Clear
 and save to remove it. Names and selections are stored in
-`adapter_preferences.json` in `%APPDATA%\CyderVis` on Windows or
-`$XDG_DATA_HOME/cydervis` on Linux (default `~/.local/share/cydervis`).
+`adapter_preferences.json` in `%APPDATA%\CyderVis` on Windows,
+`~/Library/Application Support/CyderVis` on macOS or `$XDG_DATA_HOME/cydervis` on Linux (default `~/.local/share/cydervis`).
 When no JSON file exists, CyderVis reads the previous version's
 `adapter_preferences.cfg`. Saving a change writes the new file and leaves the
 old one intact.
@@ -52,18 +53,9 @@ its nickname and device details. New service names use the nickname where presen
 otherwise the device name (or COM port for SLCAN). Spaces and other characters are
 converted to underscores for crosscan's pipe names. Colliding names get a suffix.
 
-CyderVis checks `CYDERVIS_CANSERVER` for an explicit executable path, then an
-adjacent `win-can-utils/target/debug/canserver.exe` when running from a source
-checkout, then PATH. For example, to run a local checkout from PowerShell, use the following commands.
-
-```powershell
-$env:CYDERVIS_CANSERVER = 'D:\git\win-can-utils\target\debug\canserver.exe'
-cargo run --locked
-```
-
 CyderVis can start several servers and stops only the selected server from its
 row. Servers it starts are also stopped when CyderVis exits. For externally
-started servers, **Stop** brings the CAN interface down through the service API
+started Windows servers, **Stop** brings the CAN interface down through the service API
 and leaves the external process running. Its row disappears when the interface
 is down. Use Add interface to start it again. Down, faulted and disconnected
 interfaces are excluded from the running-interface list. Server diagnostics
@@ -97,3 +89,23 @@ The new bus starts with the same saved filter names and no checks. Each bus has 
 Each clock's first sample is aligned independently to its arrival on the host. Later samples preserve source intervals. The signed µs values show the difference between aligned timestamps and host arrival, including queue delay and drift. **Cross-bus timing is uncalibrated.** Verify gateway latency with a shared hardware clock.
 
 Entering two-bus mode or switching focus stops all sends. Choose **Select bus … for TX**, check the adapter name, then explicitly start sends on that bus. Stop All TX, loss of the target and reconnection clear the selection. CyderVis never forwards frames between the two interfaces.
+
+## External canserver override
+
+The Mac and Windows packages use their own server by default. For development, set `CYDERVIS_CANSERVER` to the absolute path of a trusted executable before launching CyderVis. To use the packaged server again, remove the variable and restart CyderVis.
+
+On macOS, the override can be scoped to one launch.
+
+```sh
+CYDERVIS_CANSERVER="/path/to/canserver" /Applications/CyderVis.app/Contents/MacOS/cydervis
+```
+
+On Windows, use PowerShell.
+
+```powershell
+$env:CYDERVIS_CANSERVER = 'C:\Tools\canserver.exe'
+& "$env:LOCALAPPDATA\Programs\CyderVis\cydervis.exe"
+Remove-Item Env:CYDERVIS_CANSERVER
+```
+
+On a normal launch, CyderVis checks the override locally. This build supports v0.2.2, v0.2.3 and v0.2.4 and recommends v0.2.4 for older versions. A newer incompatible version triggers a warning listing compatible releases. Use **Main menu → Check for updates…** to look for a newer CyderVis. Opening a project or workspace directly skips the prompt.

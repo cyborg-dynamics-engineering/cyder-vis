@@ -6,7 +6,7 @@ Start by choosing **? → Copy diagnostic information**. This gives you the app 
 
 | What you see | What to check |
 | --- | --- |
-| No interfaces | Choose **Try dashboard example → Open** to check the display independently of CAN. For a live connection, follow [Windows](getting_started_windows.md) or [Linux](getting_started_linux.md) setup. |
+| No interfaces | Choose **Try dashboard example → Open** to check the display independently of CAN. For a live connection, follow [Windows](getting_started_windows.md), [macOS](getting_started_macos.md) or [Linux](getting_started_linux.md) setup. |
 | An adapter is listed but cannot start | Check whether another service owns it. Refresh the adapter list. On Windows, check the driver, service version and the device selected in **Add interface…**. |
 | Connected but no rows in Receive | Check the interface, bitrate and [bus health](timing.md#bus-health-and-capture-integrity). Resume a paused view. Choose **Clear** in the Receive filter bar and check the [DBC message selection](receive.md#find-a-missing-row). |
 | Trace shows local echo but the gauges stay empty | Look for incoming **RX** frames. On Linux, [send from a separate virtual peer](index.md#try-the-dashboard-on-linux) to deliver them. |
@@ -28,7 +28,7 @@ Start by choosing **? → Copy diagnostic information**. This gives you the app 
 
 ## Local files
 
-CyderVis keeps local files under `%APPDATA%\CyderVis` on Windows and `$XDG_DATA_HOME/cydervis` on Linux, normally `~/.local/share/cydervis`.
+CyderVis keeps local files under `%APPDATA%\CyderVis` on Windows, `~/Library/Application Support/CyderVis` on macOS and `$XDG_DATA_HOME/cydervis` on Linux, normally `~/.local/share/cydervis`.
 
 | File or directory | Purpose |
 | --- | --- |
@@ -37,7 +37,7 @@ CyderVis keeps local files under `%APPDATA%\CyderVis` on Windows and `$XDG_DATA_
 | `workspaces/` | Local copies of databases from imported workspaces |
 | `updates.json` | Update preferences and reminder state |
 | `examples/<version>/` | Example dashboard and DBC written when you open the built-in example |
-| `canserver_<name>.log` | Diagnostics for a Windows service started by CyderVis |
+| `canserver_<name>.log` | Diagnostics for a Windows or macOS server started by CyderVis |
 
 The recording folder and project destinations are chosen separately. Back up your own data before moving or removing any files.
 

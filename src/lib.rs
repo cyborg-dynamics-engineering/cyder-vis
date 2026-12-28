@@ -1,4 +1,7 @@
 mod adapter_discovery;
+mod canserver;
+#[cfg(any(windows, target_os = "macos"))]
+pub use canserver::run as run_canserver;
 mod can_io;
 mod can_parser;
 mod databases;
@@ -15,6 +18,8 @@ mod incident;
 mod interface_manager;
 mod interface_registry;
 mod lanes;
+#[cfg(target_os = "macos")]
+mod mac_can;
 mod recording;
 #[cfg(windows)]
 mod service_can;

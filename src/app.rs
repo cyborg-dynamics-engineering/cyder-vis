@@ -76,11 +76,9 @@ fn launch(document: Option<Document>) -> eframe::Result {
             titlebar::install(cc);
             let mut app = App {
                 updates: Updates::local(),
-                tools_prompt: if document.is_none() {
-                    crate::system_tools::InstallPrompt::detect()
-                } else {
-                    None
-                },
+                tools_check: document
+                    .is_none()
+                    .then(|| std::thread::spawn(crate::system_tools::InstallPrompt::detect)),
                 ..App::new(&cc.egui_ctx)?
             };
             if let Err(e) = app.trace.local_filters() {
@@ -188,6 +186,7 @@ struct App {
     tab: Tab,
     dragging_tab: Option<Tab>,
     error_dialog: Confirm,
+    tools_check: Option<std::thread::JoinHandle<Option<crate::system_tools::InstallPrompt>>>,
     tools_prompt: Option<crate::system_tools::InstallPrompt>,
     tools_dialog: Confirm,
     confirm_exit: Option<Confirm>,
@@ -230,6 +229,7 @@ impl App {
             tab: Tab::Interface,
             dragging_tab: None,
             error_dialog: Confirm::default(),
+            tools_check: None,
             tools_prompt: None,
             tools_dialog: Confirm::default(),
             confirm_exit: None,
@@ -417,6 +417,14 @@ impl App {
                 }
             }
             self.picker = None;
+        }
+        if let Some(check) = self.tools_check.take() {
+            if check.is_finished() {
+                self.tools_prompt = check.join().ok().flatten();
+            } else {
+                self.tools_check = Some(check);
+                ctx.request_repaint_after(Duration::from_millis(50));
+            }
         }
         if let Some(prompt) = &self.tools_prompt
             && let Some(proceed) = install::show(ctx, &mut self.tools_dialog, prompt)

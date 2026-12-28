@@ -206,6 +206,10 @@ impl Browser {
                         concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/ATTRIBUTION.md"),
                     );
                     text(ui, include_str!("../../NOTICE"));
+                    #[cfg(any(windows, target_os = "macos"))]
+                    ui.collapsing("Bundled canserver and libusb", |ui| {
+                        text(ui, include_str!("../../licenses/canserver.txt"));
+                    });
                     ui.collapsing("ATTRIBUTION.md", |ui| {
                         text(ui, include_str!("../../ATTRIBUTION.md"))
                     });

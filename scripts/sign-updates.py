@@ -1,4 +1,4 @@
-"""Sign the four CyderVis downloads locally or in a protected Actions environment.
+"""Sign the five CyderVis downloads locally or in a protected Actions environment.
 
 Adapted from JacaPlan's release tooling. See NOTICE. Only detached signatures
 and the reviewed run ID go in the annotated tag. The private key stays local.
@@ -28,6 +28,7 @@ PREFIX = f"cydervis-{VERSION}-"
 DOWNLOADS = {
     "Windows installer": PREFIX + "windows-x86_64-setup.exe",
     "Linux Debian package": PREFIX + "linux-x86_64.deb",
+    "macOS universal app": PREFIX + "macos-universal.zip",
     "Windows portable": PREFIX + "windows-x86_64.exe",
     "Linux portable": PREFIX + "linux-x86_64",
 }
@@ -60,7 +61,7 @@ def digest(file):
 
 
 def file_hashes(folder):
-    require({p.name for p in folder.iterdir()} == FILES, "Expected both installers and both portables.")
+    require({p.name for p in folder.iterdir()} == FILES, "Expected both installers, both portables and the universal Mac ZIP.")
     return {name: digest(folder / name) for name in sorted(FILES)}
 
 
@@ -76,13 +77,17 @@ def finish(folder, notes, hashes, signatures):
                 if part.startswith(TAG + "\n")]
     require(len(sections) == 1 and sections[0], f"Missing or repeated notes for {TAG}.")
     root = f"https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/{TAG}/"
+    tools = (Path(__file__).resolve().parents[1] / "packaging/cyder-can-utils-versions.txt").read_text().splitlines()[-1]
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", tools), "Invalid Cyder CAN Utils release.")
     links = [f"[{label}]({root}{name})" for label, name in DOWNLOADS.items()]
     Path(notes).write_text(
-        "## Install CyderVis for x86-64\n\n" + " · ".join(links[:2]) +
-        "\n\n**Portable downloads**  \n" + " · ".join(links[2:]) +
-        "\n\nThe Linux builds target Ubuntu 24.04 or compatible systems. Windows Setup installs "
+        "## Install CyderVis\n\n" + " · ".join(links[:3]) +
+        "\n\n**Portable downloads**  \n" + " · ".join(links[3:]) +
+        "\n\nThe universal Mac app runs on Apple Silicon and Intel. It is ad-hoc signed and has no Apple notarization. "
+        f"Windows and macOS include canserver v{tools}. No separate Cyder CAN Utils installation is required.\n\n"
+        "The Linux builds target Ubuntu 24.04 or compatible systems. Windows Setup installs "
         "for the current user. Windows may show an unknown publisher warning. "
-        "The detached Ed25519 signatures are separate from Windows code signing. "
+        "The detached Ed25519 signatures are separate from operating system code signing. "
         f"[Installation and verification](https://github.com/cyborg-dynamics-engineering/cyder-vis/blob/{TAG}/INSTALL.md)\n\n"
         "## What's new\n\n" + sections[0] + "\n", encoding="utf-8")
     for name, signature in signatures.items():
