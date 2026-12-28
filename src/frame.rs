@@ -1,8 +1,8 @@
 //! Preserve received bytes that the classic cross-can type cannot represent.
 #[cfg(target_arch = "wasm32")]
-use crate::classic::Classic;
+pub(crate) use crate::classic::Classic;
 #[cfg(not(target_arch = "wasm32"))]
-use crosscan::can::CanFrame as Classic;
+pub(crate) use crosscan::can::CanFrame as Classic;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanFrame {
