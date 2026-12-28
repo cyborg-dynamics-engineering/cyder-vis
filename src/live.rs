@@ -279,6 +279,9 @@ impl Live {
     pub fn table(&mut self, ui: &mut Ui, engine: &mut Engine) {
         let mut action = None;
         let visible = engine.receive_filter.as_ref().map(|filter| {
+            #[cfg(target_arch = "wasm32")]
+            let bus = &engine.bus;
+            #[cfg(not(target_arch = "wasm32"))]
             let bus = if engine.preview.is_empty() {
                 engine.interface()
             } else {
@@ -291,6 +294,17 @@ impl Live {
                 .filter_map(|(i, sample)| filter.matches(&sample.frame, bus).then_some(i))
                 .collect::<Vec<_>>()
         });
+        #[cfg(target_arch = "wasm32")]
+        let visible = {
+            let selection = engine.dbc_filter.selection();
+            if selection.messages.is_some() || !selection.non_decoded {
+                let mut indices = visible.unwrap_or_else(|| (0..engine.rows.len()).collect());
+                indices.retain(|&i| engine.dbc_filter.matches(&engine.rows[i].frame));
+                Some(indices)
+            } else {
+                visible
+            }
+        };
         let count = visible.as_ref().map_or(engine.rows.len(), Vec::len);
         ui.horizontal(|ui| {
             if ui.available_width() > 630. {
@@ -331,15 +345,14 @@ impl Live {
                     action = Some(TableAction::Clear(None));
                 }
                 ui.menu_button("Display", |ui| self.formats(ui));
-                if !cfg!(target_arch = "wasm32")
-                    && ui
-                        .button(if engine.display_paused {
-                            "Resume view"
-                        } else {
-                            "Pause view"
-                        })
-                        .on_hover_text("Freeze receive, trace and plots. Recording continues.")
-                        .clicked()
+                if ui
+                    .button(if engine.display_paused {
+                        "Resume view"
+                    } else {
+                        "Pause view"
+                    })
+                    .on_hover_text("Freeze receive, trace and plots. Recording continues.")
+                    .clicked()
                 {
                     engine.display_paused = !engine.display_paused;
                 }

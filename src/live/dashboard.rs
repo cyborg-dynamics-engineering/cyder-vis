@@ -535,15 +535,14 @@ impl Live {
                 }
                 ui.separator();
             }
-            if !cfg!(target_arch = "wasm32")
-                && ui
-                    .button(if engine.display_paused {
-                        "Resume view"
-                    } else {
-                        "Pause view"
-                    })
-                    .on_hover_text("Freeze all live displays. Acquisition and recording continue.")
-                    .clicked()
+            if ui
+                .button(if engine.display_paused {
+                    "Resume view"
+                } else {
+                    "Pause view"
+                })
+                .on_hover_text("Freeze all live displays. Acquisition and recording continue.")
+                .clicked()
             {
                 engine.display_paused = !engine.display_paused;
                 if !engine.display_paused {

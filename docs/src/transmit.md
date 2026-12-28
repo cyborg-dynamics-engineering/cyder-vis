@@ -27,7 +27,7 @@ Use **Enter** and **Shift+Enter** to move down and up through editable fields in
 
 ## Transmitting from the browser
 
-**Direct USB** in the [public web app](cli.md#connect-to-a-live-bus) starts in **USB · RX only**. Select **Transmit**. Enter a hexadecimal ID, choose **EXT** for 29-bit identifiers, enter up to eight data bytes and set the cycle in milliseconds. Verify the adapter and choose **Enable TX**. Choose **Send once** for cycle 0 or **Start cyclic TX** for a positive cycle. The TX counter counts adapter echoes. One raw Classical CAN message can run at a time.
+**Direct USB** in the [public web app](cli.md#connect-to-a-live-bus) starts in **Web · RX only**. Open **Transmit** and use **+ Add new** for a raw frame or **Add DBC message** for a decoded message. Prepare the rows as above, verify the adapter and choose **Enable TX**. Click **Send** on each row to send once (cycle 0) or start cyclic TX (positive cycle). Uncheck **Send** to stop that row. The TX counter counts adapter echoes. Direct USB supports Classical CAN.
 
 Switching tabs leaves cyclic TX enabled. Browser timers may slow down in the background, and missed intervals are skipped. In one Chrome test with a simulated USB device, a 100 ms cycle slowed to about one send per second. Use the local web app when you need the native scheduler to keep running independently of browser timers. Use **Stop All TX** to disarm. Disconnect, reload, closing the tab, a frozen page or a USB failure ends the session. A frame already handed to the device may still finish.
 

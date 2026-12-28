@@ -1,12 +1,17 @@
 //! One compact toolbar in the main window's caption. Tool windows keep OS frames.
 // Window handling adapted from JacaPlan, copyright (c) 2026 Ryan Marple. See NOTICE.
-use super::{ACCENT, App, BAR, Tab, about};
+#[cfg(not(target_arch = "wasm32"))]
+use super::{ACCENT, Tab, about};
+use super::{App, BAR};
+#[cfg(not(target_arch = "wasm32"))]
+use egui::RichText;
 use egui::{
-    Align, Context, CursorIcon, Layout, Pos2, Rect, ResizeDirection, RichText, Sense, Stroke, Ui,
+    Align, Context, CursorIcon, Layout, Pos2, Rect, ResizeDirection, Sense, Stroke, Ui,
     ViewportBuilder, ViewportCommand, pos2, vec2,
 };
 
 #[cfg(windows)]
+#[path = "titlebar/windows.rs"]
 mod windows;
 
 const HEIGHT: f32 = 36.;
@@ -54,7 +59,7 @@ impl App {
             .frame(egui::Frame::new().fill(BAR))
             .show(ctx, |ui| {
                 let mut row = ui.max_rect();
-                if custom() && !fullscreen {
+                if !cfg!(target_arch = "wasm32") && custom() && !fullscreen {
                     let width = BUTTON_WIDTH.min(row.width() / 9.);
                     row.max.x -= 3. * width;
                     maximize = buttons(ui, row.right(), width, maximized);
@@ -63,17 +68,24 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 7.;
                 ui.spacing_mut().button_padding = vec2(8., 3.);
                 ui.spacing_mut().interact_size.y = 23.;
+                let compact = row.width() < 570. || (self.engine.recording && row.width() < 770.);
                 let mut right = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(row)
                         .layout(Layout::right_to_left(Align::Center)),
                 );
-                self.updates.version_button(&mut right);
-                self.about.button(&mut right);
-                let compact = row.width() < 570. || (self.engine.recording && row.width() < 770.);
-                if !compact {
-                    about::report_button(&mut right);
+                #[cfg(target_arch = "wasm32")]
+                self.browser_help(&mut right);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.updates.version_button(&mut right);
+                    self.about.button(&mut right);
+
+                    if !compact {
+                        about::report_button(&mut right);
+                    }
                 }
+
                 row.max.x = right.available_rect_before_wrap().right();
                 let mut left = ui.new_child(
                     egui::UiBuilder::new()
@@ -94,7 +106,7 @@ impl App {
                 // Only empty caption space can initiate a drag, including when
                 // the connection changes or the status must be truncated.
                 let gap = left.available_rect_before_wrap().intersect(row);
-                if custom() && gap.is_positive() {
+                if (cfg!(target_arch = "wasm32") || custom()) && gap.is_positive() {
                     let center = ui.max_rect().center();
                     if gap.left() + 42. < center.x && center.x + 42. < gap.right() {
                         ui.painter().text(
@@ -105,7 +117,7 @@ impl App {
                             ui.visuals().weak_text_color(),
                         );
                     }
-                    if !fullscreen {
+                    if !cfg!(target_arch = "wasm32") && !fullscreen {
                         drag = gap;
                         if !native_frame() {
                             let response =
@@ -146,39 +158,44 @@ impl App {
         let button = button.on_hover_cursor(CursorIcon::PointingHand);
         egui::Popup::menu(&button).width(216.).show(|ui| {
             ui.spacing_mut().button_padding = vec2(8., 5.);
-            if ui.button("DBC settings").clicked() {
-                self.activate(Tab::Dbc);
-                ui.close();
-            }
-            if let Some(path) = &self.engine.dbc_path {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(path.file_name().unwrap_or_default().to_string_lossy())
-                            .weak(),
+            #[cfg(target_arch = "wasm32")]
+            self.browser_menu(ui, compact);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                if ui.button("DBC settings").clicked() {
+                    self.activate(Tab::Dbc);
+                    ui.close();
+                }
+                if let Some(path) = &self.engine.dbc_path {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(path.file_name().unwrap_or_default().to_string_lossy())
+                                .weak(),
+                        )
+                        .truncate(),
                     )
-                    .truncate(),
-                )
-                .on_hover_text(path.display().to_string());
-            }
-            self.dbc_actions(ui);
-            if ui.button("Open DBC tool…").clicked() {
-                self.editor.open(ui.ctx());
-                ui.close();
-            }
-            if ui.button("MF4 viewer").clicked() {
-                self.viewer.open(ui.ctx());
-                ui.close();
-            }
-            ui.separator();
-            self.project_menu(ui);
-            ui.separator();
-            ui.hyperlink_to("User manual", about::MANUAL);
-            if ui.button("Check for updates…").clicked() {
-                self.updates.open(ui.ctx(), true);
-                ui.close();
-            }
-            if compact {
-                about::report_button(ui);
+                    .on_hover_text(path.display().to_string());
+                }
+                self.dbc_actions(ui);
+                if ui.button("Open DBC tool…").clicked() {
+                    self.editor.open(ui.ctx());
+                    ui.close();
+                }
+                if ui.button("MF4 viewer").clicked() {
+                    self.viewer.open(ui.ctx());
+                    ui.close();
+                }
+                ui.separator();
+                self.project_menu(ui);
+                ui.separator();
+                ui.hyperlink_to("User manual", about::MANUAL);
+                if ui.button("Check for updates…").clicked() {
+                    self.updates.open(ui.ctx(), true);
+                    ui.close();
+                }
+                if compact {
+                    about::report_button(ui);
+                }
             }
         });
         if !open {
@@ -186,6 +203,7 @@ impl App {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn connection_status(&mut self, ui: &mut Ui) {
         let engine = &mut self.engine;
         let Some(name) = engine.connected() else {

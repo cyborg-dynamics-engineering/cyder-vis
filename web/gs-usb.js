@@ -51,6 +51,8 @@ export class CanUsb {
     this.receive = receive;
     this.error = error;
     this.sequence = 0;
+    this.timers = new Map();
+    this.queue = new Map();
   }
 
   async set(request,data) {
@@ -102,6 +104,7 @@ export class CanUsb {
       const dlc = data.getUint8(8);
       const bytes = new Uint8Array(data.buffer,data.byteOffset+12,Math.min(dlc,8));
       this.receive(data.getUint32(4,true),dlc,bytes,tx,performance.now()-this.start);
+      if (tx) this.writeNext();
     }
   }
 
@@ -112,37 +115,55 @@ export class CanUsb {
 
   // Never queue a burst of missed intervals. Both the USB write and the
   // adapter echo must finish before another frame can be submitted.
-  send({id,extended,data,cycle}) {
-    if (!this.running || !this.armed || this.timer !== undefined || this.writing || this.pending !== undefined)
-      throw Error('TX is disabled or a send is already in progress.');
+  send({id,extended,data,cycle,key=0}) {
+    if (!this.running || !this.armed) throw Error('TX is disabled.');
+    if (!Number.isSafeInteger(key) || key<0 || this.timers.has(key))
+      throw Error('Invalid or active transmit row.');
     if (typeof extended !== 'boolean' || !Number.isInteger(id) || id<0 || id>(extended?0x1fffffff:0x7ff)
         || !Array.isArray(data) || data.length>8 || data.some(b=>!Number.isInteger(b)||b<0||b>255)
         || !Number.isInteger(cycle) || cycle<0 || cycle>9999)
       throw Error('Check the CAN ID, payload and cycle.');
     const packet = words(0,id|(extended?0x80000000:0),data.length,0,0);
     new Uint8Array(packet.buffer,12).set(data);
-    const write = async () => {
-      if (!this.armed || this.writing || this.pending !== undefined) return;
-      this.writing = true;
-      this.pending = this.sequence++ % 10;
-      packet.setUint32(0,this.pending,true);
-      this.watchdog = setTimeout(() => this.error(Error('No TX echo. Check the bitrate, wiring and peer.')),1500);
-      try {
-        check(await this.device.transferOut(this.output,packet),20);
-      } catch (e) {
-        if (this.running) this.error(e);
-      } finally {
-        this.writing = false;
-      }
+    const enqueue = () => {
+      // Coalesce late ticks per row while another frame awaits its echo.
+      if (!this.armed || (cycle && !this.timers.has(key))) return;
+      this.queue.set(cycle ? key : Symbol(),packet);
+      this.writeNext();
     };
-    if (cycle) this.timer = setInterval(write,cycle);
-    write();
+    if (cycle) this.timers.set(key,setInterval(enqueue,cycle));
+    enqueue();
+  }
+
+  async writeNext() {
+    if (!this.armed || !this.queue.size || this.writing || this.pending !== undefined) return;
+    const [key,packet] = this.queue.entries().next().value;
+    this.queue.delete(key);
+    this.writing = true;
+    this.pending = this.sequence++ % 10;
+    packet.setUint32(0,this.pending,true);
+    this.watchdog = setTimeout(() => this.error(Error('No TX echo. Check the bitrate, wiring and peer.')),1500);
+    try {
+      check(await this.device.transferOut(this.output,packet),20);
+    } catch (e) {
+      if (this.running) this.error(e);
+    } finally {
+      this.writing = false;
+      this.writeNext();
+    }
+  }
+
+  cancel(key) {
+    clearInterval(this.timers.get(key));
+    this.timers.delete(key);
+    this.queue.delete(key);
   }
 
   stop() {
     this.armed = false;
-    clearInterval(this.timer);
-    this.timer = undefined;
+    for (const timer of this.timers.values()) clearInterval(timer);
+    this.timers.clear();
+    this.queue.clear();
   }
   async close() {
     this.stop();

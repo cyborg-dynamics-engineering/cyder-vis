@@ -995,6 +995,7 @@ name = "cydervis-web"
 version = "0.3.0"
 dependencies = [
  "can-dbc",
+ "can-dbc-pest",
  "egui",
  "encoding_rs",
  "serde",

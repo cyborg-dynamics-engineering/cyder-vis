@@ -1,5 +1,6 @@
 mod about;
 mod databases;
+mod decoding;
 mod dual;
 mod example;
 mod filters;
@@ -270,45 +271,6 @@ impl App {
         if show_dbc {
             self.activate(Tab::Dbc);
         }
-    }
-
-    fn dbc(&mut self, ui: &mut Ui) {
-        ScrollArea::vertical()
-            .id_salt("dbc settings")
-            .show(ui, |ui| {
-                ui.heading("Live decoding");
-                self.project_panel(ui);
-                ui.horizontal_wrapped(|ui| self.dbc_actions(ui));
-                self.database_panel(ui);
-                let engine = &self.engine;
-                if let (Some(path), Some(dbc)) = (&engine.dbc_path, engine.parser.dbc()) {
-                    ui.label(path.display().to_string());
-                    let selection = engine.selection();
-                    let count = dbc.messages.len();
-                    ui.weak(format!(
-                        "{} of {count} message types selected  ·  Non-decoded frames {}",
-                        selection.messages.as_ref().map_or(count, |s| s.len()),
-                        if selection.non_decoded {
-                            "included"
-                        } else {
-                            "hidden"
-                        }
-                    ));
-                } else {
-                    ui.weak(
-                        "Load a DBC file to decode incoming frames and transmit named signals.",
-                    );
-                }
-                ui.add_space(6.);
-                ui.separator();
-                ui.heading("Database editor");
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("Open DBC tool…").clicked() {
-                        self.editor.open(ui.ctx());
-                    }
-                    ui.weak("Create, edit and validate DBC files offline.");
-                });
-            });
     }
 
     fn restart_blocker(&self) -> Option<&'static str> {

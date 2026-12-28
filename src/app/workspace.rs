@@ -90,6 +90,7 @@ impl App {
 
     pub(super) fn panels(&mut self, ctx: &Context) {
         self.header(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
         self.pair_bar(ctx);
         egui::CentralPanel::default()
             .frame(Frame::new().fill(ctx.style().visuals.panel_fill))
@@ -330,6 +331,9 @@ impl App {
 
     fn content(&mut self, ui: &mut Ui, tab: Tab) {
         match tab {
+            #[cfg(target_arch = "wasm32")]
+            Tab::Interface => self.interfaces(ui),
+            #[cfg(not(target_arch = "wasm32"))]
             Tab::Interface => {
                 if self.other.is_none() {
                     if self.engine.connected().is_none()

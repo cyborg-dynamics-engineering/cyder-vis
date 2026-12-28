@@ -155,6 +155,7 @@ impl Library {
         saved.validate("")?;
         Ok(saved)
     }
+    #[cfg(not(target_arch = "wasm32"))]
     fn persist(&self, path: &std::path::Path) -> Result<(), String> {
         let directory = path.parent().ok_or("Choose a saved filter directory.")?;
         std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
@@ -226,6 +227,7 @@ impl Trace {
         Ok(())
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn local_filters(&mut self) -> Result<(), String> {
         let path = crate::local_data::directory()?.join("filters.json");
         if path.exists() {
@@ -574,6 +576,7 @@ impl Trace {
                 return false;
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if edited
             && let Some(path) = &self.filters.local
             && let Err(e) = self.filters.library.persist(path)

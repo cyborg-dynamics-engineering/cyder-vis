@@ -7,25 +7,31 @@ const bytes = name => readFileSync(new URL('../' + name, import.meta.url));
 initSync({module: bytes('docs/book/app/cydervis_web_bg.wasm')});
 const app = new Workspace();
 let tick = 0;
-function draw(events = []) {
+function draw(events = [], workspace = app) {
   const input = {fresh:tick === 0, visible:true, focused:true, size:[1280,720], scale:1, modifiers:0, events};
-  const packet = app.draw(JSON.stringify(input), tick++ / 60);
+  const packet = workspace.draw(JSON.stringify(input), tick++ / 60);
   const header = new DataView(packet.buffer).getUint32(0, true);
   const frame = JSON.parse(new TextDecoder().decode(packet.subarray(4,header)));
   assert(frame.meshes.length > 0);
   if (input.fresh) assert(frame.textures.length > 0);
 }
 draw();
+assert.equal(app.status(),'Interface ·  · 0 frames · 0 IDs');
+app.demo();
+draw();
 assert.equal(app.status(),'Dashboard · example · 1803 frames · 3 IDs');
 const demo = JSON.parse(app.project());
 assert.equal(demo.dbc.sha256, JSON.parse(bytes('examples/imu-dashboard.cydervis')).dbc.sha256);
 assert.equal(demo.templates.length,0);
 assert(demo.layout.dashboard.widgets.length > 2);
+function click(workspace, x, y) {
+  draw([{move:[x,y]}], workspace);
+  draw([{button:[x,y,0,true,0]}], workspace);
+  draw([{button:[x,y,0,false,0]}], workspace);
+  draw([], workspace);
+}
 for (const [x,tab] of [[250,'Receive'],[350,'Timing'],[445,'Transmit'],[540,'DBC'],[640,'Trace'],[50,'Interface'],[150,'Dashboard']]) {
-  draw([{move:[x,55]}]);
-  draw([{button:[x,55,0,true,0]}]);
-  draw([{button:[x,55,0,false,0]}]);
-  draw();
+  click(app,x,55);
   assert.equal(app.status().split(' · ')[0],tab);
 }
 const encode = s => new TextEncoder().encode(s);
@@ -114,11 +120,17 @@ app.open('imu.dbc',bytes('examples/imu.dbc'));
 draw();
 assert.match(app.capture(),/321#ABCD RX\n.*00012345#FF00 TX\n/);
 assert.deepEqual(JSON.parse(app.project()).templates,[]);
-bus.send({...tx,cycle:10});
+bus.send({...tx,cycle:10,key:1});
+bus.send({...tx,id:0x234,cycle:10,key:2});
+await new Promise(resolve=>setTimeout(resolve,35));
+bus.cancel(2);
+assert(writes.some(frame=>frame.getUint32(4,true)===0x80000234));
+const atCancel = writes.length;
 await new Promise(resolve=>setTimeout(resolve,60));
 bus.stop();
 const sent = writes.length;
-assert(sent>2);
+assert(sent>atCancel);
+assert(writes.slice(atCancel).every(frame=>frame.getUint32(4,true)===0x80012345));
 await new Promise(resolve=>setTimeout(resolve,40));
 assert.equal(writes.length,sent);
 assert.throws(()=>bus.send(tx),/disabled/);
@@ -128,5 +140,31 @@ assert.equal(device.opened,false);
 assert.deepEqual(commands.at(-1),[2,0]);
 assert.throws(()=>app.usb_frame(0x123,0,new Uint8Array(),false,1));
 app.open('usb0.log',encode(app.capture()));
-assert.equal(app.status(),'Receive · usb0 · '+(sent+1)+' frames · 2 IDs');
+assert.equal(app.status(),'Receive · usb0 · '+(sent+1)+' frames · 3 IDs');
 console.log('Verified WebUSB timing, capture, DBC, TX interlocks, echoed frames, stop and export.');
+
+// Exercise the same egui controls as a pointer user, including the TX lock.
+const gui = new Workspace();
+gui.usb_connected('SH-C31A');
+draw([],gui);
+click(gui,445,55);  // Transmit
+click(gui,45,138);  // Add new
+click(gui,98,213);  // Send is disabled
+assert.equal(gui.take_action(),'');
+click(gui,110,95);  // Enable TX
+assert.equal(gui.take_action(),'arm');
+click(gui,98,213);
+assert.deepEqual(JSON.parse(gui.take_action()),{key:0,id:0,extended:false,data:[],cycle:0});
+click(gui,1220,55); // Stop All TX
+assert.equal(gui.take_action(),'stop');
+assert.deepEqual(JSON.parse(gui.project()).templates,[]);
+gui.usb_closed();
+gui.demo();
+const split = {tabs:['Receive'],active:'Receive'};
+gui.open('split.cydervis',encode(JSON.stringify({...demo,split,panel:260})));
+draw([],gui);
+assert.deepEqual(JSON.parse(gui.project()).split,split);
+gui.edit_dbc('imu.dbc',bytes('examples/imu.dbc'));
+assert.match(gui.dbc_source(),/VERSION "0.1"/);
+gui.free();
+console.log('Verified TX controls, split tabs and DBC editor import and export.');

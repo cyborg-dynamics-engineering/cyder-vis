@@ -19,16 +19,7 @@ pub(crate) trait Transport {
     async fn write_bus(&mut self, frame: &Frame) -> io::Result<()>;
 }
 
-pub enum Command {
-    Send(CanFrame),
-    SendFd(Frame),
-    Schedule {
-        key: u64,
-        frame: CanFrame,
-        period: Duration,
-    },
-    Cancel(u64),
-}
+pub use crate::command::Command;
 
 pub enum Event {
     Received(io::Result<Frame>),

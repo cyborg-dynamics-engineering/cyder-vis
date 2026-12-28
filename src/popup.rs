@@ -4,7 +4,9 @@ use egui::{
     Context, Key, Modifiers, Ui, ViewportBuilder, ViewportClass, ViewportCommand, ViewportId,
     mutex::Mutex,
 };
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::OnceLock;
 
 #[cfg(any(target_os = "linux", test))]
 pub mod clipboard;
@@ -13,6 +15,14 @@ pub mod testing;
 
 pub(crate) const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
+#[cfg(target_arch = "wasm32")]
+pub fn viewport(size: [f32; 2], minimum: [f32; 2]) -> ViewportBuilder {
+    ViewportBuilder::default()
+        .with_inner_size(size)
+        .with_min_inner_size(minimum)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn viewport(size: [f32; 2], minimum: [f32; 2]) -> ViewportBuilder {
     static ICON: OnceLock<Arc<egui::IconData>> = OnceLock::new();
     let icon = ICON.get_or_init(|| {
