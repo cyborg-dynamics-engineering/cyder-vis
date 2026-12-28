@@ -1,0 +1,8 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-CyderVis-Hosting: static
+  Strict-Transport-Security: max-age=31536000
+  Content-Security-Policy: frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  Permissions-Policy: usb=(self)
+  Cache-Control: public, max-age=0, must-revalidate
