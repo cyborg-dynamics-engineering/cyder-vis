@@ -6,11 +6,20 @@ mod can_parser;
 mod candump_line;
 #[path = "hosted/classic.rs"]
 mod classic;
+mod command;
 mod databases;
+mod dbc_filter;
+mod dbc_tool;
+mod dbc_transmit;
+#[path = "app/decoding.rs"]
+mod decoding;
 #[path = "hosted/engine.rs"]
 mod engine;
 mod fd;
+#[path = "app/filters.rs"]
+mod filters;
 mod frame;
+mod frame_text;
 mod frequency;
 mod health;
 mod history;
@@ -21,26 +30,44 @@ mod live;
 mod motion;
 #[path = "web/paint.rs"]
 mod paint;
+#[path = "hosted/panels.rs"]
+mod panels;
+mod popup;
+mod probe;
 mod provenance;
 #[path = "decoded.rs"]
 mod recording;
 mod sample;
+#[path = "app/start.rs"]
+mod start;
 mod style;
 mod tabs;
 mod timestamps;
 mod timing;
+#[path = "app/titlebar.rs"]
+mod titlebar;
+#[path = "app/trace.rs"]
+mod trace;
 mod trace_filter;
+mod transmit;
 #[path = "hosted/usb.rs"]
 mod usb;
+#[path = "app/workspace.rs"]
+mod workspace;
 
 use can_parser::CanParser;
+use egui::{Button, Frame, Stroke, TextEdit, vec2};
 use egui::{Color32, Context, RichText, ScrollArea, Ui};
-use engine::{Engine, Id};
+use engine::Engine;
+use frame_text::format_can_frame;
+use panels::{Project, Trace};
+use std::path::PathBuf;
+type App = Workspace;
 use frame::CanFrame;
 use live::{Layout, Live};
 use std::collections::BTreeMap;
 use style::{ACCENT, BAR};
-use tabs::{TABS, Tab};
+use tabs::Tab;
 use wasm_bindgen::prelude::*;
 
 const EXAMPLE: &str = include_str!("../examples/imu-dashboard.cydervis");
@@ -59,8 +86,16 @@ pub struct Workspace {
     database: String,
     simulated: bool,
     action: String,
-    highlight: Option<u64>,
-    search: String,
+    icon: egui::TextureHandle,
+    dragging_tab: Option<Tab>,
+    project: Project,
+    tx: transmit::Transmit,
+    trace: Trace,
+    editor: dbc_tool::Editor,
+    probe: probe::Probe,
+    about: bool,
+    filter_open: bool,
+    library_open: bool,
 }
 
 fn parser(bytes: &[u8]) -> Result<CanParser, String> {
@@ -109,34 +144,82 @@ impl Workspace {
         let ctx = Context::default();
         ctx.set_embed_viewports(true);
         style::theme(&ctx);
-        let mut workspace = Self {
+        let workspace = Self {
+            icon: ctx.load_texture(
+                "CyderVis",
+                egui::ColorImage::new([1, 1], vec![ACCENT]),
+                Default::default(),
+            ),
             ctx,
             painter: Default::default(),
-            engine: Default::default(),
+            engine: Engine::new(),
             live: Default::default(),
-            tab: Tab::Dashboard,
+            tab: Tab::Interface,
             usb: Default::default(),
             channels: Default::default(),
             filename: String::new(),
             database: String::new(),
             simulated: false,
             action: String::new(),
-            highlight: None,
-            search: String::new(),
+            dragging_tab: None,
+            project: Default::default(),
+            tx: Default::default(),
+            trace: Trace {
+                table: trace::Table::new(),
+                ..Default::default()
+            },
+            editor: Default::default(),
+            probe: Default::default(),
+            about: false,
+            filter_open: false,
+            library_open: false,
         };
-        workspace.example()?;
+
         Ok(workspace)
     }
 
+    pub fn set_icon(&mut self, bytes: &[u8]) {
+        if bytes.len() == 128 * 128 * 4 {
+            self.icon.set(
+                egui::ColorImage::from_rgba_unmultiplied([128, 128], bytes),
+                Default::default(),
+            );
+        }
+    }
+    pub fn edit_dbc(&mut self, name: String, data: &[u8]) -> Result<(), String> {
+        if data.len() > 16 * 1024 * 1024 {
+            return Err("DBC exceeds 16 MiB.".into());
+        }
+        self.editor.import(&name, data)
+    }
+    pub fn dbc_source(&self) -> String {
+        self.editor.download()
+    }
+    pub fn demo(&mut self) -> Result<(), String> {
+        if self.engine.online {
+            return Err("Disconnect USB before opening the example.".into());
+        }
+        self.example()
+    }
     pub fn draw(&mut self, json: &str, time: f64) -> Result<Vec<u8>, String> {
         let input: input::Frame = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let fresh = input.fresh;
+        if self.simulated {
+            self.engine.timing = Default::default();
+        }
         self.engine.plot(&mut self.live);
+        self.tx.tick(&mut self.engine);
         let ctx = self.ctx.clone();
         let output = ctx.run(input.into_raw(time), |ctx| self.ui(ctx));
         Ok(self.painter.encode(&ctx, output, fresh))
     }
     pub fn take_action(&mut self) -> String {
+        if let Some(command) = self.engine.commands.get_mut().pop_front() {
+            return command;
+        }
+        if let Some(command) = self.editor.take_action() {
+            return command.into();
+        }
         std::mem::take(&mut self.action)
     }
     pub fn error(&mut self, message: String) {
@@ -150,7 +233,10 @@ impl Workspace {
         if lower.ends_with(".dbc") {
             let dbc = parser(data)?;
             if self.engine.parser.digest != dbc.digest {
+                self.tx.stop_all(&mut self.engine);
+                self.engine.dbc_generation += 1;
                 self.engine.parser = dbc;
+                self.project.watches.clear();
                 self.live = Live::default();
                 self.engine.plotted.clear();
                 if self.simulated {
@@ -169,7 +255,7 @@ impl Workspace {
                 }
             }
             self.database = name;
-            self.tab = Tab::Dbc;
+            self.activate(Tab::Dbc);
         } else if lower.ends_with(".cydervis") {
             let mut project: serde_json::Value =
                 serde_json::from_slice(data).map_err(|e| e.to_string())?;
@@ -187,7 +273,29 @@ impl Workspace {
                 serde_json::from_value(project["layout"].take()).map_err(|e| e.to_string())?;
             self.live = Live::restore(&mut self.engine, layout, false)?;
             self.engine.refresh = true;
-            self.tab = Tab::Dashboard;
+            self.project.name = name;
+            let tab: Tab = serde_json::from_value(project["tab"].clone()).unwrap_or(Tab::Dashboard);
+            self.project.split = project
+                .get("split")
+                .and_then(|v| serde_json::from_value(v.clone()).ok());
+            if workspace::validate(tab, self.project.split.as_ref()).is_err() {
+                self.project.split = None;
+            }
+            self.project.panel = project["panel"].as_f64().unwrap_or(0.).clamp(0., 8192.) as f32;
+            self.tab = tab;
+            if self.engine.parser.dbc().is_some() {
+                self.project.watches =
+                    serde_json::from_value(project["watches"].take()).unwrap_or_default();
+                self.project
+                    .watches
+                    .retain(|name, _| !name.trim().is_empty() && name.len() <= 128);
+                if self.project.watches.len() > 256 {
+                    self.project.watches.clear();
+                }
+                if let Ok(selection) = serde_json::from_value(project["selection"].take()) {
+                    self.engine.select_messages(selection)?;
+                }
+            }
         } else {
             if self.engine.online {
                 return Err("Disconnect USB before opening a recorded log.".into());
@@ -196,6 +304,8 @@ impl Workspace {
             let bus = channels.keys().next().unwrap().clone();
             if self.simulated {
                 self.engine = Engine::default();
+                self.tx = Default::default();
+                self.project = Default::default();
                 self.live = Live::default();
                 self.database.clear();
             }
@@ -203,7 +313,7 @@ impl Workspace {
             self.channels = channels;
             self.filename = name;
             self.select_bus(bus);
-            self.tab = Tab::Receive;
+            self.activate(Tab::Receive);
         }
         self.engine.message.clear();
         Ok(())
@@ -213,6 +323,11 @@ impl Workspace {
     // project's paths, interface configuration or transmit templates.
     pub fn project(&self) -> String {
         let mut project: serde_json::Value = serde_json::from_str(EXAMPLE).unwrap();
+        project["tab"] = serde_json::json!(self.tab);
+        project["watches"] = serde_json::json!(&self.project.watches);
+        project["selection"] = serde_json::json!(self.engine.selection());
+        project["split"] = serde_json::json!(&self.project.split);
+        project["panel"] = serde_json::json!(self.project.panel.round().max(170.) as u32);
         project["layout"] = serde_json::json!(self.live.layout());
         project["dbc"] = self
             .engine
@@ -242,7 +357,11 @@ impl Workspace {
         motion::frames(|f, _| frames.push(f))?;
         self.channels = BTreeMap::from([("example".into(), frames)]);
         self.simulated = true;
+        self.project = Default::default();
+        self.tx = Default::default();
+        self.trace = Default::default();
         self.engine = Engine::default();
+        self.engine.dbc_generation = 1;
         self.engine.parser = parser(include_bytes!("../examples/imu.dbc"))?;
         self.database = "imu.dbc".into();
         self.filename = "Motion dashboard".into();
@@ -252,239 +371,24 @@ impl Workspace {
     fn select_bus(&mut self, bus: String) {
         self.engine
             .load(&bus, self.channels.get(&bus).map_or(&[], Vec::as_slice));
-        self.highlight = None;
-        self.search.clear();
-    }
-    fn toolbar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("CyderVis").size(18.).strong().color(ACCENT));
-            ui.separator();
-            if ui
-                .button("Open files…")
-                .on_hover_text("Open candump, DBC or a project layout")
-                .clicked()
-            {
-                self.action = "open".into();
-            }
-            let save = ui.button("Save dashboard");
-            if save
-                .on_hover_text("Download a new project with this dashboard layout")
-                .clicked()
-            {
-                self.action = "save".into();
-            }
-            if ui.button("Live CAN").clicked() {
-                self.tab = Tab::Interface;
-            }
-            ui.separator();
-            self.usb_status(ui);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let release = "https://github.com/cyborg-dynamics-engineering/cyder-vis/releases";
-                ui.hyperlink_to(concat!("v", env!("CARGO_PKG_VERSION")), release);
-                let manual = "https://cyborg-dynamics-engineering.github.io/cyder-vis/cli.html";
-                ui.hyperlink_to("Manual", manual);
-            });
-        });
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 3.;
-            let width = if ui.available_width() > 800. { 94. } else { 0. };
-            for tab in TABS {
-                let active = self.tab == tab;
-                let label = RichText::new(tab.name()).strong();
-                let label = if active { label.color(ACCENT) } else { label };
-                let fill = if active {
-                    ui.visuals().panel_fill
-                } else {
-                    Color32::from_rgb(39, 50, 64)
-                };
-                let button = egui::Button::new(label)
-                    .fill(fill)
-                    .min_size(egui::vec2(width, 32.));
-                if ui.add(button).clicked() {
-                    self.tab = tab;
-                }
-            }
-        });
-        if !self.engine.message.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Dismiss").clicked() {
-                    self.engine.message.clear();
-                }
-                ui.colored_label(ui.visuals().warn_fg_color, &self.engine.message);
-            });
-        }
+        self.trace.table = trace::Table::new();
+        self.trace.applied.clear();
+        self.trace.filter.clear();
     }
     fn ui(&mut self, ctx: &Context) {
-        let bar = egui::Frame::new().fill(BAR).inner_margin(8);
-        egui::TopBottomPanel::top("workspace")
-            .frame(bar)
-            .show(ctx, |ui| self.toolbar(ui));
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if self.channels.len() > 1 {
-                    let mut bus = self.engine.bus.clone();
-                    egui::ComboBox::from_id_salt("bus")
-                        .selected_text(&bus)
-                        .show_ui(ui, |ui| {
-                            for name in self.channels.keys() {
-                                ui.selectable_value(&mut bus, name.clone(), name);
-                            }
-                        });
-                    if bus != self.engine.bus {
-                        self.select_bus(bus);
-                    }
-                }
-                ui.weak(self.status());
-                ui.separator();
-                ui.add(
-                    egui::Label::new(format!("{}   {}", self.filename, self.database)).truncate(),
-                );
-            });
-        });
-        egui::CentralPanel::default().show(ctx, |ui| match self.tab {
-            Tab::Dashboard => self.live.dashboard(ui, &mut self.engine),
-            Tab::Receive => self.live.table(ui, &mut self.engine),
-            Tab::Timing => self.live.timing(ui, &mut self.engine),
-            Tab::Interface | Tab::Transmit => self.interfaces(ui),
-            Tab::Dbc => self.dbc(ui),
-            Tab::Trace => self.trace(ui),
-        });
-        if let Some(number) = self.live.locate.take() {
-            self.tab = Tab::Trace;
-            self.highlight = Some(number);
-            self.search.clear();
-            ctx.request_repaint();
+        self.panels(ctx);
+        self.tx.windows(ctx);
+        self.trace.filter_window(ctx, &mut self.engine);
+        if let Some(input) = self.trace.table.probe.take() {
+            self.probe.open(ctx, input);
         }
-    }
-}
-
-impl Workspace {
-    fn instructions(&mut self, ui: &mut Ui) {
-        ui.label("Your adapter and its drivers stay on this computer. Start the local web app to open a private browser tab with the full desktop controls.");
-        ui.add_space(10.);
-        ui.hyperlink_to("1. Get CyderVis for Windows, macOS or Linux", DOWNLOADS);
-        ui.label("2. Run the command for your installation in a terminal. Leave it running.");
-        for (os, cmd) in [
-            ("Linux", "cydervis web --open"),
-            (
-                "PowerShell",
-                r#"& "$env:LOCALAPPDATA\Programs\CyderVis\cydervis.exe" web --open"#,
-            ),
-            (
-                "macOS",
-                "/Applications/CyderVis.app/Contents/MacOS/cydervis web --open",
-            ),
-        ] {
-            ui.horizontal(|ui| {
-                if ui.button("Copy").on_hover_text(os).clicked() {
-                    ui.ctx().copy_text(cmd.to_owned());
-                }
-                ui.strong(os);
-                ui.monospace(cmd);
-            });
-        }
-        ui.label("3. In the private tab, choose Interface → Connect. To send, check the bus name in Transmit and choose Enable TX.");
-        ui.colored_label(
-            ui.visuals().warn_fg_color,
-            "Cyclic sends continue in hidden tabs. Use Stop All TX to disarm.",
+        self.probe.show(
+            ctx,
+            &self.engine.history,
+            self.engine.generation,
+            &self.editor,
         );
-    }
-    fn dbc(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            if ui.button("Open DBC…").clicked() {
-                self.action = "dbc".into();
-            }
-            ui.strong(&self.database);
-        });
-        ui.weak("Select a signal name in Receive to chart its recorded values.");
-        if let Some(dbc) = self.engine.parser.dbc() {
-            ScrollArea::vertical().show(ui, |ui| {
-                for m in &dbc.messages {
-                    ui.collapsing(
-                        format!(
-                            "{}    {}    ·    {} bytes",
-                            databases::label(m.id.raw()),
-                            m.name,
-                            m.size
-                        ),
-                        |ui| {
-                            for s in &m.signals {
-                                ui.horizontal(|ui| {
-                                    ui.colored_label(ACCENT, &s.name);
-                                    ui.monospace(format!(
-                                        "start {}    {} bits    × {} + {}    {}",
-                                        s.start_bit, s.size, s.factor, s.offset, s.unit
-                                    ));
-                                });
-                            }
-                        },
-                    );
-                }
-            });
-        }
-    }
-    fn trace(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.label("CAN ID (hex)");
-            ui.add(egui::TextEdit::singleline(&mut self.search).desired_width(110.));
-            if ui.button("Clear filter").clicked() {
-                self.search.clear();
-            }
-            ui.weak("Click a frame to locate it on the dashboard.");
-        });
-        let query = self.search.trim().trim_start_matches("0x");
-        let id = u32::from_str_radix(query, 16).ok();
-        let rows = self
-            .engine
-            .preview
-            .iter()
-            .filter(|e| query.is_empty() || id == Some(e.id()))
-            .collect::<Vec<_>>();
-        ui.monospace(" Frame     Time (s)       CAN ID       Dir   Data (hex)");
-        let mut scroll = ScrollArea::vertical();
-        let height = ui.spacing().interact_size.y;
-        let goto = self.highlight.take();
-        if let Some(n) = goto
-            && let Some(index) = rows.iter().position(|e| e.number == n)
-        {
-            scroll = scroll
-                .vertical_scroll_offset(index as f32 * (height + ui.spacing().item_spacing.y));
-        }
-        scroll.show_rows(ui, height, rows.len(), |ui, range| {
-            for i in range {
-                let e = rows[i];
-                let bytes = e
-                    .data()
-                    .iter()
-                    .map(|b| format!("{b:02X}"))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let kind = if e.is_rtr() {
-                    "RTR"
-                } else if e.is_error() {
-                    "ERR"
-                } else if e.fd_flags.is_some() {
-                    "FD"
-                } else {
-                    ""
-                };
-                let line = format!(
-                    "{:6}    {:11.6}    {:10}   {:4}  {} {}",
-                    e.number,
-                    e.timestamp().unwrap_or_default() as f64 / 1e6,
-                    Id::of(e).text(true),
-                    e.meta.event.direction(),
-                    bytes,
-                    kind
-                );
-                if ui
-                    .selectable_label(goto == Some(e.number), RichText::new(line).monospace())
-                    .clicked()
-                {
-                    self.live.focus(e);
-                    self.tab = Tab::Dashboard;
-                }
-            }
-        });
+        self.editor.show(ctx, false);
+        self.dialogs(ctx);
     }
 }

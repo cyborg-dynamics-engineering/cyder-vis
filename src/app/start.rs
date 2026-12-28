@@ -3,6 +3,7 @@ use super::*;
 use egui::{Align, Layout, Sense, Shape, pos2};
 
 impl App {
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn two_bus_button(&mut self, ui: &mut Ui) {
         if ui
             .add_enabled(
@@ -28,28 +29,33 @@ impl App {
 
     fn start_contents(&mut self, ui: &mut Ui) {
         ui.heading(RichText::new("CAN interfaces").size(22.));
-        ui.label(if cfg!(target_os = "linux") {
-            "No active interfaces. Start a SocketCAN adapter or create a virtual CAN bus."
-        } else {
-            "No active interfaces. Start a CAN adapter or connect to a running canserver."
-        });
-        ui.add_space(3.);
-        ui.horizontal(|ui| {
-            if ui
-                .add(
-                    Button::new(
-                        RichText::new("Add interface…")
-                            .strong()
-                            .color(Color32::from_rgb(14, 36, 38)),
+        #[cfg(target_arch = "wasm32")]
+        self.usb_setup(ui);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            ui.label(if cfg!(target_os = "linux") {
+                "No active interfaces. Start a SocketCAN adapter or create a virtual CAN bus."
+            } else {
+                "No active interfaces. Start a CAN adapter or connect to a running canserver."
+            });
+            ui.add_space(3.);
+            ui.horizontal(|ui| {
+                if ui
+                    .add(
+                        Button::new(
+                            RichText::new("Add interface…")
+                                .strong()
+                                .color(Color32::from_rgb(14, 36, 38)),
+                        )
+                        .fill(ACCENT),
                     )
-                    .fill(ACCENT),
-                )
-                .clicked()
-            {
-                self.interfaces.add(ui.ctx());
-            }
-            self.two_bus_button(ui);
-        });
+                    .clicked()
+                {
+                    self.interfaces.add(ui.ctx());
+                }
+                self.two_bus_button(ui);
+            });
+        }
         ui.add_space(16.);
         Frame::new()
             .fill(BAR)
@@ -74,23 +80,28 @@ impl App {
             });
         ui.add_space(5.);
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Load workspace…").clicked() {
-                self.choose_workspace();
-            }
-            if ui.button("Open project…").clicked() {
-                self.choose_project();
-            }
-            if ui
-                .button("MF4 viewer")
-                .on_hover_text("Open MF4 or candump logs")
-                .clicked()
+            #[cfg(target_arch = "wasm32")]
+            self.start_files(ui);
+            #[cfg(not(target_arch = "wasm32"))]
             {
-                self.viewer.open(ui.ctx());
+                if ui.button("Load workspace…").clicked() {
+                    self.choose_workspace();
+                }
+                if ui.button("Open project…").clicked() {
+                    self.choose_project();
+                }
+                if ui
+                    .button("MF4 viewer")
+                    .on_hover_text("Open MF4 or candump logs")
+                    .clicked()
+                {
+                    self.viewer.open(ui.ctx());
+                }
+                if ui.button("Open DBC tool…").clicked() {
+                    self.editor.open(ui.ctx());
+                }
+                ui.hyperlink_to("User manual", about::MANUAL);
             }
-            if ui.button("Open DBC tool…").clicked() {
-                self.editor.open(ui.ctx());
-            }
-            ui.hyperlink_to("User manual", about::MANUAL);
         });
     }
 }

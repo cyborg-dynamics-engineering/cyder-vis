@@ -5,6 +5,7 @@ pub use canserver::run as run_canserver;
 mod can_io;
 mod can_parser;
 mod candump_line;
+mod command;
 mod databases;
 mod dbc_filter;
 mod dbc_tool;
@@ -63,34 +64,5 @@ fn can_frame_bits(frame: &CanFrame) -> usize {
     base + data_bits + est_stuff
 }
 
-/// Converts a CanFrame into a String representation
-fn format_can_frame(frame: &frame::CanFrame, origin: timestamps::Origin) -> String {
-    let mut frame_string = String::new();
-
-    let us = frame.timestamp().unwrap_or_default();
-    frame_string.push_str(&timestamps::format_seconds(origin.timestamp_us(us)));
-    frame_string.push_str("  ");
-
-    if frame.is_error() {
-        frame_string.push_str(&format!("ERR {:08X}   ", frame.id()));
-    } else if frame.is_extended() {
-        frame_string.push_str(&format!("{:08X}   ", frame.id()));
-    } else {
-        frame_string.push_str(&format!("{:03X}   ", frame.id()));
-    }
-
-    frame_string.push_str(&format!("[{:?}]  ", frame.dlc()));
-    if let Some(label) = frame.fd_label() {
-        frame_string.push_str(&label);
-        frame_string.push(' ');
-    }
-    if frame.is_rtr() {
-        frame_string.push_str("RTR");
-    }
-
-    for byte in frame.data() {
-        frame_string.push_str(&format!("{:02X} ", byte));
-    }
-
-    frame_string
-}
+mod frame_text;
+use frame_text::format_can_frame;

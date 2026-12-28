@@ -1,13 +1,13 @@
 //! Transmission rows hold the draft values. Only a validated immutable frame
 //! and its period cross the boundary to the CAN scheduler.
+use crate::frame::Classic as CanFrame;
 use crate::{
-    can_io::Command,
     can_parser::CanParser,
+    command::Command,
     dbc_transmit::{self, MessageDefinition},
     engine::Engine,
     popup::Popup,
 };
-use crosscan::can::CanFrame;
 use egui::{Button, Context, Id, Key, TextEdit, Ui, mutex::Mutex};
 use std::{sync::Arc, time::Duration};
 
@@ -416,10 +416,15 @@ impl Transmit {
                 {
                     engine.error(error);
                 }
-                ui.weak("Cyclic sends continue in hidden tabs. Stop All TX, close or reload the page to disarm.");
+                ui.weak(if cfg!(target_arch="wasm32") {
+                    "Hidden tabs can slow cyclic TX. Stop All TX, close or reload to disarm."
+                } else {
+                    "Cyclic sends continue in hidden tabs. Stop All TX, close or reload the page to disarm."
+                });
             });
             ui.separator();
         }
+        #[cfg(not(target_arch = "wasm32"))]
         self.fd.ui(ui, engine);
         ui.horizontal_wrapped(|ui| {
             if ui.button("+ Add new").clicked() {
@@ -598,18 +603,21 @@ fn send_toggled(response: &egui::Response) -> bool {
     response.changed()
         && (response.clicked_by(egui::PointerButton::Primary)
             || response.ctx.input(|input| {
-                input.has_accesskit_action_request(response.id, egui::accesskit::Action::Click)
-                    || input.events.iter().any(|event| {
-                        matches!(
-                            event,
-                            egui::Event::Key {
-                                key: Key::Space | Key::Enter,
-                                pressed: true,
-                                repeat: false,
-                                ..
-                            }
-                        )
-                    })
+                #[cfg(not(target_arch = "wasm32"))]
+                if input.has_accesskit_action_request(response.id, egui::accesskit::Action::Click) {
+                    return true;
+                }
+                input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        egui::Event::Key {
+                            key: Key::Space | Key::Enter,
+                            pressed: true,
+                            repeat: false,
+                            ..
+                        }
+                    )
+                })
             }))
 }
 

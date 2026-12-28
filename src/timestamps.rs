@@ -36,7 +36,7 @@ impl TryFrom<i32> for Epoch {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Timeline {
     pub epoch: Epoch,
     app_epoch_ns: u64,

@@ -667,46 +667,12 @@ impl App {
                 }
             }
         }
-        if self.engine.parser.dbc().is_some() {
-            ui.collapsing("Message watchlists", |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(
-                        TextEdit::singleline(&mut self.project.watch_name)
-                            .hint_text("Watchlist name"),
-                    );
-                    let name = self.project.watch_name.trim();
-                    if ui
-                        .add_enabled(
-                            !name.is_empty()
-                                && name.len() <= 128
-                                && self.project.watches.len() < 256,
-                            Button::new("Save current selection"),
-                        )
-                        .clicked()
-                    {
-                        self.project
-                            .watches
-                            .insert(name.to_string(), self.engine.selection());
-                    }
-                });
-                let mut remove = None;
-                for (name, selection) in &self.project.watches {
-                    ui.horizontal(|ui| {
-                        if ui.button(name).clicked()
-                            && let Err(e) = self.engine.select_messages(selection.clone())
-                        {
-                            self.engine.error(e);
-                        }
-                        if ui.button("Remove").clicked() {
-                            remove = Some(name.clone());
-                        }
-                    });
-                }
-                if let Some(name) = remove {
-                    self.project.watches.remove(&name);
-                }
-            });
-        }
+        super::decoding::watchlists(
+            ui,
+            &mut self.engine,
+            &mut self.project.watches,
+            &mut self.project.watch_name,
+        );
     }
 }
 

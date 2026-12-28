@@ -2,10 +2,10 @@
 
 ## v0.3.0
 
-- Open the web app from the CyderVis website to explore an interactive motion dashboard, inspect local candump logs and decode frames with a DBC. Save a new dashboard project to use on the desktop.
+- Open the web app from the CyderVis website. Use the same seven tabs, split views, dashboard controls, filters, transmit rows and DBC editor as on desktop. Inspect local candump logs and download a project for desktop use.
 - Connect an SH-C31A directly in Chrome or Edge over WebUSB. Receive and transmit Classical CAN, decode signals and save a candump log without installing CyderVis. USB permissions and a free device interface are required.
 - Run `cydervis web --open` to use the full desktop workspace in a private browser tab. Monitor and record live CAN with the drivers on your computer.
-- Enable TX on the selected bus to send once or at a fixed interval. Cyclic transmission continues when you switch tabs or minimise the window. Stop All TX, closing or reloading the page, or disconnecting disarms transmission.
+- Enable TX on the selected bus to send once or at a fixed interval. Cyclic transmission stays enabled when you switch tabs or minimise the window. Browser timers can slow direct USB sends in the background. Stop All TX, closing or reloading the page, or disconnecting disarms transmission.
 - On Linux, simultaneous SocketCAN queries now use separate netlink ports.
 
 ## v0.2.1

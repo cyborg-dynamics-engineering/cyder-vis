@@ -9,12 +9,6 @@ pub(super) struct Usb {
     available: bool,
     connecting: bool,
     bitrate: usize,
-    armed: bool,
-    cyclic: bool,
-    extended: bool,
-    id: String,
-    data: String,
-    cycle: u32,
     rx: usize,
     tx: usize,
 }
@@ -28,7 +22,9 @@ impl Workspace {
     }
     pub fn usb_connected(&mut self, device: String) {
         if self.simulated {
+            self.tx = Default::default();
             self.engine = Engine::default();
+            self.project = Default::default();
             self.live = Live::default();
             self.database.clear();
         }
@@ -37,18 +33,21 @@ impl Workspace {
         self.filename = device;
         self.select_bus("usb0".into());
         self.engine.online = true;
+        self.engine.device = self.filename.clone();
+        self.engine.armed = false;
         self.engine.message.clear();
         self.usb = Usb {
             available: true,
             bitrate: self.usb.bitrate,
             ..Default::default()
         };
-        self.tab = Tab::Receive;
+        self.activate(Tab::Receive);
     }
     pub fn usb_closed(&mut self) {
         self.usb.connecting = false;
-        self.usb.armed = false;
-        self.usb.cyclic = false;
+        self.engine.commands.get_mut().clear();
+        self.engine.armed = false;
+        self.engine.generation += 1;
         self.engine.online = false;
     }
     pub fn usb_frame(
@@ -120,179 +119,127 @@ impl Workspace {
 }
 
 impl Workspace {
-    pub(super) fn usb_status(&mut self, ui: &mut Ui) {
+    pub(super) fn connection_status(&mut self, ui: &mut Ui) {
+        let (dot, _) = ui.allocate_exact_size(vec2(9., 9.), egui::Sense::hover());
         if self.engine.online {
-            if self.usb.armed {
-                ui.colored_label(
-                    ui.visuals().warn_fg_color,
-                    if self.usb.cyclic {
-                        "Cyclic TX"
-                    } else {
-                        "TX enabled"
-                    },
-                );
-                if ui.button("Stop All TX").clicked() {
-                    self.usb.armed = false;
-                    self.usb.cyclic = false;
-                    self.action = "stop".into();
-                }
-            } else {
-                ui.colored_label(ACCENT, "USB · RX only");
+            ui.painter().circle_filled(dot.center(), 4., ACCENT);
+            ui.add_sized(
+                [195., 23.],
+                egui::Label::new(RichText::new(&self.filename).strong()).truncate(),
+            )
+            .on_hover_text(&self.filename);
+            ui.weak(format!("{} kbit/s", RATES[self.usb.bitrate]));
+            if ui.available_width() > 235. {
+                ui.weak(format!("RX {}   TX {}", self.usb.rx, self.usb.tx));
             }
-            ui.weak(format!("RX {}   TX {}", self.usb.rx, self.usb.tx));
-        } else if self.usb.connecting {
-            ui.weak("Connecting…");
-        } else if self.simulated {
-            ui.weak("Simulated · Offline");
-        } else if self.engine.bus == "usb0" && self.channels.is_empty() {
-            ui.weak("USB · Disconnected");
-        } else {
-            ui.weak("Local file · Offline");
+            if ui.button("Disconnect").clicked() {
+                self.action = "disconnect".into();
+            }
+            return;
         }
-    }
-
-    pub(super) fn interfaces(&mut self, ui: &mut Ui) {
-        ScrollArea::vertical().show(ui, |ui| {
-            ui.set_max_width(760.);
-            ui.add_space(12.);
-            let transmit = self.tab == Tab::Transmit;
-            ui.heading(if transmit { "Transmit on USB CAN" } else { "Live CAN" });
-            ui.add_space(6.);
-            if self.engine.online {
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(&self.filename);
-                    ui.label(format!("Channel 0  ·  {} kbit/s  ·  Classical CAN", RATES[self.usb.bitrate]));
-                    if ui.button("Disconnect").clicked() {
-                        self.action = "disconnect".into();
+        ui.painter().circle_stroke(
+            dot.center(),
+            3.5,
+            Stroke::new(1.3_f32, ui.visuals().weak_text_color()),
+        );
+        if self.simulated {
+            ui.colored_label(ACCENT, "Simulated · Offline");
+        } else if self.channels.len() > 1 {
+            let mut channel = self.engine.bus.clone();
+            egui::ComboBox::from_id_salt("channel")
+                .selected_text(&channel)
+                .show_ui(ui, |ui| {
+                    for name in self.channels.keys() {
+                        ui.selectable_value(&mut channel, name.clone(), name);
                     }
                 });
-                ui.add_space(10.);
-                if transmit {
-                    self.transmit(ui);
-                } else {
-                    ui.label("Use Receive for the latest values or Trace for individual frames. Open a DBC to decode live signals.");
-                    ui.horizontal(|ui| {
-                        if ui.button("Open DBC…").clicked() { self.action = "dbc".into(); }
-                        if ui.button("Receive").clicked() { self.tab = Tab::Receive; }
-                        if ui.button("Transmit").clicked() { self.tab = Tab::Transmit; }
-                    });
-                }
-            } else {
-                ui.label("Connect an SH-C31A or compatible gs_usb adapter directly from this tab. No desktop app is needed. Select the bus bitrate before connecting.");
-                ui.add_space(8.);
-                if self.usb.available {
-                    ui.add_enabled_ui(!self.usb.connecting, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label("Bitrate");
-                            egui::ComboBox::from_id_salt("bitrate")
-                                .selected_text(format!("{} kbit/s",RATES[self.usb.bitrate]))
-                                .show_ui(ui, |ui| {
-                                    for (index, rate) in RATES.iter().enumerate() {
-                                        ui.selectable_value(&mut self.usb.bitrate,index,format!("{rate} kbit/s"));
-                                    }
-                                });
-                            if ui.button("Connect USB…").clicked() {
-                                self.usb.connecting = true;
-                                self.action = format!("connect:{}",RATES[self.usb.bitrate]*1000);
-                            }
-                        });
-                    });
-                } else {
-                    ui.colored_label(ui.visuals().warn_fg_color, "WebUSB is unavailable here. Open this page in Chrome or Edge on a computer with USB access.");
-                }
-                ui.add_space(6.);
-                ui.weak("Classical CAN · Channel 0 · Starts with TX disabled. The controller can acknowledge frames. Only connect to an authorised bus.");
-                ui.label("If access fails, check USB permissions. Linux SocketCAN and other drivers can hold the interface. Windows needs WinUSB.");
-                ui.hyperlink_to("USB setup and troubleshooting", "https://cyborg-dynamics-engineering.github.io/cyder-vis/cli.html#connect-to-a-live-bus");
+            if self.engine.bus != channel {
+                self.select_bus(channel);
             }
-            if self.engine.bus == "usb0" && self.channels.is_empty() && !self.engine.preview.is_empty() {
-                ui.add_space(12.);
-                ui.horizontal(|ui| {
-                    if ui.button("Save CAN log").clicked() { self.action = "capture".into(); }
-                    ui.weak("Most recent 100,000 frames · Browser timestamps");
-                });
-            }
-            if !self.engine.online {
-                ui.add_space(16.);
-                ui.separator();
-                ui.collapsing("Other adapters and native drivers", |ui| self.instructions(ui));
-                ui.add_space(12.);
-                ui.heading("Inspect a recording");
-                ui.label("Drop a candump log and an optional DBC file here. Files stay in this tab.");
-                ui.horizontal(|ui| {
-                    if ui.button("Open files…").clicked() { self.action = "open".into(); }
-                    if ui.button("Reset to motion example").clicked() && let Err(e) = self.example() { self.engine.error(e); }
-                    ui.hyperlink_to("Source", "https://github.com/cyborg-dynamics-engineering/cyder-vis");
-                    ui.hyperlink_to("Licences","https://app.cydervis.com/licences.txt");
-                });
-            }
-        });
+        } else if !self.channels.is_empty() {
+            ui.add(egui::Label::new(&self.filename).truncate());
+        } else {
+            ui.weak("Disconnected");
+        }
     }
 
-    fn transmit(&mut self, ui: &mut Ui) {
-        let usb = &mut self.usb;
-        ui.label("Check the target and payload. A cycle of 0 sends once. Repeats continue in hidden tabs, but browser timers can slow down or pause.");
-        ui.add_space(12.);
-        ui.add_enabled_ui(!usb.cyclic, |ui| {
-            ui.horizontal(|ui| {
-                ui.label("CAN ID (hex)");
-                ui.add(
-                    egui::TextEdit::singleline(&mut usb.id)
-                        .desired_width(90.)
-                        .char_limit(8),
-                );
-                ui.checkbox(&mut usb.extended, "EXT");
-                ui.label("Data (hex)");
-                ui.add(
-                    egui::TextEdit::singleline(&mut usb.data)
-                        .desired_width(205.)
-                        .char_limit(32),
-                );
-                ui.label("Cycle (ms)");
-                ui.add(egui::DragValue::new(&mut usb.cycle).range(0..=9999));
+    pub(super) fn usb_setup(&mut self, ui: &mut Ui) {
+        if self.usb.available {
+            ui.label("Connect an SH-C31A or compatible gs_usb adapter directly in this tab.");
+        } else {
+            ui.label("Use Chrome or Edge with WebUSB for direct CAN access. You can open files in this browser.");
+        }
+        ui.add_space(3.);
+        ui.horizontal(|ui| {
+            let button=Button::new(RichText::new(if self.usb.connecting {"Connecting…"} else {"Connect USB…"}).strong().color(Color32::from_rgb(14,36,38))).fill(ACCENT);
+            if ui.add_enabled(self.usb.available && !self.usb.connecting,button)
+              .on_hover_text("Use channel 0 on an authorised Classical CAN bus. The adapter can acknowledge frames even with TX disarmed.").clicked(){
+                self.usb.connecting=true;
+                self.action=format!("connect:{}",RATES[self.usb.bitrate]*1000);
+            }
+            ui.add_enabled_ui(!self.usb.connecting,|ui|{
+                egui::ComboBox::from_id_salt("bitrate")
+                  .selected_text(format!("{} kbit/s",RATES[self.usb.bitrate]))
+                  .show_ui(ui,|ui|{
+                     for (index,rate) in RATES.iter().enumerate(){ui.selectable_value(&mut self.usb.bitrate,index,format!("{rate} kbit/s"));}
+                  });
+            });
+            ui.hyperlink_to("USB setup and other drivers","https://cyborg-dynamics-engineering.github.io/cyder-vis/cli.html#connect-to-a-live-bus");
+            if self.can_export() && ui.button("Save CAN log").clicked(){self.action="capture".into();}
+        });
+    }
+    pub(super) fn can_export(&self) -> bool {
+        self.engine.can_export()
+    }
+    pub(super) fn interfaces(&mut self, ui: &mut Ui) {
+        if !self.engine.online {
+            if self.project.split.is_none() {
+                self.start_page(ui);
+            } else {
+                ui.heading("CAN interfaces");
+                self.usb_setup(ui);
+            }
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.strong("CAN interfaces");
+            ui.weak("1 running");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_enabled(self.can_export(), Button::new("Save CAN log"))
+                    .clicked()
+                {
+                    self.action = "capture".into();
+                }
             });
         });
-        ui.add_space(10.);
-        if !usb.armed {
-            if ui
-                .button(format!("Enable TX on {}", self.filename))
-                .clicked()
-            {
-                self.action = "arm".into();
-                usb.armed = true;
-            }
-        } else if !usb.cyclic
-            && ui
-                .button(if usb.cycle == 0 {
-                    "Send once"
-                } else {
-                    "Start cyclic TX"
-                })
-                .clicked()
-        {
-            let id = u32::from_str_radix(usb.id.trim(), 16);
-            let text: String = usb.data.split_ascii_whitespace().collect();
-            if let Ok(id) = id
-                && usb.id.trim().bytes().all(|b| b.is_ascii_hexdigit())
-                && id <= if usb.extended { 0x1fff_ffff } else { 0x7ff }
-                && text.len() <= 16
-                && text.len().is_multiple_of(2)
-                && text.bytes().all(|b| b.is_ascii_hexdigit())
-            {
-                let data: Vec<_> = (0..text.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
-                    .collect();
-                self.action = serde_json::json!({"id":id,"extended":usb.extended,"data":data,"cycle":usb.cycle}).to_string();
-                usb.cyclic = usb.cycle > 0;
-                self.engine.message.clear();
-            } else {
-                self.engine
-                    .error("Enter a valid hexadecimal ID and up to eight complete data bytes.");
-            }
-        }
-        if usb.armed {
-            ui.colored_label(ui.visuals().warn_fg_color,"Use Stop All TX in the toolbar to disarm. A frame already submitted may still finish.");
-        }
+        ui.add_space(4.);
+        egui::Grid::new("can-interfaces")
+            .striped(true)
+            .min_row_height(30.)
+            .spacing([16., 4.])
+            .show(ui, |ui| {
+                for (name, width) in [
+                    ("Interface", (ui.available_width() - 502.).max(145.)),
+                    ("Bitrate", 155.),
+                    ("RX frames", 80.),
+                    ("TX frames", 80.),
+                    ("Action", 90.),
+                ] {
+                    ui.add_sized(
+                        [width, 25.],
+                        egui::Label::new(RichText::new(name).strong()).halign(egui::Align::Min),
+                    );
+                }
+                ui.end_row();
+                ui.strong(&self.filename);
+                ui.label(format!("Classic · {} kbit/s", RATES[self.usb.bitrate]));
+                ui.label(self.usb.rx.to_string());
+                ui.label(self.usb.tx.to_string());
+                if ui.button("Disconnect").clicked() {
+                    self.action = "disconnect".into();
+                }
+                ui.end_row();
+            });
     }
 }

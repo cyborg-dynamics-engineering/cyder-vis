@@ -3,6 +3,7 @@ use super::{Document, EMPTY, Message, Result, Signal, generate, parse, validate}
 use crate::popup::{Confirm, Popup};
 use egui::{Button, Context, ScrollArea, TextEdit, Ui, mutex::Mutex};
 use std::collections::HashSet;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -59,6 +60,22 @@ impl Editor {
         state.visible = true;
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub fn take_action(&self) -> Option<&'static str> {
+        self.state.lock().file_request.take()
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn download(&self) -> String {
+        let mut state = self.state.lock();
+        state.status = Ok("Download requested. Keep the downloaded copy before closing.".into());
+        state.source.clone()
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub fn import(&mut self, name: &str, bytes: &[u8]) -> Result<()> {
+        self.state
+            .lock()
+            .load_text(Path::new(name), crate::can_parser::decode_dbc(bytes))
+    }
     pub fn is_dirty(&self) -> bool {
         self.state.lock().is_dirty()
     }
@@ -100,6 +117,8 @@ impl Editor {
 }
 
 struct EditorState {
+    #[cfg(target_arch = "wasm32")]
+    file_request: Option<&'static str>,
     visible: bool,
     path: Option<PathBuf>,
     source: String,
@@ -121,6 +140,8 @@ impl Default for EditorState {
     fn default() -> Self {
         let document = parse(EMPTY).expect("the built-in DBC template must parse");
         Self {
+            #[cfg(target_arch = "wasm32")]
+            file_request: None,
             visible: false,
             path: None,
             source: EMPTY.into(),
@@ -222,6 +243,7 @@ impl EditorState {
         self.reveal = true;
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn load(&mut self, path: &Path) -> Result<()> {
         if path
             .metadata()
@@ -231,6 +253,9 @@ impl EditorState {
         }
         let text =
             crate::can_parser::read_dbc(path).map_err(|e| format!("Cannot open DBC: {e}"))?;
+        self.load_text(path, text)
+    }
+    fn load_text(&mut self, path: &Path, text: String) -> Result<()> {
         let doc = parse(&text)?;
         self.status = validate(&doc).map(|_| "DBC loaded".into());
         self.install(doc, Selection::Database);
@@ -241,6 +266,7 @@ impl EditorState {
         Ok(())
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn dialog(&self) -> rfd::FileDialog {
         let mut dialog = rfd::FileDialog::new().add_filter("CAN database", &["dbc"]);
         if let Some(dir) = self
@@ -255,6 +281,7 @@ impl EditorState {
         dialog
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn save_to(&mut self, path: &Path) -> Result<()> {
         if !path
             .extension()
@@ -326,11 +353,20 @@ impl EditorState {
                     ..Self::default()
                 };
             }
+            #[cfg(target_arch = "wasm32")]
+            Action::Open => self.file_request = Some("edit-dbc"),
+            #[cfg(target_arch = "wasm32")]
+            Action::Save | Action::SaveAs => {
+                self.sync()?;
+                self.file_request = Some("save-dbc");
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             Action::Open => {
                 if let Some(path) = self.dialog().pick_file() {
                     self.load(&path)?;
                 }
             }
+            #[cfg(not(target_arch = "wasm32"))]
             Action::Save | Action::SaveAs => {
                 if let Some(path) = self.path.clone().filter(|_| action == Action::Save) {
                     return self.save_to(&path);
