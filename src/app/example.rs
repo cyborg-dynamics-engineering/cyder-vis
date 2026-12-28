@@ -1,4 +1,4 @@
-//! The simulated stream and fixed snapshot never open a CAN bus.
+//! The built-in demonstration and fixed snapshot never open a CAN bus.
 use super::*;
 use crate::motion;
 use std::{fs, io::Write, path::Path};
@@ -51,7 +51,7 @@ fn install_example(root: &Path, running: bool) -> std::io::Result<PathBuf> {
 }
 
 impl App {
-    pub(super) fn stop_simulation(&mut self) {
+    pub(super) fn stop_demonstration(&mut self) {
         self.project.example = None;
         self.engine.reset_display();
         self.engine.generation += 1;

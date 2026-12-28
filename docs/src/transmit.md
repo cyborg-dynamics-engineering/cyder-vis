@@ -5,7 +5,7 @@
 
 ## Transmitting frames
 
-To practise without a connection, [prepare two drafts of the same message](guided-examples.md#prepare-a-message-offline) and compare the bytes with a simulated frame.
+To practise without a connection, [prepare two drafts of the same message](guided-examples.md#prepare-a-message-offline) and compare the bytes with a demonstration frame.
 
 1. Open the **Transmit** tab.
 2. Press **+ Add new** to create a new message.

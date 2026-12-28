@@ -1,6 +1,6 @@
 # Workspace and projects
 
-Start disconnected to open a project, inspect a capture, edit a DBC or [try the simulated dashboard](index.md#open-your-first-dashboard). You can also launch with `cydervis bench.cydervis`. Opening a project leaves its transmit rows disarmed.
+Start disconnected to open a project, inspect a capture, edit a DBC or [try the dashboard demonstration](index.md#open-your-first-dashboard). You can also launch with `cydervis bench.cydervis`. Opening a project leaves its transmit rows disarmed.
 
 ## Choose what to save
 

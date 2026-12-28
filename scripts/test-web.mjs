@@ -160,12 +160,12 @@ for (const paused of [false,true]) {
   if (paused) click(vehicle,681,136);
   click(vehicle,50,55);
   const state = paused ? 'paused' : 'running';
-  assert.equal(vehicle.status(),`Interface · Simulation ${state} · USB disabled`);
+  assert.equal(vehicle.status(),`Interface · Demonstration ${state} · USB disabled`);
   click(vehicle,350,384); // Disabled Connect USB
   assert.equal(vehicle.take_action(),'');
-  assert.throws(()=>vehicle.usb_connected('SH-C31A'),/Stop simulation/);
+  assert.throws(()=>vehicle.usb_connected('SH-C31A'),/Stop demonstration/);
   assert.throws(()=>vehicle.usb_frame(123,0,new Uint8Array(),false,0),/disconnected/);
-  click(vehicle,550,260); // Stop simulation
+  click(vehicle,550,260); // Stop demonstration
   assert.equal(vehicle.status(),'Interface ·  · 0 frames · 0 IDs');
   assert.equal(vehicle.take_action(),'');
   assert.deepEqual(JSON.parse(vehicle.project()).layout.dashboard.widgets,demo.layout.dashboard.widgets);
@@ -177,7 +177,7 @@ for (const paused of [false,true]) {
   assert.match(vehicle.status(),/^Dashboard · example/);
   vehicle.free();
 }
-console.log('Verified running and paused simulation interlocks, Stop simulation and USB picker cancellation.');
+console.log('Verified running and paused demonstration interlocks, Stop demonstration and USB picker cancellation.');
 
 // Exercise the same egui controls as a pointer user, including the TX lock.
 const gui = new Workspace();
@@ -202,10 +202,10 @@ draw([],gui);
 assert.deepEqual(JSON.parse(gui.project()).split,split);
 gui.edit_dbc('imu.dbc',bytes('examples/imu.dbc'));
 assert.match(gui.dbc_source(),/VERSION "0.1"/);
-assert.throws(()=>gui.usb_connected('SH-C31A'),/Stop simulation/);
+assert.throws(()=>gui.usb_connected('SH-C31A'),/Stop demonstration/);
 click(gui,50,55); // Interface in a split workspace
-assert.match(gui.status(),/Simulation running/);
-click(gui,270,140); // Stop simulation
+assert.match(gui.status(),/Demonstration running/);
+click(gui,270,140); // Stop demonstration
 assert.equal(gui.status(),'Interface ·  · 0 frames · 0 IDs');
 assert.deepEqual(JSON.parse(gui.project()).split,split);
 gui.usb_connected('SH-C31A');

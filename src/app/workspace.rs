@@ -343,8 +343,8 @@ impl App {
                     self.start_page(ui);
                     return;
                 }
-                self.simulation_notice(ui);
-                if self.simulation_active() {
+                self.demonstration_notice(ui);
+                if self.demonstration_active() {
                     ui.disable();
                 }
                 if self.other.is_none() {

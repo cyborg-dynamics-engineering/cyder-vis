@@ -2,7 +2,7 @@
 
 ## Inspecting the live trace
 
-To practise offline, choose **Interface → Open snapshot**. The last row is frame 1,803 on the simulated bus. Its two floating-point values are 10° pitch and 20° roll.
+To practise offline, choose **Interface → Open snapshot**. The last row is frame 1,803 on the demonstration bus. Its two floating-point values are 10° pitch and 20° roll.
 
 Select **Trace** to see the frame table. Use the filter bar at the top to limit events. Expand **Recording & filters** at the bottom for [recording and triggers](record.md). Select [Receive](receive.md) for the latest values grouped by ID.
 
@@ -14,7 +14,7 @@ The table gives each event a number, timestamp in seconds and signed delta in mi
 
 **Bookmark** saves a reference to the selected event. Keep up to 64 in the **Bookmarks** menu. An expired reference explains that the row left the history. **Pin frame** holds a separate copy of one frame, which **Copy pin** can still copy after eviction.
 
-[![The last simulated TiltAngles frame selected in Trace with its timestamp, changed bytes and two decoded values](images/trace.png)](images/trace.png)
+[![The last TiltAngles frame in the demonstration selected in Trace with its timestamp, changed bytes and two decoded values](images/trace.png)](images/trace.png)
 
 ## Trace filters
 
@@ -35,7 +35,7 @@ For an exact match, enter three hex digits for a standard ID (`000` to `7FF`) or
 
 Use `|` for alternatives. For example, `can0,@brs,300:700 | can1,500:700` applies the bitrate-switching requirement only to the first branch. Within a branch, comma-separated ID rules use OR. Add `j` to require all of them. The combined expression allows up to 128 non-empty alternatives and 64 KiB of text.
 
-**Save filter** stores a labelled expression. **Saved filters** combines checked entries with `|`. [Try it with the simulated frames](guided-examples.md#filter-two-views-independently). If you move to another machine, check how [projects and workspaces handle interface names](workspace.md#choose-what-to-save).
+**Save filter** stores a labelled expression. **Saved filters** combines checked entries with `|`. [Try it with the demonstration frames](guided-examples.md#filter-two-views-independently). If you move to another machine, check how [projects and workspaces handle interface names](workspace.md#choose-what-to-save).
 
 See the [candump manual](https://manpages.debian.org/testing/can-utils/candump.1.en.html)
 for ID, mask, inversion, error-mask and join semantics.

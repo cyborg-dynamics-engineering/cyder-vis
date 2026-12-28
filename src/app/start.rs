@@ -3,23 +3,23 @@ use super::*;
 use egui::{Align, Layout, Sense, Shape, pos2};
 
 impl App {
-    pub(super) fn simulation_active(&self) -> bool {
+    pub(super) fn demonstration_active(&self) -> bool {
         self.project
             .example
             .as_ref()
             .is_some_and(|demo| demo.running())
     }
 
-    pub(super) fn simulation_status(&self) -> &'static str {
+    pub(super) fn demonstration_status(&self) -> &'static str {
         if self.engine.display_paused {
-            "Simulation paused"
+            "Demonstration paused"
         } else {
-            "Simulation running"
+            "Demonstration running"
         }
     }
 
-    pub(super) fn simulation_notice(&mut self, ui: &mut Ui) {
-        if !self.simulation_active() {
+    pub(super) fn demonstration_notice(&mut self, ui: &mut Ui) {
+        if !self.demonstration_active() {
             return;
         }
         let amber = Color32::from_rgb(255, 192, 96);
@@ -32,14 +32,14 @@ impl App {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
-                        RichText::new(self.simulation_status())
+                        RichText::new(self.demonstration_status())
                             .size(18.)
                             .strong()
                             .color(amber),
                     );
                     ui.add_space(12.);
                     let stop = Button::new(
-                        RichText::new("Stop simulation")
+                        RichText::new("Stop demonstration")
                             .strong()
                             .color(Color32::from_rgb(35, 26, 14)),
                     )
@@ -47,18 +47,20 @@ impl App {
                     .min_size(vec2(144., 30.));
                     if ui
                         .add(stop)
-                        .on_hover_text("Clear simulated readings and keep the dashboard layout.")
+                        .on_hover_text(
+                            "Clear demonstration readings and keep the dashboard layout.",
+                        )
                         .clicked()
                     {
-                        self.stop_simulation();
+                        self.stop_demonstration();
                         ui.ctx().request_repaint();
                     }
                 });
                 ui.add_space(3.);
                 ui.label(if cfg!(target_arch = "wasm32") {
-                    "Stop the simulation to connect a USB adapter. Pausing keeps USB disabled."
+                    "Stop the demonstration to connect a USB adapter. Pausing keeps USB disabled."
                 } else {
-                    "Stop the vehicle simulation before connecting a CAN interface."
+                    "Stop the vehicle demonstration before connecting a CAN interface."
                 });
             });
         ui.add_space(8.);
@@ -90,8 +92,8 @@ impl App {
 
     fn start_contents(&mut self, ui: &mut Ui) {
         ui.heading(RichText::new("CAN interfaces").size(22.));
-        let simulating = self.simulation_active();
-        self.simulation_notice(ui);
+        let demo_active = self.demonstration_active();
+        self.demonstration_notice(ui);
         #[cfg(target_arch = "wasm32")]
         self.usb_setup(ui);
         #[cfg(not(target_arch = "wasm32"))]
@@ -103,7 +105,7 @@ impl App {
             });
             ui.add_space(3.);
             ui.horizontal(|ui| {
-                if simulating {
+                if demo_active {
                     ui.disable();
                 }
                 if ui
@@ -123,7 +125,7 @@ impl App {
             });
         }
         ui.add_space(16.);
-        if !simulating {
+        if !demo_active {
             self.dashboard_examples(ui);
             ui.add_space(5.);
         }

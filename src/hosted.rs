@@ -199,8 +199,8 @@ impl Workspace {
     pub fn draw(&mut self, json: &str, time: f64) -> Result<Vec<u8>, String> {
         let input: input::Frame = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let fresh = input.fresh;
-        if let Some(simulation) = &mut self.project.example {
-            simulation.advance(time, &mut self.engine)?;
+        if let Some(demo) = &mut self.project.example {
+            demo.advance(time, &mut self.engine)?;
         }
         self.engine.plot(&mut self.live);
         self.tx.tick(&mut self.engine);
@@ -330,8 +330,8 @@ impl Workspace {
         serde_json::to_string_pretty(&project).unwrap()
     }
     pub fn status(&self) -> String {
-        if self.visible(Tab::Interface) && self.simulation_active() {
-            return format!("Interface · {} · USB disabled", self.simulation_status());
+        if self.visible(Tab::Interface) && self.demonstration_active() {
+            return format!("Interface · {} · USB disabled", self.demonstration_status());
         }
         format!(
             "{} · {} · {} frames · {} IDs",
@@ -344,7 +344,7 @@ impl Workspace {
 }
 
 impl Workspace {
-    fn stop_simulation(&mut self) {
+    fn stop_demonstration(&mut self) {
         self.project.example = None;
         self.filename.clear();
         self.select_bus(String::new());
@@ -404,7 +404,7 @@ impl Workspace {
         self.trace.filter.clear();
     }
     fn ui(&mut self, ctx: &Context) {
-        if self.simulation_active() && !self.engine.display_paused {
+        if self.demonstration_active() && !self.engine.display_paused {
             ctx.request_repaint_after(motion::REPAINT);
         }
         self.panels(ctx);

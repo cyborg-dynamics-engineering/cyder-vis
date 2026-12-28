@@ -6,9 +6,11 @@ For a portable copy, run the standalone executable. The Linux build targets Ubun
 24.04 (glibc 2.39) or a compatible newer system. On Linux, first run
 chmod +x cydervis-*-linux-x86_64. Dismiss the can-utils prompt for offline use.
 
-From the top-left menu, choose Try dashboard example and confirm Open. Check for
-10 degrees pitch, 20 degrees roll and the Simulated status. Open Trace to see
-the CAN frames. No CAN adapter or driver is required for this exercise.
+From the top-left menu, choose Try dashboard example and confirm Open. Switch
+the pump on and watch the current change. Open Trace to see the CAN frames.
+On Interface, choose Stop demonstration before connecting an adapter.
+For the fixed 10 degree pitch and 20 degree roll exercise, use Open snapshot.
+Neither demonstration requires a CAN adapter or driver.
 
 Keep the files in examples together. The project restores display settings
 without starting an interface. Open imu-simulator.log in MF4 viewer to inspect
