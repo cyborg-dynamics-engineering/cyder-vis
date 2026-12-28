@@ -99,6 +99,7 @@ impl Draft {
         rates.validate(Some(rates), &frame)?;
         Ok(frame)
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn ui(&mut self, ui: &mut egui::Ui, engine: &mut crate::engine::Engine) {
         let Some(rates) = engine.fd else {
             self.arm = None;

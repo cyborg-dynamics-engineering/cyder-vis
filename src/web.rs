@@ -24,10 +24,11 @@ use std::{
 };
 use tokio::sync::oneshot;
 
-pub const WEB_USAGE: &str = "Usage: cydervis web [--port PORT] [--demo]
+pub const WEB_USAGE: &str = "Usage: cydervis web [--port PORT] [--demo] [--open]
 
 Open the private URL printed in this terminal on the same computer.
   --port PORT   Listen on this loopback port (default 8080, 0 chooses a free port)
+  --open        Open the private link in the default browser
   --demo        Start with the simulated IMU dashboard
 
 Use Transmit to enable CAN sends after connecting. Cyclic sends continue
@@ -52,6 +53,7 @@ struct Server {
 pub fn serve(args: &[OsString]) -> Result<(), String> {
     let mut port = 8080;
     let mut demo = false;
+    let mut open = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if arg == "--port" {
@@ -59,6 +61,8 @@ pub fn serve(args: &[OsString]) -> Result<(), String> {
                 .next()
                 .and_then(|s| s.to_str()?.parse::<u16>().ok())
                 .ok_or(WEB_USAGE)?;
+        } else if arg == "--open" {
+            open = true;
         } else if arg == "--demo" {
             demo = true;
         } else {
@@ -105,6 +109,9 @@ pub fn serve(args: &[OsString]) -> Result<(), String> {
         })
     });
     println!("Open this private CyderVis link on this computer:\n{url}\nCtrl+C to stop.");
+    if open && webbrowser::open(&url).is_err() {
+        eprintln!("Could not open the default browser. Use the private link above.");
+    }
     let start = Instant::now();
     let mut painter = paint::Painter::default();
     let mut active = false;
@@ -151,6 +158,7 @@ fn router(server: Server) -> Router {
     Router::new()
         .route("/", get(async || Html(include_str!("../web/index.html"))))
         .route("/app.js", asset("text/javascript", include_bytes!("../web/app.js")))
+        .route("/controls.js", asset("text/javascript", include_bytes!("../web/controls.js")))
         .route("/paint.js", asset("text/javascript", include_bytes!("../web/paint.js")))
         .route("/app.css", asset("text/css", include_bytes!("../web/app.css")))
         .route("/icon.png", asset("image/png", include_bytes!("../assets/icon_flat.png")))

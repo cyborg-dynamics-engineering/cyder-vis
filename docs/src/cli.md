@@ -17,15 +17,21 @@ The [example files and exercises](https://github.com/cyborg-dynamics-engineering
 
 ## Run the web app
 
-From a source checkout, run the following command on the computer with your CAN adapter.
+[Open the web app](https://cyborg-dynamics-engineering.github.io/cyder-vis/app/) to explore the motion dashboard without installing CyderVis. **Open files** accepts a compact candump log, an optional DBC and a single-database `.cydervis` dashboard. Drop them together or open the log first. Use the channel selector for multi-bus logs. Files stay in the browser. The limits are 16 MiB per file and 100,000 frames. Use the local app for larger logs, MF4 and live CAN.
+
+**Save dashboard** downloads a new project with the dashboard layout. Keep it beside the matching DBC. For the example, download [imu.dbc](https://cyborg-dynamics-engineering.github.io/cyder-vis/app/imu.dbc). Saved layouts exclude recordings, connection settings and transmit drafts.
+
+### Connect to a live bus
+
+On the computer with the adapter, run `cydervis web --open` to open the private tab automatically. **Live CAN** in the public app shows commands for each operating system. From a source checkout, run the following command.
 
 ```sh
-cargo run --locked -- web
+cargo run --locked -- web --open
 ```
 
-With a binary built from this checkout, run `cydervis web`. In PowerShell, use `.\cydervis.exe web | Out-String -Stream` to see the launch link. Add `--port 0` to pick a free port if 8080 is busy. Add `--demo` to start with the simulated IMU dashboard and its DBC.
+Omit `--open` to print the private link without launching a browser. In PowerShell, use `.\cydervis.exe web | Out-String -Stream` to see the launch link. Add `--port 0` to pick a free port if 8080 is busy. Add `--demo` to start with the simulated IMU dashboard and its DBC.
 
-1. Open the **full private link** from the terminal in one browser tab on the same computer. Use a browser with WebGL 2 and Web Locks. Keep the link private. It grants control of this CyderVis session, including CAN transmission, local files and interface settings.
+1. If the private tab did not open automatically, open the **full private link** from the terminal in one browser tab on the same computer. Use a browser with WebGL 2 and Web Locks. Keep the link private. It grants control of this CyderVis session, including CAN transmission, local files and interface settings.
 2. Choose **Interface**. If the adapter is stopped, choose **Add interface…**, select the device and the bitrate used on the bus, then choose **Start**. Approve any operating system prompt on the host.
 3. Choose **Connect** on the running interface. Check **Receive** for the latest values and **Trace** for individual arrivals. Load the matching DBC to decode signals. You can also [test with a virtual pair on Linux](index.md#try-the-dashboard-on-linux).
 4. To [send frames](transmit.md#transmitting-from-the-browser) on an authorised bench, open **Transmit**, verify the adapter and choose **Enable TX**. Check the ID, data and cycle before choosing **Send**.

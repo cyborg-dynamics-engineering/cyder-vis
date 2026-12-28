@@ -1,4 +1,4 @@
-name: Manual
+name: Web app and manual
 
 on:
   pull_request:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: Publish the verified manual
+        description: Publish the verified web app and manual
         type: boolean
         default: false
 
@@ -16,13 +16,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: cydervis-manual-${{ github.ref }}-${{ inputs.deploy || false }}
+  group: cydervis-pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
@@ -45,14 +45,39 @@ jobs:
           mdbook test docs
           mdbook build docs
           python3 scripts/check-docs.py
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install WebAssembly tools
+        env:
+          VERSION: '0.2.130'
+          SHA256: 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown --component clippy
+          rustup default stable
+          tool="wasm-bindgen-$VERSION-x86_64-unknown-linux-musl"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$VERSION/$tool.tar.gz" -o bindgen.tar.gz
+          echo "$SHA256  bindgen.tar.gz" | sha256sum --check
+          tar -xzf bindgen.tar.gz "$tool/wasm-bindgen"
+          echo "$RUNNER_TEMP/$tool" >> "$GITHUB_PATH"
+      - name: Build the standalone dashboard and test the published files
+        run: |
+          cargo clippy --locked --release --target wasm32-unknown-unknown -p cydervis-web -- -D warnings
+          python3 scripts/build-web.py
+          for file in web/*.js; do node --check "$file"; done
+          node scripts/test-web.mjs
+          python3 scripts/check-docs.py
       - name: Upload verified HTML
-        if: github.ref == 'refs/heads/main' && inputs.deploy
+        if: github.repository == 'cyborg-dynamics-engineering/cyder-vis' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
           path: docs/book
 
   deploy:
-    if: github.ref == 'refs/heads/main' && inputs.deploy
+    if: github.repository == 'cyborg-dynamics-engineering/cyder-vis' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -63,6 +88,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy verified manual
+      - name: Deploy verified app and manual
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5

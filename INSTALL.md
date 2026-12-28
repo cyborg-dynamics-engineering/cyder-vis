@@ -1,26 +1,26 @@
 # Install CyderVis
 
-Choose one download from [CyderVis v0.2.1](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.2.1).
+Choose one download from [CyderVis v0.3.0](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.3.0).
 
 | Platform | Installer | Optional portable download |
 | --- | --- | --- |
-| [Windows x86-64](docs/src/getting_started_windows.md) | [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-windows-x86_64-setup.exe) | [Standalone EXE](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-windows-x86_64.exe) |
-| [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64) |
-| [macOS Apple Silicon and Intel](docs/src/getting_started_macos.md) | [Universal app ZIP](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-macos-universal.zip) | — |
+| [Windows x86-64](docs/src/getting_started_windows.md) | [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-windows-x86_64-setup.exe) | [Standalone EXE](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-windows-x86_64.exe) |
+| [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-linux-x86_64) |
+| [macOS Apple Silicon and Intel](docs/src/getting_started_macos.md) | [Universal app ZIP](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-macos-universal.zip) | — |
 
 **macOS** — Extract the ZIP and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization.
 
 The Mac app, Windows installer and Windows portable executable include `canserver` for live classic CAN. No separate Cyder CAN Utils installation is required. Hardware-specific drivers may still be needed.
 
-**Windows** — Run `cydervis-0.2.1-windows-x86_64-setup.exe` to install for the current user. Setup adds a Start menu shortcut, offers a desktop shortcut and registers both file types under **Open with**. Windows may report an unknown publisher because the installer does not have an Authenticode certificate.
+**Windows** — Run `cydervis-0.3.0-windows-x86_64-setup.exe` to install for the current user. Setup adds a Start menu shortcut, offers a desktop shortcut and registers both file types under **Open with**. Windows may report an unknown publisher because the installer does not have an Authenticode certificate.
 
 **Linux** — On Ubuntu 24.04 or a compatible amd64 system, run the following in the download directory. Then open CyderVis from the applications menu or run `cydervis`.
 
 ```sh
-sudo apt install ./cydervis-0.2.1-linux-x86_64.deb
+sudo apt install ./cydervis-0.3.0-linux-x86_64.deb
 ```
 
-**Portable** — Save the standalone executable in a writable folder. On Windows open the EXE directly. On Linux run `chmod +x cydervis-0.2.1-linux-x86_64` and then `./cydervis-0.2.1-linux-x86_64`. The Linux builds target glibc 2.39. For an older distribution, [build locally](docs/src/getting_started_linux.md#build-and-launch).
+**Portable** — Save the standalone executable in a writable folder. On Windows open the EXE directly. On Linux run `chmod +x cydervis-0.3.0-linux-x86_64` and then `./cydervis-0.3.0-linux-x86_64`. The Linux builds target glibc 2.39. For an older distribution, [build locally](docs/src/getting_started_linux.md#build-and-launch).
 
 ## Check a download
 
@@ -28,7 +28,7 @@ Compare `sha256sum FILE`, `shasum -a 256 FILE` on macOS or `Get-FileHash FILE` w
 
 ```bash
 set -eo pipefail
-file=cydervis-0.2.1-linux-x86_64.deb
+file=cydervis-0.3.0-linux-x86_64.deb
 { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; openssl base64 -d -in desktop-release.pub; } > public.der
 printf '%s\n%s\n' "$file" "$(openssl dgst -sha256 -binary "$file" | openssl base64 -A)" > message.txt
 openssl pkeyutl -verify -pubin -keyform DER -inkey public.der -rawin -in message.txt -sigfile "$file.sig"

@@ -3,41 +3,8 @@ use super::*;
 use egui::{Align, Align2, CursorIcon, FontId, Layout, Rect, Sense, StrokeKind, UiBuilder, pos2};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub(super) enum Tab {
-    Interface,
-    Receive,
-    Timing,
-    #[serde(alias = "Plot")]
-    Dashboard,
-    Transmit,
-    Dbc,
-    Trace,
-}
-
-const TABS: [Tab; 7] = [
-    Tab::Interface,
-    Tab::Dashboard,
-    Tab::Receive,
-    Tab::Timing,
-    Tab::Transmit,
-    Tab::Dbc,
-    Tab::Trace,
-];
-
-impl Tab {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Interface => "Interface",
-            Self::Receive => "Receive",
-            Self::Timing => "Timing",
-            Self::Dashboard => "Dashboard",
-            Self::Transmit => "Transmit",
-            Self::Dbc => "DBC",
-            Self::Trace => "Trace",
-        }
-    }
-}
+use crate::tabs::TABS;
+pub(super) use crate::tabs::Tab;
 
 // The upper group is the complement of the lower one. A tab can never be
 // duplicated, and adding a new tab to the application also updates old projects.

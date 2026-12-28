@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>CyderVis · CAN dashboard</title>
+  <link rel="icon" href="./icon.png">
+  <link rel="stylesheet" href="./app.css">
+</head>
+<body>
+  <canvas tabindex="0" aria-label="CyderVis CAN workspace"></canvas>
+  <input type="file" multiple hidden aria-label="Open local CAN files">
+  <div role="status">Loading the CyderVis dashboard…</div>
+  <noscript>Enable JavaScript and WebAssembly to use CyderVis.</noscript>
+  <script type="module" src="./hosted.js"></script>
+</body>
+</html>
