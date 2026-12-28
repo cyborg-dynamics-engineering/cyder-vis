@@ -168,6 +168,50 @@ fn headless_rotation_trigger_preservation_and_quota_failure() {
 }
 
 #[test]
+fn simulated_silence_finishes_heartbeat_incident_before_duration_limit() {
+    for realtime in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        setup(root);
+        let project = root.join("test.cydervis");
+        let mut config: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+        config["scope"] = json!("All");
+        config["expectations"] = json!([[[0x123, false], {
+            "period_ms": 100, "timeout_ms": 250, "grace_ms": 250
+        }]]);
+        config["triggers"]["heartbeat"] = json!([0x123, false]);
+        config["triggers"]["level"] = Value::Null;
+        config["triggers"]["post_ms"] = json!(200);
+        fs::write(project, config.to_string()).unwrap();
+        fs::write(
+            root.join("input.log"),
+            "(100.0) vcan0 123#00\n(100.1) vcan0 123#01\n(102.0) vcan0 123#02\n",
+        )
+        .unwrap();
+        let mut run = command(root);
+        run.args(["--triggers", "--duration-seconds", "1"]);
+        if realtime {
+            run.arg("--realtime");
+        }
+        let output = run.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let notes = paths(&root.join("out/cydervis-protected"))
+            .into_iter()
+            .find(|p| p.extension().is_some_and(|e| e == "json"))
+            .unwrap();
+        let clip: Value = serde_json::from_slice(&fs::read(notes).unwrap()).unwrap();
+        assert_eq!(clip["markers"][0]["time_us"], 350_000);
+        assert_eq!(clip["end_us"], 550_000);
+        assert_eq!(clip["short_post"], false);
+        assert_eq!(clip["complete"], true);
+    }
+}
+
+#[test]
 fn headless_interruption_restart_and_unique_completed_files() {
     let d = tempfile::tempdir().unwrap();
     let root = d.path();

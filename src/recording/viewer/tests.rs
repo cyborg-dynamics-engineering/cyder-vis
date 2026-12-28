@@ -7,6 +7,18 @@ const DBC: &str = "tests/transmit.dbc";
 const SIGNALS: &str = "tests/mf4/signals.mf4";
 
 #[test]
+fn capture_caption_tracks_the_table_time_origin() {
+    let mut viewer = open(RAW);
+    assert!(viewer.status.contains("relative to the file’s start time"));
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("epoch.log");
+    std::fs::write(&log, "(1700000000.000000123) can0 123#AA\n").unwrap();
+    request(&mut viewer, Command::Open(log));
+    assert_eq!(page(&viewer).rows[0][0], "1700000000.000000123");
+    assert!(viewer.status.contains("as recorded in the candump log"));
+}
+
+#[test]
 fn probe_offline_plot_input_is_scoped_to_channel_format_and_filter() {
     let d = tempfile::tempdir().unwrap();
     let path = d.path().join("layout.log");

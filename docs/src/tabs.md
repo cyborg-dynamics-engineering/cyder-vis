@@ -2,6 +2,8 @@
 
 Use **Receive** for the last value of each CAN ID, **Dashboard** for changes over time and **Trace** for the individual frames behind a value. Select a screenshot to see it at full size.
 
+The [local web app](cli.md#run-the-web-app) uses these same tabs. **Web · RX only** indicates that CAN sends are disabled in this session.
+
 [Interface](#interface) · [Dashboard](#dashboard) · [Receive](#receive) · [Timing](#timing) · [Transmit](#transmit) · [DBC](#dbc) · [Trace](#trace)
 
 ## Shared controls

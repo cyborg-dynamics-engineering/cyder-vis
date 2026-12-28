@@ -167,7 +167,7 @@ fn tab_button(ui: &mut Ui, label: &str, selected: bool, width: f32) -> bool {
     .clicked()
 }
 
-struct App {
+pub(crate) struct App {
     other: Option<Box<dual::Other>>,
     joined: Option<PathBuf>,
     probe: crate::probe::Probe,
@@ -480,6 +480,29 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.draw(ctx);
+        titlebar::resize_cursor(ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.disconnect_all();
+    }
+}
+
+impl App {
+    pub(crate) fn browser(ctx: &Context, demo: bool) -> std::io::Result<Self> {
+        let mut app = Self::new(ctx)?;
+        app.engine.receive_only = true;
+        if let Err(error) = app.trace.local_filters() {
+            app.engine.error(error);
+        }
+        if demo {
+            app.load_document(ctx, Document::Example, None);
+        }
+        Ok(app)
+    }
+
+    pub(crate) fn draw(&mut self, ctx: &Context) {
         self.updates.tick(ctx);
         self.engine.tick();
         let interface_visible = self.visible(Tab::Interface);
@@ -490,18 +513,18 @@ impl eframe::App for App {
         self.live.update(&mut self.engine);
         self.panels(ctx);
         self.dialogs(ctx);
-        titlebar::resize_cursor(ctx);
         if self.engine.connected().is_some() {
             ctx.request_repaint_after(Duration::from_millis(33));
         }
     }
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    pub(crate) fn disconnect_all(&mut self) {
         if let Some(other) = &mut self.other {
             if let Err(e) = self.engine.stop_pair(&other.engine) {
                 eprintln!("{e}");
             }
             other.engine.disconnect();
         }
+        self.joined = None;
         self.engine.disconnect();
     }
 }

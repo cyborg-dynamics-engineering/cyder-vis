@@ -1,0 +1,5 @@
+html, body { margin: 0; height: 100%; background: #131922; color: #e4edf6; font: 15px/1.5 system-ui,sans-serif; }
+canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+[role=status],noscript { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  padding: 16px 24px; border-radius: 6px; background: #1b232e; border: 1px solid #45566b; }
+a { color: #4ad3be; }

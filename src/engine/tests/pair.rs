@@ -218,3 +218,34 @@ fn only_selected_generation_transmits_no_automatic_forwarding() {
     }
     assert!(b.connected().is_none() && !b.tx_enabled() && !a.tx_enabled());
 }
+
+#[test]
+fn web_blocks_transmission_after_loading_projects_and_switching_buses() {
+    let mut a = Engine::new().unwrap();
+    a.receive_only = true;
+    a.replace_offline(Engine::new().unwrap());
+    let mut b = a.dual_engine().unwrap();
+    assert!(b.receive_only);
+    b = Engine::new().unwrap();
+    a.restore_pair(&mut b, 1);
+    for (engine, name) in [(&mut a, "can0"), (&mut b, "can1")] {
+        let mut observer = attach(engine, name);
+        assert!(engine.receive_only && !engine.tx_enabled());
+        let frame = crosscan::can::CanFrame::new(0x123, &[1]).unwrap();
+        assert!(engine.send(Command::Send(frame.clone())).is_err());
+        assert!(
+            engine
+                .send(Command::Schedule {
+                    key: 1,
+                    frame,
+                    period: Duration::from_millis(10)
+                })
+                .is_err()
+        );
+        assert!(observer.try_recv().is_err());
+    }
+    assert!(a.permit_tx(&b).is_err());
+    assert!(b.permit_tx(&a).is_err());
+    a.disconnect();
+    b.disconnect();
+}

@@ -198,10 +198,11 @@ impl Mf4Writer {
             {
                 return Err(invalid("Inconsistent CAN FD length, DLC or flags."));
             }
-        } else if record.dlc > 8 || record.data.len() > 8 {
-            return Err(invalid(
-                "MF4 capture supports classic CAN payloads up to 8 bytes.",
-            ));
+        } else if record.data.len() > 8
+            || record.dlc > 15
+            || record.dlc > 8 && (record.error || !record.remote && record.data.len() != 8)
+        {
+            return Err(invalid("Inconsistent Classical CAN payload length or DLC."));
         }
         // A decoded-only capture still carries the original multiplexed
         // payloads. In dual mode these already live in the separate raw file.

@@ -279,19 +279,31 @@ impl Run {
     }
     fn simulate(&mut self, mut file: crate::recording::reader::Capture) -> Result<()> {
         let started = Instant::now();
+        let limit = self
+            .options
+            .duration
+            .map_or(u64::MAX, |seconds| seconds.saturating_mul(1_000_000));
         let mut seen = false;
         for i in 0..file.info().groups[0].records {
             let (at, bus, mut frame) = file.simulated(i)?;
             if bus != self.options.interface {
                 continue;
             }
+            let target = at.min(limit);
             if self.options.realtime {
-                while started.elapsed().as_micros() < at as u128 {
-                    if self.done(started.elapsed().as_micros() as u64) {
-                        return Ok(());
+                loop {
+                    let elapsed = started.elapsed().as_micros() as u64;
+                    if STOP.load(Ordering::Relaxed) || elapsed >= target {
+                        break;
                     }
-                    std::thread::sleep(Duration::from_millis(10));
+                    if seen && elapsed.saturating_sub(self.now) >= 10_000 {
+                        self.step(elapsed, None, Metrics::default())?;
+                    }
+                    std::thread::sleep(Duration::from_micros((target - elapsed).min(10_000)));
                 }
+            }
+            if seen && !STOP.load(Ordering::Relaxed) && at >= limit && target > self.now {
+                self.step(target, None, Metrics::default())?;
             }
             if self.done(at) {
                 break;
@@ -312,9 +324,15 @@ impl Run {
     async fn live(&mut self, mut socket: CaptureSocket) -> Result<()> {
         let start = Instant::now();
         let mut clock = Clock::default();
+        #[cfg(target_os = "linux")]
+        let mut next_link_check = 0;
+        let interface = self.options.interface.clone();
+        let disconnected = |error| format!("Disconnected from {interface}: {error}");
         loop {
             let now = start.elapsed().as_micros() as u64;
             if self.done(now) {
+                #[cfg(target_os = "linux")]
+                socket.check_link().map_err(disconnected)?;
                 return Ok(());
             }
             let incoming =
@@ -326,10 +344,15 @@ impl Run {
                     Some(frame)
                 }
                 Ok(Err(e)) => {
-                    return Err(format!("Disconnected from {}: {e}", self.options.interface).into());
+                    return Err(disconnected(e).into());
                 }
                 Err(_) => None,
             };
+            #[cfg(target_os = "linux")]
+            if now >= next_link_check {
+                socket.check_link().map_err(disconnected)?;
+                next_link_check = now + 100_000;
+            }
             self.step(now, frame, socket.metrics_snapshot())?;
         }
     }

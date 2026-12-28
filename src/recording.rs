@@ -424,11 +424,16 @@ fn candump_value(
         format!("{id:03X}")
     };
     if remote {
+        if dlc > 8 {
+            return format!("{id}#R8_{dlc:X}");
+        }
         return format!("{id}#R{dlc}");
     }
     let payload: String = payload.iter().map(|byte| format!("{byte:02X}")).collect();
     if let Some(flags) = fd_flags {
         format!("{id}##{flags:X}{payload}")
+    } else if dlc > 8 {
+        format!("{id}#{payload}_{dlc:X}")
     } else {
         format!("{id}#{payload}")
     }

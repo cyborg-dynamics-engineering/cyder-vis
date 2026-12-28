@@ -250,6 +250,10 @@ impl App {
                 self.project.split = None;
                 return;
             }
+        } else if self.engine.receive_only {
+            right
+                .weak("Web · RX only")
+                .on_hover_text("CAN transmission is disabled in the browser.");
         } else {
             self.tx.controls(&mut right, &mut self.engine);
         }
@@ -389,7 +393,12 @@ impl App {
                     self.activate(Tab::Trace);
                 }
             }
-            Tab::Transmit => self.tx.ui(ui, &mut self.engine),
+            Tab::Transmit => {
+                if self.engine.receive_only {
+                    ui.weak("Web session · CAN transmission is disabled. You can still prepare messages.");
+                }
+                self.tx.ui(ui, &mut self.engine);
+            }
             Tab::Dbc => self.dbc(ui),
             Tab::Trace => self.trace_pane(ui),
         }

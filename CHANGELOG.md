@@ -1,5 +1,9 @@
 # CyderVis release notes
 
+## Unreleased
+
+- Run `cydervis web` to monitor and record live CAN through the desktop tabs in a local browser. Web sessions block CAN sends.
+
 ## v0.2.1
 
 - Run CyderVis on Apple Silicon and Intel Macs with one universal app. The Mac app is ad-hoc signed and has no Apple notarization.

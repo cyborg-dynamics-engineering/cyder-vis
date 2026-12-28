@@ -260,6 +260,7 @@ struct Connection {
 }
 
 pub struct Engine {
+    pub receive_only: bool,
     pub fd: Option<crate::fd::Rates>,
     pub tx_epoch: u64,
     pub slot: Option<u8>,
@@ -313,6 +314,7 @@ impl Engine {
             .unwrap_or_default()
             .as_nanos();
         Ok(Self {
+            receive_only: false,
             fd: None,
             tx_epoch: 0,
             slot: None,
@@ -364,6 +366,7 @@ impl Engine {
         debug_assert!(self.connection.is_none() && ready.connection.is_none());
         // Interface discovery belongs to the desktop runtime, not the project.
         std::mem::swap(&mut self.runtime, &mut ready.runtime);
+        ready.receive_only = self.receive_only;
         ready.start = self.start;
         let epoch = ready.timeline.epoch;
         ready.timeline = self.timeline;
@@ -543,6 +546,9 @@ impl Engine {
         self.enqueue(cmd)
     }
     fn enqueue(&self, cmd: Command) -> Result<(), String> {
+        if self.receive_only {
+            return Err("Web sessions cannot transmit CAN frames.".into());
+        }
         #[cfg(test)]
         if let Some((open, write)) = MOCK_IO.get() {
             MOCK_IO.set(Some((open, write + 1)));
@@ -961,6 +967,12 @@ async fn run_bus(
         let event = io.next(&mut socket).await;
         let mut state = capture.lock().unwrap();
         state.update_health(socket.metrics_snapshot());
+        #[cfg(target_os = "linux")]
+        if matches!(event, Event::Maintenance | Event::Closed) {
+            socket
+                .check_link()
+                .map_err(|e| format!("Disconnected from {interface}: {e}"))?;
+        }
         match event {
             Event::Closed => return Ok(()),
             Event::Sent(frame) => state.write_event(&interface, start, frame, Kind::Accepted),
