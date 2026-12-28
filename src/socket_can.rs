@@ -12,7 +12,11 @@ use socketcan::{
     CanAddr, CanSocket, Socket, SocketOptions,
     nl::{self, CanState},
 };
-use std::{io, os::fd::AsRawFd, path::Path, sync::Mutex};
+use std::{
+    io,
+    os::fd::{AsRawFd, FromRawFd},
+    path::Path,
+};
 use tokio::io::unix::AsyncFd;
 
 pub struct LinuxCan {
@@ -27,25 +31,80 @@ pub struct LinuxCan {
 }
 
 fn link_details(index: u32) -> io::Result<nl::InterfaceDetails> {
-    use neli::err::{NlError, WrappedError};
-    // socketcan 3.5 binds each route query to the process ID. Discovery,
-    // health polling and FD validation must share that port sequentially.
-    static ROUTE_QUERY: Mutex<()> = Mutex::new(());
-    let _query = ROUTE_QUERY.lock().unwrap();
-    // A concurrently spawned child can briefly retain the previous socket
-    // between fork and exec. Retry only a busy port, for at most a few ms.
-    let iface = nl::CanInterface::open_iface(index);
-    for ms in [1, 2, 4] {
-        match iface.details() {
-            Err(NlError::Wrapped(WrappedError::IOError(e)))
-                if e.kind() == io::ErrorKind::AddrInUse =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(ms));
+    use neli::{
+        attr::Attribute,
+        consts::{
+            nl::{NlmF, NlmFFlags},
+            rtnl::{Arphrd, Iff, IffFlags, Ifla, RtAddrFamily, Rtm},
+        },
+        nl::{NlPayload, Nlmsghdr},
+        rtnl::Ifinfomsg,
+        socket::NlSocketHandle,
+        types::RtBuffer,
+    };
+
+    // socketcan 3.5 binds every query to the process ID. Let Linux assign
+    // a unique port per query and keep child processes from inheriting it.
+    // SAFETY: socket takes integer constants and returns a new descriptor or -1.
+    let fd = unsafe {
+        libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+            libc::NETLINK_ROUTE,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: this handle takes sole ownership of the new route socket.
+    let mut socket = unsafe { NlSocketHandle::from_raw_fd(fd) };
+    socket.bind(None, &[])?;
+    let request = Ifinfomsg::new(
+        RtAddrFamily::Unspecified,
+        Arphrd::Netrom,
+        index as i32,
+        IffFlags::empty(),
+        IffFlags::empty(),
+        RtBuffer::new(),
+    );
+    socket
+        .send(Nlmsghdr::new(
+            None,
+            Rtm::Getlink,
+            NlmFFlags::new(&[NlmF::Request]),
+            None,
+            None,
+            NlPayload::Payload(request),
+        ))
+        .map_err(io::Error::other)?;
+    let reply = socket
+        .recv::<Rtm, Ifinfomsg>()
+        .map_err(io::Error::other)?
+        .ok_or_else(|| io::Error::other("Missing interface details"))?;
+    let link = reply.get_payload().map_err(io::Error::other)?;
+    if link.ifi_index != index as i32 {
+        return Err(io::Error::other("Unexpected interface index"));
+    }
+    let mut details = nl::InterfaceDetails::new(index);
+    details.is_up = link.ifi_flags.contains(&Iff::Up);
+    for attr in link.rtattrs.iter() {
+        match attr.rta_type {
+            Ifla::Ifname => {
+                let name = std::ffi::CStr::from_bytes_until_nul(attr.rta_payload.as_ref())
+                    .map_err(io::Error::other)?;
+                details.name = Some(name.to_string_lossy().into_owned());
             }
-            result => return result.map_err(io::Error::other),
+            Ifla::Mtu => {
+                let value = attr.get_payload_as::<u32>().map_err(io::Error::other)?;
+                details.mtu = nl::Mtu::try_from(value).ok();
+            }
+            Ifla::Linkinfo => {
+                details.can = nl::InterfaceCanParams::try_from(attr).map_err(io::Error::other)?
+            }
+            _ => {}
         }
     }
-    iface.details().map_err(io::Error::other)
+    Ok(details)
 }
 
 fn metrics(index: u32) -> Metrics {
@@ -606,6 +665,10 @@ fn socketcan_ancillary_timestamp_survives_delayed_delivery_and_missing_clock() {
 fn concurrent_netlink_queries_each_get_link_details() {
     use std::sync::Barrier;
     let index = CanAddr::from_iface("lo").unwrap().as_ref().can_ifindex as u32;
+    // Keep another route socket open while every worker queries the same link.
+    let _busy =
+        neli::socket::NlSocketHandle::connect(neli::consts::socket::NlFamily::Route, None, &[])
+            .unwrap();
     let ready = &Barrier::new(8);
     std::thread::scope(|threads| {
         for _ in 0..8 {
