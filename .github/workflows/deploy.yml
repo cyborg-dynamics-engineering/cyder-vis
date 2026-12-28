@@ -70,6 +70,18 @@ jobs:
           for file in web/*.js; do node --check "$file"; done
           node scripts/test-web.mjs
           python3 scripts/check-docs.py
+      - name: Record the verified app for the Cloudflare deployment
+        working-directory: docs/book/app
+        shell: python
+        run: |
+          import hashlib, json, os
+          from pathlib import Path
+
+          files = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                   for p in sorted(Path('.').iterdir()) if p.name != 'build.json'}
+          assert 'cydervis_web_bg.wasm' in files and 'index.html' in files
+          build = dict(commit=os.environ['GITHUB_SHA'], run=os.environ['GITHUB_RUN_ID'], files=files)
+          Path('build.json').write_text(json.dumps(build, indent=2) + '\n')
       - name: Upload verified HTML
         if: github.repository == 'cyborg-dynamics-engineering/cyder-vis' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy)
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
