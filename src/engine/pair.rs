@@ -96,7 +96,7 @@ impl Engine {
     /// Rejoin two offline snapshots on the same clock, with no transmit target.
     pub(crate) fn restore_pair(&mut self, other: &mut Self, slot: u8) {
         debug_assert!(self.connected().is_none() && other.connected().is_none());
-        other.receive_only = self.receive_only;
+        other.web_tx = self.web_tx.as_ref().map(|_| WebTx::default());
         other.start = self.start;
         let epoch = other.timeline.epoch;
         other.timeline = self.timeline;
@@ -113,7 +113,7 @@ impl Engine {
             return Err("Finish the current bus setup first.".into());
         }
         let mut other = Self::new().map_err(|e| e.to_string())?;
-        other.receive_only = self.receive_only;
+        other.web_tx = self.web_tx.as_ref().map(|_| WebTx::default());
         other.start = self.start;
         other.timeline = self.timeline;
         let slot = self.databases.draft.active;
@@ -138,25 +138,40 @@ impl Engine {
         self.peer_name = None;
     }
     pub fn permit_tx(&mut self, other: &Self) -> Result<(), String> {
-        if self.receive_only
-            || self.slot.is_none()
+        if self.slot.is_none()
             || self.slot == other.slot
             || other.slot.is_none()
             || self.connected().is_none()
             || self.tx_stopping()
             || other.tx_stopping()
-            || other.tx_enabled()
+            || other.tx_target.is_some()
         {
             return Err("Select one connected bus and wait for Stop All TX.".into());
         }
+        self.select_tx()
+    }
+    pub fn enable_web_tx(&mut self) -> Result<(), String> {
+        if !self.is_browser() || self.slot.is_some() {
+            return Err("Select the target bus first.".into());
+        }
+        self.select_tx()
+    }
+    fn select_tx(&mut self) -> Result<(), String> {
+        if self.connected().is_none() || self.tx_stopping() || self.tx_target.is_some() {
+            return Err("Connect and wait for Stop All TX before enabling TX.".into());
+        }
         self.tx_target = Some(self.generation);
+        if let Some(tx) = &self.web_tx {
+            tx.arm();
+        }
         Ok(())
     }
     pub fn tx_enabled(&self) -> bool {
-        !self.receive_only
-            && self.connected().is_some()
+        self.connected().is_some()
             && !self.tx_stopping()
-            && (self.slot.is_none() || self.tx_target == Some(self.generation))
+            && self.web_tx.as_ref().is_none_or(WebTx::allowed)
+            && ((self.slot.is_none() && !self.is_browser())
+                || self.tx_target == Some(self.generation))
     }
     pub fn start_pair(&self, peer: &Self, directory: &Path) -> Result<PathBuf, String> {
         let names = (

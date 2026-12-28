@@ -1,4 +1,7 @@
 //! Preserve received bytes that the classic cross-can type cannot represent.
+#[cfg(target_arch = "wasm32")]
+use crate::classic::Classic;
+#[cfg(not(target_arch = "wasm32"))]
 use crosscan::can::CanFrame as Classic;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +90,7 @@ impl CanFrame {
     }
     /// Approximate occupied time in equivalent nominal-rate bits. With
     /// BRS only the ESI, DLC, payload and CRC use the faster clock.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn nominal_bits(&self) -> usize {
         let Some(flags) = self.fd_flags else {
             return crate::can_frame_bits(self);

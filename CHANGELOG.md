@@ -1,8 +1,11 @@
 # CyderVis release notes
 
-## Unreleased
+## v0.3.0
 
-- Run `cydervis web` to monitor and record live CAN through the desktop tabs in a local browser. Web sessions block CAN sends.
+- Open the web app from the CyderVis website to explore an interactive motion dashboard, inspect local candump logs and decode frames with a DBC. Save a new dashboard project to use on the desktop.
+- Run `cydervis web --open` to use the full desktop workspace in a private browser tab. Monitor and record live CAN with the drivers on your computer.
+- Enable TX on the selected bus to send once or at a fixed interval. Cyclic transmission continues when you switch tabs or minimise the window. Stop All TX, closing or reloading the page, or disconnecting disarms transmission.
+- On Linux, simultaneous SocketCAN queries now use separate netlink ports.
 
 ## v0.2.1
 

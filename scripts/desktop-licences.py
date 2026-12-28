@@ -25,13 +25,13 @@ def cargo(*args):
     return subprocess.check_output(["cargo", *args, "--locked"], cwd=ROOT, encoding="utf-8")
 
 
-def packages():
+def packages(package_name="cydervis", targets=TARGETS):
     metadata = json.loads(cargo("metadata", "--format-version=1",
-                                *(f"--filter-platform={target}" for target in TARGETS)))
+                                *(f"--filter-platform={target}" for target in targets)))
     # Exclude test tools, build scripts and procedural macros. A single union
     # lets the same checked-in inventory serve all desktop builds.
-    tree = cargo("tree", "-p", "cydervis", "--edges=normal,no-proc-macro", "--prefix=none",
-                 "--color=never", *(f"--target={target}" for target in TARGETS))
+    tree = cargo("tree", "-p", package_name, "--edges=normal,no-proc-macro", "--prefix=none",
+                 "--color=never", *(f"--target={target}" for target in targets))
     linked = set(re.findall(r"^(\S+) v(\S+)", tree, re.M))
     result = {}
     for package in metadata["packages"]:
@@ -120,8 +120,8 @@ def notices(package, all_packages):
             yield path.relative_to(directory).as_posix(), text(path)
 
 
-def generate():
-    crates = packages()
+def generate(package_name="cydervis", targets=TARGETS):
+    crates = packages(package_name, targets)
     entries = []
     # Store identical texts once, including the many copies of Apache 2.0.
     texts = {}
@@ -139,7 +139,7 @@ def generate():
         if not licence or not files:
             raise ValueError(f"Review the licence for {name} {version}")
         entries.append({"name": f"{name} {version}", "license": licence, "files": files})
-    print(f"{len(entries)} desktop dependencies, {len(texts)} distinct notices")
+    print(f"{len(entries)} {package_name} dependencies, {len(texts)} distinct notices")
     return json.dumps({"packages": entries, "texts": list(texts)}, indent=2, ensure_ascii=False) + "\n"
 
 

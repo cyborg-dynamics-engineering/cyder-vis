@@ -210,6 +210,14 @@ impl Live {
         live.sync_series(engine)?;
         Ok(live)
     }
+    pub(crate) fn reset_samples(&mut self) {
+        self.source = None;
+        for s in &mut self.series {
+            s.points.clear();
+            s.latest = None;
+        }
+        self.now = 0;
+    }
     pub fn update(&mut self, engine: &mut Engine) {
         if engine.dbc_generation != self.dbc_generation {
             self.series.clear();
@@ -225,12 +233,7 @@ impl Live {
             let span = self.view.span;
             self.view = View::default();
             self.view.span = span;
-            self.source = None;
-            for s in &mut self.series {
-                s.points.clear();
-                s.latest = None;
-            }
-            self.now = 0;
+            self.reset_samples();
         }
         for frame in engine.plot_frames.drain(..) {
             let us = frame.timestamp().unwrap_or_default();
@@ -328,14 +331,15 @@ impl Live {
                     action = Some(TableAction::Clear(None));
                 }
                 ui.menu_button("Display", |ui| self.formats(ui));
-                if ui
-                    .button(if engine.display_paused {
-                        "Resume view"
-                    } else {
-                        "Pause view"
-                    })
-                    .on_hover_text("Freeze receive, trace and plots. Recording continues.")
-                    .clicked()
+                if !cfg!(target_arch = "wasm32")
+                    && ui
+                        .button(if engine.display_paused {
+                            "Resume view"
+                        } else {
+                            "Pause view"
+                        })
+                        .on_hover_text("Freeze receive, trace and plots. Recording continues.")
+                        .clicked()
                 {
                     engine.display_paused = !engine.display_paused;
                 }

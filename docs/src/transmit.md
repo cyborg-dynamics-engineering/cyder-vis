@@ -25,6 +25,16 @@ This application TX lock only affects CyderVis. It cannot recall a frame already
 
 Use **Enter** and **Shift+Enter** to move down and up through editable fields in the same column. **Float32 calculator** converts a number into little-endian or big-endian bytes and copies the result as hex.
 
+## Transmitting from the browser
+
+Each [web connection](cli.md#run-the-web-app) starts in **Web · RX only**. Connect in **Interface**, open **Transmit** and check the adapter name on **Enable TX** before clicking it. In two-bus mode choose **Select bus 1 for TX** or **Select bus 2 for TX** instead. Enabling TX alone sends nothing.
+
+Use the same raw and DBC rows as on the desktop. Set **Cycle (ms)** to `0` for one frame or a positive interval for cyclic sends, then click **Send**. A CAN FD one-shot still requires **Arm once** on a compatible interface.
+
+**Cyclic sends continue in the background.** Switching browser tabs, minimising the window or switching CyderVis tabs leaves the native scheduler running. The web app keeps a separate connection open so the host can maintain transmission even when the browser pauses redraws. Use **Stop All TX** to stop sending while you keep receiving.
+
+Closing or reloading the page, losing the page connection or disconnecting the adapter disarms TX. If the host stops processing updates, the CAN worker blocks new writes after two seconds. A write in progress may still finish. A discarded tab or a suspended computer can interrupt transmission. Reopening the page never restarts a stopped row automatically. Verify the adapter and enable TX again.
+
 ## Transmit messages from the DBC
 
 Load the same DBC used for decoding on the DBC tab, then select **Add DBC

@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://cyborg-dynamics-engineering.github.io/cyder-vis/app/">Open web app</a> ·
   <a href="#get-cydervis">Get CyderVis</a> ·
   <a href="#first-dashboard">First dashboard</a> ·
   <a href="docs/src/tabs.md">Tabs and controls</a> ·
@@ -39,13 +40,13 @@
 
 ## Get CyderVis
 
-[CyderVis v0.2.1](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.2.1) runs offline without a CAN adapter.
+[CyderVis v0.3.0](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/tag/v0.3.0) runs offline without a CAN adapter.
 
 | Platform | Installer | Optional portable download |
 | --- | --- | --- |
-| [Windows x86-64](docs/src/getting_started_windows.md) | [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-windows-x86_64-setup.exe) | [Standalone EXE](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-windows-x86_64.exe) |
-| [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-linux-x86_64) |
-| [macOS Apple Silicon and Intel](docs/src/getting_started_macos.md) | [Universal app ZIP](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.2.1/cydervis-0.2.1-macos-universal.zip) | — |
+| [Windows x86-64](docs/src/getting_started_windows.md) | [Windows Setup](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-windows-x86_64-setup.exe) | [Standalone EXE](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-windows-x86_64.exe) |
+| [Linux x86-64](docs/src/getting_started_linux.md) | [Debian package](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-linux-x86_64.deb) | [Standalone binary](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-linux-x86_64) |
+| [macOS Apple Silicon and Intel](docs/src/getting_started_macos.md) | [Universal app ZIP](https://github.com/cyborg-dynamics-engineering/cyder-vis/releases/download/v0.3.0/cydervis-0.3.0-macos-universal.zip) | — |
 
 **macOS** — Extract the ZIP and move **CyderVis.app** to Applications. The app is ad-hoc signed and has no Apple notarization.
 
@@ -79,7 +80,7 @@ cargo run --release --locked -- --demo
 ```
 
 - **Desktop** — The [egui and eframe app](src/app.rs) uses Glow. Run `cargo run --locked` or `just run` for development. Set `CYDERVIS_TITLEBAR=system` to use the system window frame.
-- **Web** — Run `cargo run --locked -- web` and open the private link on the same computer. Use **Interface → Connect** to [monitor live CAN in the browser](docs/src/cli.md#run-the-web-app) with the desktop tabs and local drivers. Add `--demo` to start with the motion dashboard.
+- **Web** — [Open the web app](https://cyborg-dynamics-engineering.github.io/cyder-vis/app/) to try a dashboard or inspect a candump log locally. For hardware access run `cydervis web --open` or `cargo run --locked -- web --open` on the computer with the adapter. Use **Interface → Connect** to [monitor live CAN in the browser](docs/src/cli.md#run-the-web-app). To send on an isolated bench, choose **Transmit → Enable TX** for the connected adapter. Add `--demo` to start with the motion dashboard.
 - **Release builds** — Run [Build CyderVis for release](https://github.com/cyborg-dynamics-engineering/cyder-vis/actions/workflows/build-release.yml) to download [Windows, macOS and Linux builds](RELEASING.md#download-a-portable-build) without publishing a release.
 - **Command line** — [Record on Linux or macOS without a display](docs/src/cli.md#recording-on-linux-without-a-display) or [compare two captures](docs/src/cli.md#comparing-firmware-runs) from a script.
 - **Contributing** — Read [CONTRIBUTING.md](CONTRIBUTING.md) for the source layout, checks and instructions for building the manual. See [validation](tests/README.md) and [signed desktop releases](RELEASING.md).

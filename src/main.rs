@@ -6,7 +6,7 @@ use std::{ffi::OsStr, path::Path};
 const HELP: &str = "CyderVis — CAN dashboards, diagnostics and recording
 
 Usage: cydervis [PROJECT.cydervis | FILE.cyderworkspace | --demo]
-       cydervis web [--port PORT] [--demo]
+       cydervis web [--port PORT] [--demo] [--open]
        cydervis record --help
        cydervis compare --help
 

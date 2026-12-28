@@ -1,6 +1,11 @@
+[workspace]
+members = ["web"]
+default-members = ["."]
+resolver = "3"
+
 [package]
 name = "cydervis"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -9,6 +14,7 @@ repository = "https://github.com/cyborg-dynamics-engineering/cyder-vis"
 default-run = "cydervis"
 
 [dependencies]
+webbrowser = "1"
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"

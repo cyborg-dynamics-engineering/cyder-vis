@@ -8,7 +8,7 @@ Windows and macOS build `canserver` from the exact Git revision in [build-canser
 
 Keep [compatible external versions](packaging/cyder-can-utils-versions.txt) in ascending order. The last entry must match the bundled server. Review the licence notices in `licenses/canserver.txt` when changing the pin. Build Windows with the [documented PowerShell commands](docs/src/getting_started_windows.md#build-and-launch) so the server is embedded in the portable executable and the installer. Check both packages with `CYDERVIS_CANSERVER` unset.
 
-1. Choose a fresh stable version. Update the package version in [Cargo.toml](Cargo.toml), refresh the lockfile with `cargo check` and review the diff. Update the examples of versioned filenames in the installation guides. Add one matching `## vX.Y.Z` section to [CHANGELOG.md](CHANGELOG.md). Its contents appear in the app and on the release page.
+1. Choose a fresh stable version. Update the package version in [Cargo.toml](Cargo.toml) and [web/Cargo.toml](web/Cargo.toml), refresh the lockfile with `cargo check` and review the diff. Update the examples of versioned filenames in the installation guides. Add one matching `## vX.Y.Z` section to [CHANGELOG.md](CHANGELOG.md). Its contents appear in the app and on the release page.
 2. Pull Git LFS objects. Run the [local checks](CONTRIBUTING.md#check-your-work), [manual checks](CONTRIBUTING.md#update-the-manual) and `python3 scripts/desktop-licences.py --check`. Confirm that the [Windows, macOS and Linux checks](.github/workflows/test.yml) pass for the intended commit, including independent MF4 read-back.
 3. Try the portable packages on all three platforms in clean, writable folders. Compare **? → Copy diagnostic information** with the expected revision. Open the version panel, review its notes and check the offline library and font notices.
 4. Choose **Try dashboard example → Open**. Check 10° pitch and 20° roll, edit one chart, split **Receive** below **Dashboard** and save a project. Reopen it offline. Verify that the layout and DBC are present, the recorded snapshot is gone and transmission is disarmed.
@@ -51,7 +51,9 @@ Create a protected GitHub environment named `desktop-release` restricted to main
 
 ### Publish the manual and check recovery
 
-Run [Manual](.github/workflows/deploy.yml) on `main` with **Publish the verified manual** enabled when the corresponding desktop version is available. Check the [published home page](https://cyborg-dynamics-engineering.github.io/cyder-vis/), search, screenshots and the app’s **User manual** link.
+[Web app and manual](.github/workflows/deploy.yml) builds and tests the static WebAssembly workspace and mdBook on pull requests. Pushes to main deploy both to GitHub Pages in one artifact. A manual run on main with **Publish the verified web app and manual** also deploys. The company product page links to [Open web app](https://cyborg-dynamics-engineering.github.io/cyder-vis/app/). Check the example, a local log, search and the [published manual](https://cyborg-dynamics-engineering.github.io/cyder-vis/).
+
+To reproduce the static build, install the `wasm32-unknown-unknown` Rust target, wasm-bindgen-cli 0.2.130, Node 24 and mdBook 0.5.3. Run `mdbook build docs`, `python3 scripts/build-web.py`, `node scripts/test-web.mjs` and `python3 scripts/check-docs.py` in order. Serve `docs/book` and open `/app/`. Only the static build is public. The loopback server and its private link stay on the operator’s computer.
 
 If a check fails, leave the draft unpublished. For a fault found after publication, warn users on the release page, pause further rollout and prepare a corrected build with a higher version and a fresh tag. Keep a known-good executable and project backup available for [manual recovery](INSTALL.md#upgrade-or-remove). Never replace published binaries or signatures under the same tag.
 

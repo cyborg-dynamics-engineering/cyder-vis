@@ -312,9 +312,9 @@ impl Transmit {
         }
         // Only a deliberate Send can arm a row. Names can be reused, and a
         // disconnect/reconnect may happen entirely between two UI frames.
-        let session = engine.connected().map(|_| engine.generation);
+        let session = engine.tx_enabled().then_some(engine.generation);
         for row in &mut self.rows {
-            if row.scheduled != session || engine.tx_stopping() {
+            if row.scheduled != session {
                 row.scheduled = None;
             }
         }
@@ -348,6 +348,9 @@ impl Transmit {
         ui.add_space(5.);
         if stopping {
             ui.label("Stopping TX…");
+        } else if engine.is_browser() && !engine.tx_enabled() {
+            ui.weak("Web · RX only")
+                .on_hover_text("Enable sending in Transmit.");
         } else {
             ui.label(format!("{active} cyclic"));
         }
@@ -400,6 +403,23 @@ impl Transmit {
         }
     }
     pub fn ui(&mut self, ui: &mut Ui, engine: &mut Engine) {
+        if engine.is_browser() {
+            ui.horizontal_wrapped(|ui| {
+                if engine.tx_enabled() {
+                    ui.colored_label(ui.visuals().warn_fg_color, format!("TX enabled on {}", engine.interface()));
+                } else if engine.connected().is_none() {
+                    ui.weak("Connect an interface to enable TX.");
+                } else if engine.slot.is_some() {
+                    ui.weak("Select the bus for TX above.");
+                } else if ui.add_enabled(!engine.tx_stopping(), Button::new(format!("Enable TX on {}", engine.interface()))).clicked()
+                    && let Err(error) = engine.enable_web_tx()
+                {
+                    engine.error(error);
+                }
+                ui.weak("Cyclic sends continue in hidden tabs. Stop All TX, close or reload the page to disarm.");
+            });
+            ui.separator();
+        }
         self.fd.ui(ui, engine);
         ui.horizontal_wrapped(|ui| {
             if ui.button("+ Add new").clicked() {
@@ -463,6 +483,8 @@ impl Transmit {
                                     "DBC changed. Add a new row."
                                 } else if engine.tx_stopping() {
                                     "Waiting for the scheduler to stop."
+                                } else if engine.is_browser() && engine.connected().is_some() {
+                                    "Enable TX on the selected bus first."
                                 } else {
                                     "Connect before sending."
                                 })

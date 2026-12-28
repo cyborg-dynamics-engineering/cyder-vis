@@ -955,7 +955,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "cydervis"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -986,7 +986,21 @@ dependencies = [
  "socketcan",
  "tempfile",
  "tokio",
+ "webbrowser",
  "windows",
+]
+
+[[package]]
+name = "cydervis-web"
+version = "0.3.0"
+dependencies = [
+ "can-dbc",
+ "egui",
+ "encoding_rs",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "wasm-bindgen",
 ]
 
 [[package]]

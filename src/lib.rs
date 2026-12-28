@@ -4,11 +4,13 @@ mod canserver;
 pub use canserver::run as run_canserver;
 mod can_io;
 mod can_parser;
+mod candump_line;
 mod databases;
 mod dbc_filter;
 mod dbc_tool;
 mod dbc_transmit;
 mod deadline_timer;
+mod decoded;
 mod fd;
 mod frame;
 mod frequency;
@@ -20,12 +22,16 @@ mod interface_registry;
 mod lanes;
 #[cfg(target_os = "macos")]
 mod mac_can;
+mod motion;
 mod recording;
+mod sample;
 #[cfg(windows)]
 mod service_can;
 #[cfg(target_os = "linux")]
 mod socket_can;
+mod style;
 mod system_tools;
+mod tabs;
 mod timestamps;
 mod timing;
 mod trace_filter;

@@ -1,11 +1,6 @@
 //! A fixed offline snapshot. Only display buffers receive example data.
 use super::*;
-use crate::{
-    engine::Sample,
-    frame::CanFrame,
-    history::History,
-    provenance::{Event, Source},
-};
+use crate::{engine::Sample, history::History};
 use std::{fs, io::Write, path::Path};
 
 // Keep the DBC beside the example so Save As can reference a stable file.
@@ -41,14 +36,6 @@ fn install_example(root: &Path) -> std::io::Result<PathBuf> {
     Ok(folder.join("motion-dashboard.cydervis"))
 }
 
-fn axes(values: [f32; 3]) -> [u8; 6] {
-    let mut bytes = [0; 6];
-    for (pair, v) in bytes.as_chunks_mut::<2>().0.iter_mut().zip(values) {
-        *pair = (v.round() as i16).to_le_bytes();
-    }
-    bytes
-}
-
 impl App {
     pub(super) fn open_example(&mut self, ctx: &Context, root: &Path) -> Result<(), String> {
         let path = install_example(root)
@@ -60,45 +47,17 @@ impl App {
         }
         self.project.example = true;
         let mut history = History::default();
-        // Twelve seconds at 50 Hz. The last sample has 10° pitch and 20° roll.
-        // Keep the interface empty. The first real connection clears this preview.
-        for i in 0..=600 {
-            let t = (i as f32 - 600.) * 0.02;
-            let pitch = 10. + 18. * (t * 1.2).sin();
-            let roll = 20. * (t * 1.6).cos();
-            let gyro = axes([
-                650. * (t * 2.).sin(),
-                480. * (t * 2.6).cos(),
-                320. * (t * 4.).cos(),
-            ]);
-            let accel = axes([
-                1250. * (t * 4.).cos(),
-                1840. * (t * 3.).sin(),
-                7400. + 850. * (t * 6.).sin(),
-            ]);
-            let mut tilt = [0; 8];
-            tilt[..4].copy_from_slice(&pitch.to_le_bytes());
-            tilt[4..].copy_from_slice(&roll.to_le_bytes());
-            for (id, bytes) in [
-                (0x80102, gyro.as_slice()),
-                (0x80202, &accel),
-                (0x80302, &tilt),
-            ] {
-                let mut frame = CanFrame::new_eff(id, bytes)?;
-                frame.set_timestamp(Some(i * 20_000));
-                frame.meta.event = Event::Rx;
-                frame.meta.source = Source::App;
-                history.push("example", frame.clone());
-                frame.trace_number = history.back().map(|e| e.number);
-                if i == 600 {
-                    self.engine.rows.push(Sample {
-                        frame: frame.clone(),
-                        hz: 50.,
-                    });
-                }
-                self.engine.plot_frames.push_back(frame);
+        crate::motion::frames(|mut frame, last| {
+            history.push("example", frame.clone());
+            frame.trace_number = history.back().map(|e| e.number);
+            if last {
+                self.engine.rows.push(Sample {
+                    frame: frame.clone(),
+                    hz: 50.,
+                });
             }
-        }
+            self.engine.plot_frames.push_back(frame);
+        })?;
         history.sync(&mut self.engine.history);
         self.engine.preview.clone_from(&self.engine.history);
         self.live.update(&mut self.engine);
